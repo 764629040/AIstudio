@@ -195,10 +195,10 @@ export default function CanvasBoard({
               }}
               placeholder={
                 stepId === 'S4'
-                  ? '输入生图指令即可激活派发（例：CH001 侧面半身视图出 2 版参考图，落盘 02_资产/角色/）'
-                  : '输入分镜图指令即可激活派发（例：按分镜表生成 s01_k02 2 版关键帧，落盘 03_分镜/图/）'
+                  ? '描述你想生成的角色或场景参考图（例：主角侧面半身照，自然光影，出 2 张对比）'
+                  : '描述需要生成的分镜画面（例：按分镜表生成第 2 镜关键帧，出 2 版对比）'
               }
-              className="flex-1 min-w-[200px] h-10 bg-[#09090B] border border-zinc-700/80 hover:border-zinc-600 rounded-md px-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500/40"
+              className="flex-1 min-w-[200px] h-10 bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md px-3.5 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
             />
             <button
               onClick={() => {
@@ -208,18 +208,18 @@ export default function CanvasBoard({
                 }
               }}
               disabled={!genPrompt.trim()}
-              title={!genPrompt.trim() ? '请先在左侧输入生图指令后再派发' : '将指令写入 .pipeline/inbox.json 交给本地 Agent 执行'}
+              title={!genPrompt.trim() ? '请先在左侧输入想生成的画面描述' : '将生图需求发送给已接入的本地助手'}
               className="h-10 inline-flex items-center gap-1.5 px-4 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-400 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
               <Send className="w-3.5 h-3.5" />
-              派发反重力生图
+              交给本地助手生图
             </button>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 select-none">
             <span>
               {!genPrompt.trim()
-                ? '按钮置灰原因：尚未输入生图指令（输入文字后即刻可点击，指令将写入 .pipeline/inbox.json）。'
-                : '指令已就绪：点击后将写入 .pipeline/inbox.json，由本地 Agent 拉取执行并自动热更新画布。'}
+                ? '按钮未启用：请先在上方输入框写一句想要生成的画面描述。'
+                : '已准备好：点击后将发给本地助手生图，完成后画布会自动刷新。'}
             </span>
             {agentStatus === 'idle' && onOpenMcpGuide && (
               <button
@@ -227,7 +227,7 @@ export default function CanvasBoard({
                 onClick={onOpenMcpGuide}
                 className="text-amber-400 hover:text-amber-300 underline underline-offset-2 whitespace-nowrap shrink-0"
               >
-                本地 Agent 当前待机（idle），查看 MCP / 接入方式 →
+                本地助手未连接 · 点此接入我的电脑 →
               </button>
             )}
           </div>
@@ -235,10 +235,10 @@ export default function CanvasBoard({
       )}
 
       {Object.keys(groups).length === 0 ? (
-        <div className="py-14 px-6 text-center rounded-lg border border-dashed border-zinc-800 bg-[#111114]/60">
-          <p className="text-sm text-zinc-300">当前尚无参考图</p>
+        <div className="py-14 px-6 text-center rounded-lg border border-dashed border-zinc-800 bg-[#111114]/60 select-none">
+          <p className="text-sm text-zinc-300">当前还没有参考图</p>
           <p className="text-xs text-zinc-500 mt-1.5">
-            可直接把图片放入本地目录 <span className="font-mono text-zinc-300">{stepId === 'S4' ? '02_资产/角色/' : '03_分镜/图/'}</span>，或在上方派发反重力生成，落盘后自动热更新。
+            点击右上角「导入本地图」上传图片，或在上方写下要求交给本地助手生成。
           </p>
         </div>
       ) : (
@@ -408,25 +408,27 @@ export default function CanvasBoard({
           <div className="w-full max-w-md p-6 rounded-lg bg-[#111114] border border-zinc-800 space-y-4">
             <div>
               <h4 className="text-sm font-semibold text-zinc-100">退回重画 · {rejectTarget.name}</h4>
-              <p className="text-xs text-zinc-400 mt-1">
-                批注会写入 <span className="font-mono text-zinc-300">.pipeline/inbox.json</span> 与审核记录，反重力改完出新版本将自动热更新。
+              <p className="text-xs text-zinc-400 mt-1 select-none">
+                修改说明会发给本地助手并记入审核记录，助手生成新版后会自动刷新显示。
               </p>
             </div>
             <textarea
               rows={4}
               value={rejectNote}
               onChange={(e) => setRejectNote(e.target.value)}
-              placeholder="写明哪一处不对、怎么改（例：右眉断疤位置偏低，保持骨相与衣领磨损不变，出 v03）"
-              className="w-full bg-[#09090B] border border-zinc-800 rounded-md p-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
+              placeholder="写明哪一处不对、怎么改（例：右眉断疤位置偏低，保持脸型与衣领细节不变）"
+              className="w-full bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md p-3 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
             />
             <div className="flex justify-end gap-2">
               <button
+                type="button"
                 onClick={() => setRejectTarget(null)}
                 className="h-9 px-4 rounded-md border border-zinc-800 text-xs text-zinc-300 hover:bg-zinc-900"
               >
                 取消
               </button>
               <button
+                type="button"
                 disabled={!rejectNote.trim()}
                 onClick={() => {
                   onReject(rejectTarget.rel, rejectNote.trim());
@@ -434,7 +436,7 @@ export default function CanvasBoard({
                 }}
                 className="h-9 px-4 rounded-md bg-rose-600 hover:bg-rose-500 disabled:bg-zinc-800 disabled:text-zinc-500 text-xs font-medium text-white"
               >
-                提交退回给反重力
+                提交重画要求
               </button>
             </div>
           </div>

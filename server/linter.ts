@@ -6,6 +6,7 @@ import { runStepLintCore, selectLatestFilesByLogicalUnit, parseMarkdownTables } 
 export interface LintIssue {
   code: string;
   loc: string;
+  fieldName?: string;
   excerpt: string;
   problem: string;
   fix: string;
@@ -15,6 +16,7 @@ export interface LintIssue {
 export interface LintReport {
   step: string;
   passed: boolean;
+  started?: boolean;
   issues: LintIssue[];
   checkedFiles?: string[];
 }

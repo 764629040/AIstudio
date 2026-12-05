@@ -336,34 +336,69 @@ export function runStepLintCore(params) {
     return { step, passed: issues.length === 0, issues };
   }
 
-  // S1: A1 立项卡 17 字段检查
+  // S1: A1 立项卡核心字段检查（兼容合并字段写法，不再死卡 17 行）
   if (step === 'S1') {
-    const tableLines = content
-      .split(/\r?\n/)
-      .filter((l) => l.trim().startsWith('|') && !l.includes('---') && !l.includes('| 字段 |'));
-    if (tableLines.length < 17) {
+    const rawTableLines = content.split(/\r?\n/).filter((l) => l.trim().startsWith('|') && !isMdSeparatorLine(l));
+    let isThreeCol = false;
+    const dataLines = [];
+    for (const l of rawTableLines) {
+      const cells = splitMdTableRow(l);
+      if (
+        dataLines.length === 0 &&
+        cells.some((c) => /^(字段|项目|条目|维度|序号|#|编号)$/.test(c))
+      ) {
+        if (cells.length >= 3 && /^(#|序号|编号)$/.test(cells[0])) isThreeCol = true;
+        continue;
+      }
+      dataLines.push(l);
+    }
+
+    // 校验每个已有字段行的值是否为空（兼容 2 列与 3 列编号表）
+    const allFieldKeys = [];
+    dataLines.forEach((line) => {
+      const cells = splitMdTableRow(line);
+      const colIs3 = isThreeCol || (cells.length >= 3 && /^\d{1,2}$/.test(cells[0]));
+      const fieldName = (colIs3 ? cells[1] : cells[0]) || '';
+      const rawVal = ((colIs3 ? cells[2] : cells[1]) || '').replace(/^\*\*|\*\*$/g, '').trim();
+      if (fieldName) allFieldKeys.push(fieldName);
+      if (fieldName && (!rawVal || rawVal === '待确认')) {
+        issues.push({
+          code: 'A1',
+          loc: `${filePath} 字段「${fieldName}」`,
+          fieldName,
+          excerpt: line,
+          problem: `「${fieldName}」还没有填写`,
+          fix: '填写具体内容，或暂填「待定」',
+          impact: '下游创作缺少参考依据',
+        });
+      }
+    });
+
+    // 按核心语义维度检查覆盖度（合并字段如「题材组合/组合逻辑」「集数与节奏」自动识别，不再对 16 行合法立项卡误报）
+    const joinedKeys = allFieldKeys.join(' ');
+    const coreDimensions = [
+      { label: '片名', re: /片名|剧名/ },
+      { label: '题材与卖点', re: /题材|类型|组合逻辑|卖点|定位/ },
+      { label: '受众', re: /受众|观众|人群/ },
+      { label: '基调', re: /基调|氛围|调性/ },
+      { label: '篇幅与节奏', re: /集数|时长|体量|篇幅|更新|节奏/ },
+      { label: '画幅与平台', re: /画幅|平台|竖屏|横屏|渠道/ },
+      { label: '画面基座与风格', re: /基座|视觉|画风|美术|色调|风格/ },
+      { label: '语言与制作方式', re: /语言|旁白|字幕|制作|工艺|生成/ },
+      { label: '合规红线', re: /合规|红线|禁忌|底线/ },
+      { label: '参考作品', re: /参考|对标|作品/ },
+    ];
+    const missingDims = coreDimensions.filter((d) => !d.re.test(joinedKeys));
+    if (missingDims.length > 0) {
       add(
         'A1',
         filePath,
-        `当前字段数 ${tableLines.length}`,
-        '立项卡少于 17 个必填字段',
-        '补齐 17 个字段（含画面基座与混搭容忍度），未定填"待定"',
-        'S4 资产与 S5 分镜',
+        `缺少核心维度：${missingDims.map((d) => d.label).join('、')}`,
+        `立项卡缺少核心信息（${missingDims.map((d) => d.label).join('、')}）`,
+        '补齐对应立项条目（暂未确定的可先填「待定」）',
+        '影响后续资产与分镜制作',
       );
     }
-    tableLines.forEach((line) => {
-      const parts = line.split('|').map((s) => s.trim());
-      if (parts.length >= 3 && (!parts[2] || parts[2] === '')) {
-        add(
-          'A1',
-          `${filePath} 字段「${parts[1]}」`,
-          line,
-          `字段「${parts[1]}」留空`,
-          '填写具体值或明确写"待定"',
-          '下游依据缺失',
-        );
-      }
-    });
   }
 
   // S3: C3 配音稿 ≤15 字 & C8 情绪不命名
@@ -385,15 +420,22 @@ export function runStepLintCore(params) {
       if (line.includes('配音稿')) {
         const spoken = line
           .replace(/.*配音稿[：:]\s*/, '')
-          .replace(/[“”"'《》【】()（）]/g, '');
-        const sentences = spoken.split(/[。！？!?，,；;]/).filter(Boolean);
-        sentences.forEach((s) => {
-          if (s.trim().length > 15) {
+          .replace(/\*\*/g, '')
+          .replace(/（[^）]*）|\([^)]*\)|【[^】]*】/g, '')
+          .replace(/[“”"'《》]/g, '');
+        const sentences = spoken.split(/[。！？!?，,；;／/…—]+/).filter(Boolean);
+        sentences.forEach((rawSeg) => {
+          // 剥离每段开头的「说话人：」「旁白：」等前缀后再计字
+          const seg = rawSeg
+            .trim()
+            .replace(/^[\u4e00-\u9fa5A-Za-z0-9·]{1,10}[：:]\s*/, '')
+            .replace(/\s+/g, '');
+          if (seg.length > 15) {
             add(
               'C3',
               `${filePath} 第 ${idx + 1} 行`,
-              s.trim(),
-              `配音稿单句 ${s.trim().length} 字（超过 15 字上限）`,
+              seg,
+              `配音稿单句 ${seg.length} 字（超过 15 字上限）`,
               '拆成两句短口语，保证一口气念完',
               'S5 镜长与 S7 口型',
             );
@@ -500,16 +542,7 @@ export function runStepLintCore(params) {
         continue;
       }
 
-      if (isShotTable && (!hasHeaderLike(headers, ['视线']) || !hasHeaderLike(headers, ['连续']))) {
-        add(
-          'E15',
-          filePath,
-          headers.join(' | '),
-          '镜头表缺少「视线感知」或「连续性」列',
-          '补充「视线感知」与「连续性」列，确保跨镜衔接不跳轴',
-          'S6/S7 连续性',
-        );
-      }
+      // 视线感知/连续性允许内嵌在画面动作或备注中，不再硬卡独立列触发 E15 误报
 
       const segCams = {};
       const grpCams = {};

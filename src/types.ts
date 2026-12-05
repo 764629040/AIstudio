@@ -51,9 +51,12 @@ export interface FileEntry {
   mtime: number;
 }
 
+export type StepStatus4 = '未开始' | '进行中' | '待修' | '已完成';
+
 export interface LintIssue {
   code: string;
   loc: string;
+  fieldName?: string;
   excerpt: string;
   problem: string;
   fix: string;
@@ -63,6 +66,7 @@ export interface LintIssue {
 export interface LintReport {
   step: string;
   passed: boolean;
+  started?: boolean;
   issues: LintIssue[];
   checkedFiles?: string[];
 }
@@ -150,8 +154,10 @@ export interface ProjectDetail {
     s7Protocol?: S7Protocol;
     stars: Record<string, StarAdoption>;
     stepGates: Record<string, string>;
+    exampleFields?: string[];
     assetMeta?: Record<string, AssetMetaEntry>;
   };
+  stepStatuses?: Record<string, StepStatus4>;
   files: FileEntry[];
   byDir: Record<string, FileEntry[]>;
   episodes?: string[];

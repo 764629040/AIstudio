@@ -14,11 +14,18 @@ import {
 } from 'lucide-react';
 import { apiImportFolder, type FolderImportResponse } from '../api.ts';
 
+export interface CreateProjectPayload {
+  name: string;
+  initialScript?: string;
+  idea?: string;
+  autoFillDraft?: boolean;
+}
+
 interface FolderImportModalProps {
   activeProject?: string;
   initialAppendMode?: boolean;
   onClose: () => void;
-  onCreateBlank: (name: string, initialScript: string) => Promise<void>;
+  onCreateBlank: (payload: CreateProjectPayload) => Promise<void>;
   onFolderImported: (res: FolderImportResponse) => Promise<void>;
 }
 
@@ -236,7 +243,7 @@ export default function FolderImportModal({
   onCreateBlank,
   onFolderImported,
 }: FolderImportModalProps) {
-  const [tab, setTab] = useState<'folder' | 'blank'>('folder');
+  const [tab, setTab] = useState<'blank' | 'folder'>(initialAppendMode && activeProject ? 'folder' : 'blank');
   const [stage, setStage] = useState<'select' | 'preview'>('select');
 
   const folderInputRef = useRef<HTMLInputElement | null>(null);
@@ -249,8 +256,11 @@ export default function FolderImportModal({
   const [importing, setImporting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
 
-  // Tab 2: 新建空白 / 粘贴剧本
+  // Tab 1: 新建一部剧（我只有一个想法 / 我已经有剧本）
   const [blankName, setBlankName] = useState('');
+  const [createMode, setCreateMode] = useState<'idea' | 'script'>('idea');
+  const [storyIdea, setStoryIdea] = useState('');
+  const [autoFillDraft, setAutoFillDraft] = useState(false);
   const [initScript, setInitScript] = useState('');
   const [creatingBlank, setCreatingBlank] = useState(false);
 
@@ -415,7 +425,12 @@ export default function FolderImportModal({
     setCreatingBlank(true);
     setErrorMsg('');
     try {
-      await onCreateBlank(blankName, initScript);
+      await onCreateBlank({
+        name: blankName.trim(),
+        initialScript: createMode === 'script' ? initScript : '',
+        idea: createMode === 'idea' ? storyIdea.trim() : '',
+        autoFillDraft: createMode === 'idea' ? autoFillDraft : false,
+      });
     } catch (e) {
       setErrorMsg(e instanceof Error ? e.message : '创建失败');
     } finally {
@@ -431,13 +446,17 @@ export default function FolderImportModal({
           <div>
             <h3 className="text-base font-semibold text-zinc-100">
               {tab === 'folder' && stage === 'preview'
-                ? '智能映射预览 · 确认归属与导入方式'
-                : '导入本地剧目文件夹 / 新建项目'}
+                ? '确认导入文件归属'
+                : tab === 'blank'
+                  ? '新建一部短剧'
+                  : '导入本地剧目文件夹'}
             </h3>
-            <p className="text-xs text-zinc-400 mt-0.5">
+            <p className="text-xs text-zinc-400 mt-0.5 select-none">
               {tab === 'folder' && stage === 'preview'
-                ? '导入前即可核对每个文件归属的 S1–S8 步骤与资产分类，可选择「一键全量」或「先导剧本、资产稍后再选」，无法识别项可手动归档或留档。'
-                : '支持整剧文件夹无损导入，也支持将本地资产文件夹追加导入到当前剧目。'}
+                ? '导入前可逐项核对每个文件归属的步骤与分类，支持一键全部导入或仅先导入剧本。'
+                : tab === 'blank'
+                  ? '填一个剧名就能开始；可以只写一句话想法，也可以直接粘贴已有剧本。'
+                  : '选择你电脑上已有的剧目文件夹，导演台会自动识别剧本、参考图、分镜和视频。'}
             </p>
           </div>
           <button
@@ -457,19 +476,6 @@ export default function FolderImportModal({
               <button
                 type="button"
                 onClick={() => {
-                  setTab('folder');
-                  setErrorMsg('');
-                }}
-                className={`px-3.5 py-1.5 rounded inline-flex items-center gap-1.5 transition-colors ${
-                  tab === 'folder' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200'
-                }`}
-              >
-                <FolderOpen className="w-3.5 h-3.5 text-amber-400" />
-                导入本地剧目文件夹
-              </button>
-              <button
-                type="button"
-                onClick={() => {
                   setTab('blank');
                   setErrorMsg('');
                 }}
@@ -477,8 +483,21 @@ export default function FolderImportModal({
                   tab === 'blank' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200'
                 }`}
               >
-                <FileText className="w-3.5 h-3.5" />
-                新建空白 / 粘贴剧本
+                <FileText className="w-3.5 h-3.5 text-amber-400" />
+                新建一部剧
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTab('folder');
+                  setErrorMsg('');
+                }}
+                className={`px-3.5 py-1.5 rounded inline-flex items-center gap-1.5 transition-colors ${
+                  tab === 'folder' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                }`}
+              >
+                <FolderOpen className="w-3.5 h-3.5" />
+                导入本地文件夹
               </button>
             </div>
 
@@ -533,7 +552,7 @@ export default function FolderImportModal({
                     : '点击选择本地剧目文件夹（例如《云南续集》）'}
                 </div>
                 <div className="text-xs text-zinc-500 max-w-lg leading-relaxed">
-                  选定后将先进入「智能映射预览」：自动识别剧本、立项、角色/场景/道具/动物资产、分镜与视频；你可以在真正落盘前逐项确认、修改分类或选择仅先导入剧本。
+                  选定后将先进入「导入预览」：自动识别剧本、立项、角色/场景/道具/动物资产、分镜与视频；你可以在正式导入前逐项确认、修改分类或选择仅先导入剧本。
                 </div>
               </button>
 
@@ -856,27 +875,89 @@ export default function FolderImportModal({
           )}
 
           {tab === 'blank' && (
-            <>
+            <div className="space-y-5">
               <div className="space-y-1.5">
-                <label className="text-xs text-zinc-400">剧名（留空将自动按日期命名）</label>
+                <label className="text-xs font-medium text-zinc-300">剧名（留空将自动按日期命名）</label>
                 <input
                   value={blankName}
                   onChange={(e) => setBlankName(e.target.value)}
-                  placeholder="例：雾锁镇雄"
-                  className="w-full h-10 bg-[#09090B] border border-zinc-800 rounded-md px-3 text-sm text-zinc-100 focus:outline-none focus:border-amber-500"
+                  placeholder="例：雨夜茶馆"
+                  className="w-full h-10 bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md px-3 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className="text-xs text-zinc-400">已有剧本（选填；填写后直接落盘 S3 并进入剧本审校）</label>
-                <textarea
-                  rows={7}
-                  value={initScript}
-                  onChange={(e) => setInitScript(e.target.value)}
-                  placeholder="粘贴现成剧本正文，或留空从 S1 立项引导开始…"
-                  className="w-full bg-[#09090B] border border-zinc-800 rounded-md p-3 text-sm text-zinc-100 focus:outline-none focus:border-amber-500"
-                />
+
+              {/* 两条清晰路径：只有想法 vs 已有剧本 */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <button
+                  type="button"
+                  onClick={() => setCreateMode('idea')}
+                  className={`p-3.5 rounded-lg border text-left transition-colors ${
+                    createMode === 'idea'
+                      ? 'border-amber-500 bg-amber-500/10'
+                      : 'border-zinc-800 bg-[#09090B] hover:border-zinc-700'
+                  }`}
+                >
+                  <div className="text-sm font-medium text-zinc-100">我只有一个想法</div>
+                  <div className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                    从空白立项开始，写一句话故事构思，一步步往下拍。
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCreateMode('script')}
+                  className={`p-3.5 rounded-lg border text-left transition-colors ${
+                    createMode === 'script'
+                      ? 'border-amber-500 bg-amber-500/10'
+                      : 'border-zinc-800 bg-[#09090B] hover:border-zinc-700'
+                  }`}
+                >
+                  <div className="text-sm font-medium text-zinc-100">我已经有剧本</div>
+                  <div className="text-xs text-zinc-400 mt-1 leading-relaxed">
+                    直接粘贴现成剧本，跳过空白立项直接进入剧本审校。
+                  </div>
+                </button>
               </div>
-            </>
+
+              {createMode === 'idea' ? (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label className="text-xs font-medium text-zinc-300">
+                      一句话说说你想拍什么故事（选填）
+                    </label>
+                    <textarea
+                      rows={4}
+                      value={storyIdea}
+                      onChange={(e) => setStoryIdea(e.target.value)}
+                      placeholder="例：一位回乡守老茶馆的年轻人，在雨夜接待了一位声称来自二十年前的神秘客人…"
+                      className="w-full bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md p-3 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
+                    />
+                  </div>
+                  <label className="flex items-start gap-2.5 p-3 rounded-md border border-zinc-800 bg-[#09090B] text-xs text-zinc-300 cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      checked={autoFillDraft}
+                      onChange={(e) => setAutoFillDraft(e.target.checked)}
+                      className="mt-0.5 accent-amber-500 shrink-0"
+                    />
+                    <span className="leading-relaxed">
+                      创建时顺便根据想法生成一份立项草稿
+                      <span className="text-zinc-500">（自动补全的内容会标注「示例」，不会混用其他剧目，随时可改；不勾选则保留纯空白）</span>
+                    </span>
+                  </label>
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <label className="text-xs font-medium text-zinc-300">粘贴你的剧本正文</label>
+                  <textarea
+                    rows={7}
+                    value={initScript}
+                    onChange={(e) => setInitScript(e.target.value)}
+                    placeholder="把现成剧本正文粘贴到这里…"
+                    className="w-full bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md p-3 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
+                  />
+                </div>
+              )}
+            </div>
           )}
 
           {errorMsg && (
@@ -939,7 +1020,7 @@ export default function FolderImportModal({
                 >
                   {importing && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
                   {importing
-                    ? '正在落盘导入…'
+                    ? '正在导入…'
                     : appendMode
                       ? `确认追加导入（${stats.includedCount} 项）`
                       : importStrategy === 'script-only'
@@ -952,10 +1033,10 @@ export default function FolderImportModal({
                 type="button"
                 disabled={creatingBlank}
                 onClick={handleSubmitBlank}
-                className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold transition-colors"
+                className="h-9 px-5 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold transition-colors"
               >
                 {creatingBlank && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-                创建标准剧库并挂载
+                开始做这部剧
               </button>
             )}
           </div>

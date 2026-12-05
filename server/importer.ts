@@ -408,35 +408,40 @@ export function classifyImportedFile(innerRel: string, buffer: Buffer): Classifi
 export function extractPitchFieldsFromText(text: string): Record<string, string> {
   const extracted: Record<string, string> = {};
   const patterns: [string, RegExp][] = [
-    ['暂定片名', /(?:暂定片名|片名|剧名)[：:|\s]+([^\n|]{1,40})/],
-    ['题材组合', /(?:题材组合|题材|类型)[：:|\s]+([^\n|]{1,60})/],
-    ['组合逻辑（一句）', /(?:组合逻辑|核心卖点|一句话卖点)[：:|\s]+([^\n|]{1,100})/],
-    ['受众', /(?:目标受众|受众)[：:|\s]+([^\n|]{1,60})/],
-    ['基调', /(?:整体基调|基调|氛围)[：:|\s]+([^\n|]{1,60})/],
-    ['集数 × 单集时长', /(?:集数\s*[×x*]\s*单集时长|集数时长|体量)[：:|\s]+([^\n|]{1,50})/],
-    ['画幅 / 平台', /(?:画幅\s*\/\s*平台|画幅|发布平台)[：:|\s]+([^\n|]{1,50})/],
-    ['画面基座（拟真/半漫/卡通/混合）', /(?:画面基座|画风基座)[：:|\s]+([^\n|]{1,40})/],
-    ['视觉风格', /(?:视觉风格|美术风格|色调风格)[：:|\s]+([^\n|]{1,80})/],
-    ['合规红线', /(?:合规红线|红线)[：:|\s]+([^\n|]{1,80})/],
-    ['参考作品 ×3（各参考点）', /(?:参考作品|对标作品)[：:|\s]+([^\n|]{1,100})/],
+    ['暂定片名', /(?:暂定片名|片名|剧名)[：:| \t]+([^\r\n|]{1,40})/],
+    ['题材组合', /(?:题材组合|题材|类型)[：:| \t]+([^\r\n|]{1,60})/],
+    ['组合逻辑（一句）', /(?:组合逻辑|核心卖点|一句话卖点)[：:| \t]+([^\r\n|]{1,100})/],
+    ['受众', /(?:目标受众|受众)[：:| \t]+([^\r\n|]{1,60})/],
+    ['基调', /(?:整体基调|基调|氛围)[：:| \t]+([^\r\n|]{1,60})/],
+    ['集数 × 单集时长', /(?:集数[ \t]*[×x*][ \t]*单集时长|集数时长|体量)[：:| \t]+([^\r\n|]{1,50})/],
+    ['画幅 / 平台', /(?:画幅[ \t]*\/[ \t]*平台|画幅|发布平台)[：:| \t]+([^\r\n|]{1,50})/],
+    ['画面基座（拟真/半漫/卡通/混合）', /(?:画面基座|画风基座)[：:| \t]+([^\r\n|]{1,40})/],
+    ['视觉风格', /(?:视觉风格|美术风格|色调风格)[：:| \t]+([^\r\n|]{1,80})/],
+    ['合规红线', /(?:合规红线|红线)[：:| \t]+([^\r\n|]{1,80})/],
+    ['参考作品 ×3（各参考点）', /(?:参考作品|对标作品)[：:| \t]+([^\r\n|]{1,100})/],
   ];
 
   // 先尝试解析 Markdown 表格行 `| 字段 | 内容 |`
+  const seenTableKeys = new Set<string>();
   for (const line of text.split(/\r?\n/)) {
     if (line.trim().startsWith('|') && !line.includes('---')) {
       const cells = line.split('|').map((s) => s.trim());
-      if (cells.length >= 3 && cells[1] && cells[2] && cells[2] !== '待定') {
-        extracted[cells[1]] = cells[2];
+      if (cells.length >= 3 && cells[1] && cells[1] !== '字段') {
+        seenTableKeys.add(cells[1]);
+        const cleanVal = cells[2].replace(/^\*\*|\*\*$/g, '').trim();
+        if (cleanVal && cleanVal !== '待定' && cleanVal !== '待确认') {
+          extracted[cells[1]] = cleanVal;
+        }
       }
     }
   }
 
   for (const [field, regex] of patterns) {
-    if (!extracted[field]) {
+    if (!extracted[field] && !seenTableKeys.has(field)) {
       const m = text.match(regex);
       if (m && m[1]) {
         const val = m[1].replace(/^[*#\s]+|[*#\s]+$/g, '').trim();
-        if (val && val !== '待定') extracted[field] = val;
+        if (val && val !== '待定' && val !== '待确认') extracted[field] = val;
       }
     }
   }

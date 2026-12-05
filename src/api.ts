@@ -120,6 +120,7 @@ export interface FsChangeEvent {
   project?: string;
   name?: string;
   rel?: string;
+  autosave?: boolean;
   ts?: number;
 }
 

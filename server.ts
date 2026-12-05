@@ -15,6 +15,8 @@ import {
   ALLOWED_UPLOAD_DIRS,
   S1_DECISION_QUESTIONS,
   initTemplates,
+  initBlankProject,
+  initStepStarterFile,
   initCleanImportLedgers,
   nowStr,
 } from './server/templates.ts';
@@ -330,7 +332,7 @@ function nextVersionPath(relPath: string, projectDir: string): string {
   return candidate;
 }
 
-function updateFlowStatus(projectDir: string, stepId: string, status: string, versionLabel?: string) {
+function updateFlowStatus(projectDir: string, stepId: string, status: string, versionLabel?: string, note?: string) {
   const statusFile = path.join(projectDir, '00_立项/流程状态.md');
   if (!fs.existsSync(statusFile)) return;
   const lines = fs.readFileSync(statusFile, 'utf8').split(/\r?\n/);
@@ -339,14 +341,171 @@ function updateFlowStatus(projectDir: string, stepId: string, status: string, ve
       const cells = line.split('|').map((c) => c.trim());
       if (cells.length >= 6) {
         cells[2] = status;
-        if (versionLabel) cells[3] = versionLabel;
-        if (status === '已锁定') cells[4] = nowStr();
+        if (versionLabel !== undefined && versionLabel !== '') cells[3] = versionLabel;
+        if (status === '已完成' && !cells[4]) cells[4] = nowStr();
+        if (status !== '已完成') cells[4] = '';
+        if (note !== undefined) cells[5] = note;
         return `| ${cells.slice(1, -1).join(' | ')} |`;
       }
     }
     return line;
   });
   fs.writeFileSync(statusFile, updated.join('\n'), 'utf8');
+}
+
+function buildStarterPitchFromIdea(dramaName: string, idea: string): Record<string, string> {
+  const cleanIdea = idea.replace(/\|/g, '｜').replace(/\r?\n/g, ' ').trim();
+  const isSuspense = /悬疑|侦探|失踪|凶|案|秘密|反转|惊悚|诡|骗|真相/.test(cleanIdea);
+  const isRomance = /甜宠|恋爱|爱情|前任|闪婚|暗恋|虐恋|霸总|青梅/.test(cleanIdea);
+  const isComedy = /搞笑|喜剧|沙雕|吐槽|社畜|打工人|逆袭/.test(cleanIdea);
+  const isPeriod = /古代|民国|江湖|修仙|穿越|重生|宫廷|武侠/.test(cleanIdea);
+
+  const genre = isSuspense
+    ? isPeriod
+      ? '悬疑反转 × 时代奇情'
+      : '都市悬疑 × 强反转'
+    : isRomance
+      ? '情感拉扯 × 强冲突'
+      : isComedy
+        ? '轻喜剧 × 反转日常'
+        : isPeriod
+          ? '古风奇情 × 成长逆袭'
+          : '现实强冲突 × 悬念反转';
+
+  const tone = isSuspense
+    ? '紧凑克制、层层反转、结局留钩'
+    : isRomance
+      ? '情绪浓烈、节奏明快、拉扯感强'
+      : isComedy
+        ? '轻快明朗、反差笑点密集'
+        : '节奏紧凑、冲突直接、代入感强';
+
+  const visual = isPeriod
+    ? '电影感自然光影，克制复古色调，服化道质感真实'
+    : isSuspense
+      ? '冷暖强对比夜景光影，电影级浅景深，真实皮肤与环境质感'
+      : '现代都市电影质感，自然柔光，主体突出、画面干净';
+
+  return {
+    暂定片名: dramaName,
+    题材组合: genre,
+    '组合逻辑（一句）': cleanIdea || '待补充一句话核心故事',
+    受众: '18–35 岁短视频剧情观众',
+    基调: tone,
+    '集数 × 单集时长': '1集 × 90秒',
+    更新节奏: '先做完第 1 集试水',
+    '画幅 / 平台': '9:16 竖屏 / 抖音・红果短剧',
+    '画面基座（拟真/半漫/卡通/混合）': '拟真电影基座',
+    '混搭容忍度（允许跨基座 / 同基座内变体）': '同基座内变体（严格锁画风）',
+    视觉风格: visual,
+    '语言 / 旁白 / 字幕': '普通话 / 无旁白 / 成片加字幕',
+    制作方式: '全 AI 生成（图生视频为主）',
+    '产能（每周集数 / 每镜重生成次数）': '每镜 2–3 次抽卡',
+    合规红线: '无真实人物肖像、无真实品牌、无血腥擦边',
+    交付终点: '到成片',
+    '参考作品 ×3（各参考点）': '待补充 1–3 部参考短剧或电影',
+  };
+}
+
+function stepHasDeliverableFiles(files: FileEntry[], stepId: string): boolean {
+  const nonReadme = files.filter((f) => !/^readme(\.[a-z0-9]+)?$/i.test(f.name));
+  if (stepId === 'S1') return nonReadme.some((f) => f.rel.startsWith('00_立项/') && f.name.includes('立项'));
+  if (stepId === 'S2') {
+    return nonReadme.some(
+      (f) => f.rel.startsWith('01_剧本/') && (f.name.includes('骨架') || f.name.includes('大纲') || f.name.includes('梗概')),
+    );
+  }
+  if (stepId === 'S3') {
+    return nonReadme.some(
+      (f) =>
+        f.rel.startsWith('01_剧本/') &&
+        (f.ext === '.md' || f.ext === '.txt') &&
+        !f.name.includes('骨架') &&
+        !f.name.includes('大纲') &&
+        !f.name.includes('梗概'),
+    );
+  }
+  if (stepId === 'S4') return nonReadme.some((f) => f.rel.startsWith('02_资产/'));
+  if (stepId === 'S5') {
+    return nonReadme.some(
+      (f) => f.rel.startsWith('03_分镜/') && !f.rel.startsWith('03_分镜/图/') && (f.ext === '.csv' || f.ext === '.md'),
+    );
+  }
+  if (stepId === 'S6') {
+    return nonReadme.some((f) => f.rel.startsWith('03_分镜/图/') && ['.png', '.jpg', '.jpeg', '.webp'].includes(f.ext));
+  }
+  if (stepId === 'S7') {
+    return nonReadme.some(
+      (f) => f.rel.startsWith('04_视频/') && !f.rel.includes('/抽帧/') && !f.rel.includes('/核对/'),
+    );
+  }
+  if (stepId === 'S8') {
+    return nonReadme.some((f) => f.rel.startsWith('05_成片/') && ['.mp4', '.mov', '.webm'].includes(f.ext));
+  }
+  return false;
+}
+
+function syncFlowStatusFromTruth(
+  projectDir: string,
+  stepStatuses: Record<string, '未开始' | '进行中' | '待修' | '已完成'>,
+  stepGates: Record<string, string>,
+  lintReports: Record<string, LintReport>,
+  files: FileEntry[],
+) {
+  const statusFile = path.join(projectDir, '00_立项/流程状态.md');
+  if (!fs.existsSync(statusFile)) return;
+  const orig = fs.readFileSync(statusFile, 'utf8');
+  const lines = orig.split(/\r?\n/);
+  let changed = false;
+
+  const nextLines = lines.map((line) => {
+    for (const step of STEPS) {
+      if (line.startsWith(`| ${step.id} `)) {
+        const cells = line.split('|').map((c) => c.trim());
+        if (cells.length >= 6) {
+          const desiredStatus = stepStatuses[step.id] || '未开始';
+          const latestUnit = pickLatestLogicalUnitFiles(files, step.id)[0];
+          const desiredVer = latestUnit ? path.parse(latestUnit.name).name : cells[3];
+          let desiredLock = cells[4];
+          if (desiredStatus === '已完成' && !desiredLock) desiredLock = nowStr();
+          if (desiredStatus !== '已完成') desiredLock = '';
+          const issueCount = lintReports[step.id]?.issues?.length || 0;
+          const gate = stepGates[step.id];
+          const desiredNote =
+            gate === 'WAIVE'
+              ? '跳过检查并放行'
+              : desiredStatus === '已完成'
+                ? '已通过'
+                : desiredStatus === '待修'
+                  ? issueCount > 0
+                    ? `${issueCount} 项待修改`
+                    : '退回修改中'
+                  : desiredStatus === '进行中'
+                    ? '当前步骤'
+                    : '';
+
+          if (
+            cells[2] !== desiredStatus ||
+            cells[3] !== desiredVer ||
+            cells[4] !== desiredLock ||
+            cells[5] !== desiredNote
+          ) {
+            changed = true;
+            cells[2] = desiredStatus;
+            cells[3] = desiredVer;
+            cells[4] = desiredLock;
+            cells[5] = desiredNote;
+            return `| ${cells.slice(1, -1).join(' | ')} |`;
+          }
+        }
+      }
+    }
+    return line;
+  });
+
+  if (changed) {
+    fs.writeFileSync(statusFile, nextLines.join('\n'), 'utf8');
+  }
 }
 
 function updateProgressFile(projectDir: string, dramaName: string, stepId: string, statusLabel: string, versionLabel?: string) {
@@ -876,6 +1035,8 @@ app.post('/api/projects', (req: Request, res: Response) => {
   try {
     let name = String(req.body?.name || '').trim();
     const initialScript = String(req.body?.initialScript || '');
+    const idea = String(req.body?.idea || '').trim();
+    const autoFillDraft = Boolean(req.body?.autoFillDraft);
     const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
     name = name.replace(/[\/\\:*?"<>|]/g, '') || `未命名_${today}`;
     if (!name.startsWith('《')) name = `《${name}》`;
@@ -884,18 +1045,29 @@ app.post('/api/projects', (req: Request, res: Response) => {
     for (const sub of PROJECT_DIRS) {
       fs.mkdirSync(path.join(pDir, sub), { recursive: true });
     }
-    const tpl = initTemplates(name);
+    // 新建空白项目一律使用洁净空模板，绝不写入任何其他剧的幽灵数据
+    const tpl = initBlankProject(name, idea);
     for (const [rel, body] of Object.entries(tpl)) {
       const full = path.join(pDir, rel);
       if (!fs.existsSync(full)) fs.writeFileSync(full, body, 'utf8');
     }
 
+    let exampleFields: string[] = [];
+    if (autoFillDraft && idea) {
+      const starter = buildStarterPitchFromIdea(name, idea);
+      const pitchFile = path.join(pDir, '00_立项/立项卡_v01.md');
+      const curMd = fs.readFileSync(pitchFile, 'utf8');
+      const merged = mergePitchFieldsIntoCard(curMd, starter);
+      fs.writeFileSync(pitchFile, merged.md, 'utf8');
+      exampleFields = Object.keys(starter).filter((k) => k !== '暂定片名' && k !== '组合逻辑（一句）');
+    }
+
     let startStep = 'S1';
     if (initialScript.trim()) {
       fs.writeFileSync(path.join(pDir, '01_剧本/ep01_剧本_v01.md'), initialScript, 'utf8');
-      updateFlowStatus(pDir, 'S3', '进行中', 'ep01_剧本_v01');
+      updateFlowStatus(pDir, 'S3', '进行中', 'ep01_剧本_v01', '已粘贴剧本');
       updateProgressFile(pDir, name, 'S3', '进行中', 'ep01_剧本_v01');
-      appendChangeLog(pDir, 'ep01_剧本', 'v01', '导入已有剧本', '用户初始导入', 'S4/S5 待生成');
+      appendChangeLog(pDir, 'ep01_剧本', 'v01', '导入已有剧本', '用户初始导入', '可进入剧本审校');
       startStep = 'S3';
     }
 
@@ -904,16 +1076,17 @@ app.post('/api/projects', (req: Request, res: Response) => {
       currentStep: startStep,
       stars: {},
       stepGates: {},
+      exampleFields,
     });
     writeJson(path.join(pDir, '.pipeline/inbox.json'), { tasks: [] });
     writeJson(path.join(pDir, '.pipeline/outbox.json'), {
       status: 'idle',
-      message: '等待任务派发',
+      message: '本地助手未连接',
       updatedAt: nowStr(),
     });
 
     broadcast('project-created', { name });
-    res.json({ ok: true, name, currentStep: startStep });
+    res.json({ ok: true, name, currentStep: startStep, exampleFields });
   } catch (e) {
     res.status(400).json({ error: e instanceof Error ? e.message : '创建失败' });
   }
@@ -1545,30 +1718,78 @@ app.get('/api/projects/:name/state', (req: Request, res: Response) => {
       return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
     };
 
-    const lintReports: Record<string, LintReport> = {};
-    for (const stepId of ['S1', 'S2', 'S3', 'S4', 'S5', 'S7']) {
-      const unitFiles = pickLatestLogicalUnitFiles(files, stepId);
-      const mergedIssues: LintReport['issues'] = [];
-      for (const fileObj of unitFiles) {
-        const abs = path.join(pDir, fileObj.rel);
-        const content = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
-        const rep = runStepLint({
-          step: stepId,
-          filePath: fileObj.rel,
-          content,
-          rootOk: rootInfo.ok,
-          strictPrimary: false,
-          s7Protocol,
-        });
-        mergedIssues.push(...rep.issues);
-      }
-      lintReports[stepId] = {
-        step: stepId,
-        passed: mergedIssues.length === 0,
-        issues: mergedIssues,
-        checkedFiles: unitFiles.map((f) => f.rel),
-      };
+    const stepGates = state.stepGates || {};
+    // 确定全局唯一的「当前」推进步骤（绝不出现 5 个步骤同时「进行中 · 当前」）
+    let canonicalCurrentStep = state.currentStep || 'S1';
+    if (stepGates[canonicalCurrentStep] === 'PASS' || stepGates[canonicalCurrentStep] === 'WAIVE') {
+      const firstUnfinished = STEPS.find((s) => stepGates[s.id] !== 'PASS' && stepGates[s.id] !== 'WAIVE');
+      canonicalCurrentStep = firstUnfinished ? firstUnfinished.id : STEPS[STEPS.length - 1].id;
     }
+    state.currentStep = canonicalCurrentStep;
+
+    const currentStepIdx = Math.max(
+      0,
+      STEPS.findIndex((s) => s.id === canonicalCurrentStep),
+    );
+    const lintReports: Record<string, LintReport> = {};
+    const stepStatuses: Record<string, '未开始' | '进行中' | '待修' | '已完成'> = {};
+
+    for (let idx = 0; idx < STEPS.length; idx += 1) {
+      const stepId = STEPS[idx].id;
+      const gate = stepGates[stepId];
+      const hasFiles = stepHasDeliverableFiles(files, stepId);
+      const isStarted = idx <= currentStepIdx || Boolean(gate) || hasFiles;
+
+      if (['S1', 'S2', 'S3', 'S4', 'S5', 'S7'].includes(stepId)) {
+        if (!isStarted) {
+          lintReports[stepId] = {
+            step: stepId,
+            passed: true,
+            started: false,
+            issues: [],
+            checkedFiles: [],
+          };
+        } else {
+          const unitFiles = pickLatestLogicalUnitFiles(files, stepId);
+          const mergedIssues: LintReport['issues'] = [];
+          for (const fileObj of unitFiles) {
+            const abs = path.join(pDir, fileObj.rel);
+            const content = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
+            const rep = runStepLint({
+              step: stepId,
+              filePath: fileObj.rel,
+              content,
+              rootOk: rootInfo.ok,
+              strictPrimary: false,
+              s7Protocol,
+            });
+            mergedIssues.push(...rep.issues);
+          }
+          lintReports[stepId] = {
+            step: stepId,
+            passed: mergedIssues.length === 0,
+            started: true,
+            issues: mergedIssues,
+            checkedFiles: unitFiles.map((f) => f.rel),
+          };
+        }
+      }
+
+      const issueCount = lintReports[stepId]?.issues?.length || 0;
+      if (gate === 'PASS' || gate === 'WAIVE') {
+        stepStatuses[stepId] = '已完成';
+      } else if (isStarted && (issueCount > 0 || gate === 'FAIL')) {
+        stepStatuses[stepId] = '待修';
+      } else if (stepId === canonicalCurrentStep) {
+        // 严格保证同一时刻全站最多只有 1 个步骤处于「进行中」
+        stepStatuses[stepId] = '进行中';
+      } else {
+        stepStatuses[stepId] = '未开始';
+      }
+    }
+
+    // 与 00_立项/流程状态.md 同步唯一真值（统一四词：未开始 / 进行中 / 待修 / 已完成）
+    syncFlowStatusFromTruth(pDir, stepStatuses, stepGates, lintReports, files);
 
     // 从 S1 最新立项卡读取「画幅 / 平台」，供 S6/S4 画布自适应横竖屏比例
     let aspectRatio: '16:9' | '9:16' | 'auto' = 'auto';
@@ -1602,6 +1823,7 @@ app.get('/api/projects/:name/state', (req: Request, res: Response) => {
       name,
       root: rootInfo,
       state,
+      stepStatuses,
       files,
       byDir,
       episodes,
@@ -1658,6 +1880,130 @@ app.get('/api/projects/:name/file', (req: Request, res: Response) => {
   }
 });
 
+// 字段失焦 / 编辑即时自动保存（原位更新当前文件草稿，绝不切走丢失）
+app.post('/api/projects/:name/file/autosave', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const { rel, content, confirmedFields } = req.body as {
+      rel: string;
+      content: string;
+      stepId?: string;
+      confirmedFields?: string[];
+    };
+    if (typeof rel !== 'string' || typeof content !== 'string') {
+      return res.status(400).json({ error: '缺少文件内容' });
+    }
+    const base = path.basename(rel).toLowerCase();
+    if (base.includes('规范') || base.includes('指南') || /^readme/i.test(base)) {
+      return res.status(403).json({ error: '只读规范文档不可直接覆盖' });
+    }
+    const pDir = safeProjectPath(name);
+    const full = safeProjectPath(name, rel);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, content, 'utf8');
+
+    if (Array.isArray(confirmedFields) && confirmedFields.length > 0) {
+      const stateFile = path.join(pDir, '.pipeline/state.json');
+      const state = readJsonSafe<Record<string, unknown>>(stateFile, { dramaName: name, currentStep: 'S1' });
+      const prev = Array.isArray(state.exampleFields) ? (state.exampleFields as string[]) : [];
+      state.exampleFields = prev.filter((f) => !confirmedFields.includes(f));
+      writeJson(stateFile, state);
+    }
+
+    const savedAt = nowStr().slice(11); // HH:mm
+    broadcast('fs-change', { event: 'change', project: name, rel, autosave: true, ts: Date.now() });
+    res.json({ ok: true, rel, savedAt });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '自动保存失败' });
+  }
+});
+
+// 一键根据一句话想法补全 S1 立项其余空字段（优先 Gemini，无 Key 时智能生成可确认示例草稿）
+app.post('/api/projects/:name/auto-fill-pitch', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const { idea = '', rel = '00_立项/立项卡_v01.md' } = req.body as { idea?: string; rel?: string };
+    const pDir = safeProjectPath(name);
+    const full = safeProjectPath(name, rel);
+    if (!fs.existsSync(full)) return res.status(404).json({ error: '未找到立项卡文件' });
+
+    const original = fs.readFileSync(full, 'utf8');
+    const existingFields = extractPitchFieldsFromText(original);
+    const effectiveIdea = idea.trim() || existingFields['组合逻辑（一句）'] || '';
+
+    let suggested: Record<string, string> = buildStarterPitchFromIdea(name, effectiveIdea);
+
+    if (process.env.GEMINI_API_KEY && effectiveIdea) {
+      try {
+        const ai = new GoogleGenAI({
+          apiKey: process.env.GEMINI_API_KEY,
+          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+        });
+        const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+        const prompt = `根据以下短剧片名和一句话想法，补全 17 项短剧立项卡字段，以纯 JSON 对象返回（键名必须严格一致，不要 markdown 代码块，值简洁明了且无星号）：
+片名：${name}
+一句话想法：${effectiveIdea}
+字段键列表：${JSON.stringify(Object.keys(suggested))}`;
+        const resp = await ai.models.generateContent({ model: geminiModel, contents: prompt });
+        const raw = (resp.text || '').trim().replace(/^```[a-z]*\r?\n?/i, '').replace(/\r?\n?```$/, '');
+        const parsed = JSON.parse(raw) as Record<string, string>;
+        if (parsed && typeof parsed === 'object') {
+          suggested = { ...suggested, ...parsed, 暂定片名: name };
+        }
+      } catch {
+        // Fallback smoothly to deterministic starter fill
+      }
+    }
+
+    // 只填补目前为空的字段，保留用户已经写好的内容
+    const toMerge: Record<string, string> = {};
+    const newlyFilled: string[] = [];
+    for (const [k, v] of Object.entries(suggested)) {
+      const cur = (existingFields[k] || '').replace(/^\*\*|\*\*$/g, '').trim();
+      if (!cur && v) {
+        toMerge[k] = String(v).replace(/^\*\*|\*\*$/g, '').trim();
+        if (k !== '暂定片名' && k !== '组合逻辑（一句）') newlyFilled.push(k);
+      }
+    }
+
+    const updated = mergePitchFieldsIntoCard(original, toMerge);
+    fs.writeFileSync(full, updated.md, 'utf8');
+
+    const stateFile = path.join(pDir, '.pipeline/state.json');
+    const state = readJsonSafe<Record<string, unknown>>(stateFile, { dramaName: name, currentStep: 'S1' });
+    const prevExamples = Array.isArray(state.exampleFields) ? (state.exampleFields as string[]) : [];
+    const nextExamples = Array.from(new Set([...prevExamples, ...newlyFilled]));
+    state.exampleFields = nextExamples;
+    writeJson(stateFile, state);
+
+    broadcast('fs-change', { event: 'change', project: name, rel, autosave: true, ts: Date.now() });
+    res.json({ ok: true, rel, content: updated.md, filledFields: newlyFilled, exampleFields: nextExamples });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '自动补全失败' });
+  }
+});
+
+// 为尚未有交付物的步骤创建干净空白起步文档
+app.post('/api/projects/:name/step-starter', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const stepId = String(req.body?.stepId || '');
+    const pDir = safeProjectPath(name);
+    const starter = initStepStarterFile(stepId, name);
+    if (!starter) return res.status(400).json({ error: '该步骤无需空白模板' });
+    const full = safeProjectPath(name, starter.rel);
+    if (!fs.existsSync(full)) {
+      fs.mkdirSync(path.dirname(full), { recursive: true });
+      fs.writeFileSync(full, starter.content, 'utf8');
+      updateFlowStatus(pDir, stepId, '进行中', path.parse(starter.rel).name, '已创建空白起步稿');
+      broadcast('fs-change', { event: 'add', project: name, rel: starter.rel, ts: Date.now() });
+    }
+    res.json({ ok: true, rel: starter.rel });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '创建起步文档失败' });
+  }
+});
+
 app.post('/api/projects/:name/file/save-version', (req: Request, res: Response) => {
   try {
     const name = decodeURIComponent(req.params.name);
@@ -1680,14 +2026,14 @@ app.post('/api/projects/:name/file/save-version', (req: Request, res: Response) 
 
     const baseName = path.parse(newRel).name;
     if (stepId) {
-      updateFlowStatus(pDir, stepId, '进行中', baseName);
+      updateFlowStatus(pDir, stepId, '进行中', baseName, '已存新版本');
       updateProgressFile(pDir, name, stepId, '进行中', baseName);
     }
     appendChangeLog(
       pDir,
       path.basename(rel),
       baseName,
-      reason?.trim() || 'Web 端微调内容/提示词',
+      reason?.trim() || '保存新版本',
       '人工修订',
       `${stepId || ''} 下游待复核`,
     );
@@ -1748,13 +2094,35 @@ app.post('/api/projects/:name/inbox', (req: Request, res: Response) => {
     const state = readJsonSafe<{
       dramaName: string;
       currentStep: string;
+      s7Protocol?: S7Protocol;
       stars: Record<string, unknown>;
       stepGates: Record<string, string>;
+      exampleFields?: string[];
       assetMeta?: Record<string, unknown>;
     }>(stateFile, { dramaName: name, currentStep: step || 'S1', stars: {}, stepGates: {}, assetMeta: {} });
 
     if (action === 'waive_step' && (!payload?.reason?.trim() || !payload?.risk?.trim())) {
-      return res.status(400).json({ error: 'WAIVE 必须由人工写明豁免原因与接受的风险' });
+      return res.status(400).json({ error: '跳过检查放行前，请先写明原因与接受的风险' });
+    }
+
+    // 后端强制复核闸门：有未过项时拒绝 approve_step 绕过
+    if (action === 'approve_step' && ['S1', 'S2', 'S3', 'S4', 'S5', 'S7'].includes(step)) {
+      const files = listFilesRecursive(pDir, pDir);
+      const unitFiles = pickLatestLogicalUnitFiles(files, step);
+      const s7Protocol: S7Protocol = state.s7Protocol === 'compact' ? 'compact' : 'doubao-five-part';
+      const blockingIssues: LintReport['issues'] = [];
+      for (const f of unitFiles) {
+        const abs = path.join(pDir, f.rel);
+        const content = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
+        const rep = runStepLint({ step, filePath: f.rel, content, rootOk: true, strictPrimary: false, s7Protocol });
+        blockingIssues.push(...rep.issues);
+      }
+      if (blockingIssues.length > 0) {
+        return res.status(400).json({
+          error: `还有 ${blockingIssues.length} 项未通过检查，请先修改完成，或点击「跳过检查并记录原因」`,
+          issues: blockingIssues,
+        });
+      }
     }
 
     const task = {
@@ -1765,41 +2133,65 @@ app.post('/api/projects/:name/inbox', (req: Request, res: Response) => {
       ...(category ? { category } : {}),
       target: target || {},
       payload: payload || {},
-      status: ['approve_step', 'waive_step'].includes(action) ? 'done' : 'pending',
+      status: ['approve_step', 'waive_step', 'revert_step'].includes(action) ? 'done' : 'pending',
     };
     inbox.tasks.unshift(task);
     writeJson(inboxFile, inbox);
 
     const safeCell = (s?: string) => (s || '-').replace(/\|/g, '｜').replace(/\r?\n/g, ' ');
     state.stepGates = state.stepGates || {};
-    if (action === 'approve_step') {
-      state.stepGates[step] = 'PASS';
-      updateFlowStatus(pDir, step, '已锁定');
+    if (action === 'revert_step') {
+      delete state.stepGates[step];
+      state.currentStep = step;
+      updateFlowStatus(pDir, step, '进行中', undefined, '已打回重做');
+      updateProgressFile(pDir, name, step, '进行中');
+      fs.appendFileSync(
+        auditFile,
+        `| ${nowStr()} | ${step} | 重做 | 进行中 | ${safeCell(target?.file)} | - | - | - | 导演打回重做 | 进行中 |\n`,
+        'utf8',
+      );
+    } else if (action === 'approve_step' || action === 'waive_step') {
+      const isWaive = action === 'waive_step';
+      state.stepGates[step] = isWaive ? 'WAIVE' : 'PASS';
+      if (step === 'S1') state.exampleFields = [];
+      updateFlowStatus(pDir, step, '已完成', undefined, isWaive ? '跳过检查并放行' : '已通过');
+
       const idx = STEPS.findIndex((s) => s.id === step);
       const nextStep = idx >= 0 && idx < STEPS.length - 1 ? STEPS[idx + 1].id : step;
       state.currentStep = nextStep;
+
+      // 进入下一步时，若下一步尚无任何交付文件，自动创建干净空白起步稿（避免 S2 空白或误显 S1）
+      const curFiles = listFilesRecursive(pDir, pDir);
+      if (nextStep !== step && !stepHasDeliverableFiles(curFiles, nextStep)) {
+        const starter = initStepStarterFile(nextStep, name);
+        if (starter) {
+          const fullStarter = safeProjectPath(name, starter.rel);
+          fs.mkdirSync(path.dirname(fullStarter), { recursive: true });
+          fs.writeFileSync(fullStarter, starter.content, 'utf8');
+        }
+      }
+      updateFlowStatus(pDir, nextStep, '进行中');
       updateProgressFile(pDir, name, nextStep, '进行中');
-      fs.appendFileSync(
-        auditFile,
-        `| ${nowStr()} | ${step} | 全项 | PASS | ${safeCell(target?.file)} | - | - | - | 人工终审放行 | 已放行 |\n`,
-        'utf8',
-      );
-    } else if (action === 'waive_step') {
-      state.stepGates[step] = 'WAIVE';
-      const idx = STEPS.findIndex((s) => s.id === step);
-      const nextStep = idx >= 0 && idx < STEPS.length - 1 ? STEPS[idx + 1].id : step;
-      state.currentStep = nextStep;
-      updateProgressFile(pDir, name, nextStep, '带问题放行进入');
-      fs.appendFileSync(
-        auditFile,
-        `| ${nowStr()} | ${step} | ${safeCell(payload?.reason)} | 人工(Web端确认) | ${safeCell(payload?.reason)} | ${safeCell(payload?.risk)} | ${safeCell(payload?.fixBy || '下版补')} |\n`,
-        'utf8',
-      );
+
+      if (!isWaive) {
+        fs.appendFileSync(
+          auditFile,
+          `| ${nowStr()} | ${step} | 全项 | 通过 | ${safeCell(target?.file)} | - | - | - | 人工确认通过 | 已完成 |\n`,
+          'utf8',
+        );
+      } else {
+        fs.appendFileSync(
+          auditFile,
+          `| ${nowStr()} | ${step} | ${safeCell(payload?.reason)} | 导演确认 | ${safeCell(payload?.reason)} | ${safeCell(payload?.risk)} | ${safeCell(payload?.fixBy || '下版补齐')} |\n`,
+          'utf8',
+        );
+      }
     } else if (action === 'reject_and_revise') {
       state.stepGates[step] = 'FAIL';
+      updateFlowStatus(pDir, step, '待修', undefined, '退回修改中');
       fs.appendFileSync(
         auditFile,
-        `| ${nowStr()} | ${step} | 人工审校 | FAIL | ${safeCell(target?.file)} | - | 人工退回 | ${safeCell(payload?.reason)} | ${safeCell(payload?.fix_request)} | 待改 |\n`,
+        `| ${nowStr()} | ${step} | 人工审校 | 拦截 | ${safeCell(target?.file)} | - | 人工退回 | ${safeCell(payload?.reason)} | ${safeCell(payload?.fix_request)} | 待修改 |\n`,
         'utf8',
       );
     }
