@@ -1780,7 +1780,7 @@ export function DocWorkspace({
                             </button>
                           </div>
                           <div
-                            className={`rounded-md bg-[#0C0D12] border border-zinc-800/80 px-3 py-2 text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap ${
+                            className={`prompt-body rounded-md bg-[#0C0D12] border border-zinc-800/80 px-3 py-2 text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap selectable ${
                               isExpanded ? '' : 'line-clamp-3'
                             }`}
                           >
@@ -2171,6 +2171,7 @@ export function DocWorkspace({
                 <button
                   type="button"
                   onClick={() => setReviseEngine('cloud')}
+                  title="几秒钟出新版，适合先看效果、快速试方向；改得不满意可以再改。"
                   className={`px-2 py-0.5 rounded text-[11px] transition-colors whitespace-nowrap ${
                     reviseEngine === 'cloud'
                       ? 'bg-zinc-800 text-zinc-100 font-medium'
@@ -2182,6 +2183,7 @@ export function DocWorkspace({
                 <button
                   type="button"
                   onClick={() => setReviseEngine('local')}
+                  title="用你自己电脑上的模型改，慢一些，但能改到细节、可随时撤回。"
                   className={`px-2 py-0.5 rounded text-[11px] transition-colors whitespace-nowrap ${
                     reviseEngine === 'local'
                       ? 'bg-zinc-800 text-zinc-100 font-medium'

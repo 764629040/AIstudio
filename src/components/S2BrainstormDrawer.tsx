@@ -187,10 +187,21 @@ export default function S2BrainstormDrawer({
   }
 
   return (
-    <aside
-      aria-label="和 AI 把故事聊出来"
-      className="fixed inset-y-0 right-0 z-50 w-full sm:w-[420px] bg-[#0B0C12] border-l border-zinc-800 shadow-2xl flex flex-col"
-    >
+    <>
+      {/*
+        遮罩：抽屉打开时把主内容压到后面。
+        不用模糊也足够 —— 只需要挡住「透过去看见正文」的错乱感。
+      */}
+      <div
+        data-overlay-scrim
+        aria-hidden="true"
+        onClick={() => setOpen(false)}
+      />
+      <aside
+        aria-label="和 AI 把故事聊出来"
+        data-overlay-panel
+        className="fixed inset-y-0 right-0 z-50 w-full sm:w-[420px] bg-[#0B0C12] border-l border-zinc-800 shadow-2xl flex flex-col"
+      >
       {/* 顶部栏 */}
       <div className="px-4 py-3 border-b border-zinc-800 bg-[#11131C] flex items-center justify-between gap-2 select-none">
         <div className="flex items-center gap-2 min-w-0">
@@ -313,6 +324,7 @@ export default function S2BrainstormDrawer({
           发送
         </button>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 }
