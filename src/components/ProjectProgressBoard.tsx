@@ -73,21 +73,25 @@ export default function ProjectProgressBoard({
   const completedSteps = passedCount + waivedCount;
   const completionPercent = Math.round((completedSteps / totalSteps) * 100);
 
+  const isReadmeRel = (rel?: string) => /^readme(\.(md|txt|markdown))?$/i.test((rel || '').split('/').pop() || '');
   const pendingInboxCount = (projData.inbox?.tasks || []).filter(
     (t) => t.status === 'pending' && t.action !== 'import_recorded' && t.category !== 'recorded',
   ).length;
   const recordedNoticeCount = (projData.inbox?.tasks || []).filter(
-    (t) => t.status === 'pending' && (t.action === 'import_recorded' || t.category === 'recorded'),
+    (t) =>
+      t.status === 'pending' &&
+      (t.action === 'import_recorded' || t.category === 'recorded') &&
+      !isReadmeRel(t.target?.file || t.target?.originalRel),
   ).length;
   const totalPendingTasks = pendingInboxCount + totalLintIssues;
 
   return (
     <section
       aria-label="项目整体进度看板"
-      className="p-4 rounded-lg border border-zinc-800 bg-[#111114] space-y-4"
+      className="p-4 rounded-lg border border-zinc-800 bg-[#111114] space-y-4 min-w-0 max-w-full select-none"
     >
       {/* 上行：左为 S1–S8 完成比例与分项构成，右为剩余待处理任务汇总 */}
-      <div className="flex flex-wrap items-start justify-between gap-4">
+      <div className="flex flex-wrap items-start justify-between gap-4 min-w-0">
         <div className="space-y-1">
           <div className="flex flex-wrap items-baseline gap-2.5">
             <span className="text-xs font-medium text-zinc-400">项目整体进度</span>
@@ -173,9 +177,9 @@ export default function ProjectProgressBoard({
       </div>
 
       {/* 下行：S1–S8 分段式交互进度条（带鼠标悬停/键盘聚焦浮层） */}
-      <div className="space-y-2">
+      <div className="space-y-2 min-w-0">
         <div
-          className="grid grid-cols-4 sm:grid-cols-8 gap-1.5"
+          className="grid grid-cols-4 md:grid-cols-8 gap-1.5 min-w-0"
           role="list"
           aria-label="S1 至 S8 制片步骤进度条"
         >
@@ -221,7 +225,7 @@ export default function ProjectProgressBoard({
                   : 'left-1/2 -translate-x-1/2';
 
             return (
-              <div key={step.id} className="relative">
+              <div key={step.id} className="relative min-w-0">
                 <button
                   type="button"
                   onClick={() => onSelectStep(step.id)}

@@ -218,15 +218,18 @@ export function selectLatestFilesByLogicalUnit(files, step) {
         !f.rel.includes('/核对/') &&
         (f.ext === '.md' || f.ext === '.txt'),
     );
-    // 排除纯汇总/贴图对照文档（若存在具体提示词单/每组独立提示词文件）
+    // 排除纯汇总/贴图对照/规范说明文档（若存在具体提示词单/每组独立提示词文件）
     const promptDocs = allDocs.filter(
       (f) =>
         !f.name.includes('贴图对照') &&
         !f.name.includes('待审总表') &&
         !f.name.includes('审核总表') &&
+        !f.name.includes('规范') &&
+        !f.name.includes('指南') &&
+        !/^readme/i.test(f.name) &&
         (f.rel.includes('/提示词/') || f.name.includes('提示词') || /(?:^|[_-])(?:GRP|G)\d+/i.test(f.name)),
     );
-    return dedupeLatestByUnit(promptDocs.length ? promptDocs : allDocs);
+    return dedupeLatestByUnit(promptDocs.length ? promptDocs : allDocs.filter((f) => !f.name.includes('规范') && !/^readme/i.test(f.name)));
   }
   return [];
 }
@@ -426,7 +429,77 @@ export function runStepLintCore(params) {
 
     for (const tbl of tables) {
       const { headers, rows } = tbl;
-      const isShotTable = hasHeaderLike(headers, ['镜号', '镜头', '景别', '画面动作', '画面']);
+      // 先按表头特征区分「生成组分配表」与「镜头表」，绝不按扩展名一刀切
+      const hasShotVisualCols = hasHeaderLike(headers, ['景别', '画面动作', '画面描述']);
+      const isGroupAllocTable =
+        !hasShotVisualCols &&
+        (hasHeaderLike(headers, ['组总时长', '有效画面时长', '包含镜号', '运镜列表', '台词总字数']) ||
+          (hasHeaderLike(headers, ['组类型']) && hasHeaderLike(headers, ['生成组'])) ||
+          /生成组.*分配表|分配表/.test(filePath));
+      const isShotTable =
+        !isGroupAllocTable && hasHeaderLike(headers, ['镜号', '镜头', '景别', '画面动作', '画面']);
+
+      // 生成组分配表专属规则集（不跑镜头表专属的 E15 视线感知/连续性 和 E2 单镜时长）
+      if (isGroupAllocTable) {
+        rows.forEach((r) => {
+          const grp = pickField(r, ['生成组号', '生成组', '组号']) || `第${r._line}行`;
+          const totalDur = parseSeconds(pickField(r, ['组总时长(秒)', '组总时长']));
+          const effDur = parseSeconds(pickField(r, ['有效画面时长(秒)', '有效画面时长']));
+          const camListRaw = pickField(r, ['运镜列表(≤2种)', '运镜列表', '运镜']);
+          const charCount = parseSeconds(pickField(r, ['台词总字数(≤40)', '台词总字数', '台词字数']));
+
+          if (Number.isFinite(effDur) && effDur > 13) {
+            add(
+              'E16',
+              `${filePath} ${grp}`,
+              `有效画面时长 ${effDur}s`,
+              '单条生成组有效画面超过 13 秒（含首尾黑场将超 15 秒档）',
+              '同场内拆为两条生成组',
+              'S7 超档位',
+            );
+          } else if (!Number.isFinite(effDur) && Number.isFinite(totalDur) && totalDur > 15) {
+            add(
+              'E16',
+              `${filePath} ${grp}`,
+              `组总时长 ${totalDur}s`,
+              '单条生成组总时长超过 15 秒上限',
+              '同场内拆为两条生成组',
+              'S7 超档位',
+            );
+          }
+
+          if (camListRaw) {
+            const cams = camListRaw
+              .split(/[;；/、,，+＋]+/)
+              .map((s) => s.trim())
+              .filter(Boolean);
+            const uniqueCams = new Set(cams);
+            if (uniqueCams.size > 2) {
+              add(
+                'E12',
+                `${filePath} ${grp}`,
+                `${grp} 含 ${uniqueCams.size} 种运镜（${[...uniqueCams].join('/')}）`,
+                '同一生成组运镜超过 2 种，视频生成中途易糊',
+                '拆分成两个生成组，或统一其中一镜运镜',
+                'S7 生成质量',
+              );
+            }
+          }
+
+          if (Number.isFinite(charCount) && charCount > 40) {
+            add(
+              'E13',
+              `${filePath} ${grp}`,
+              `台词总字数 ${charCount} 字`,
+              '单组片段台词超过 40 字红线',
+              '拆分为两个生成组或回 S3 精简台词',
+              'S7 语速过快',
+            );
+          }
+        });
+        continue;
+      }
+
       if (isShotTable && (!hasHeaderLike(headers, ['视线']) || !hasHeaderLike(headers, ['连续']))) {
         add(
           'E15',
@@ -448,7 +521,13 @@ export function runStepLintCore(params) {
         const shot = pickField(r, ['镜号', '镜头号', '镜头', '编号']) || `第${r._line}行`;
         const seg = pickField(r, ['段号', '场号', '场次', '段落']) || 'SEG?';
         const grp = pickField(r, ['生成组号', '生成组', '组号']) || shot;
-        const dur = parseSeconds(pickField(r, ['时长(秒)', '时长', '秒数']));
+        const rowGroupType = pickField(r, ['组类型(单镜/多镜)', '组类型']);
+        // 含分号多镜合并或显式标明「多镜」的行，只走组级规则，绝不进单镜时长 E2 校验
+        const isMultiShotRow =
+          /[;；]/.test(shot) ||
+          rowGroupType.includes('多镜') ||
+          /[;；]/.test(pickField(r, ['包含镜号']));
+        const dur = parseSeconds(pickField(r, ['单镜时长(秒)', '单镜时长', '时长(秒)', '时长', '秒数']));
         const scale = pickField(r, ['景别']);
         const cam = pickField(r, ['机位运镜', '运镜', '机位']);
         const action = pickField(r, ['画面动作', '画面描述', '动作描述', '画面', '动作']);
@@ -456,7 +535,7 @@ export function runStepLintCore(params) {
         const note = pickField(r, ['备注', '功能标签', '标签']);
         const isAnchor = note.includes('技术全景') || shot.includes('全景');
 
-        if (isShotTable && !isAnchor && Number.isFinite(dur) && (dur < 2 || dur > 8)) {
+        if (isShotTable && !isAnchor && !isMultiShotRow && Number.isFinite(dur) && (dur < 2 || dur > 8)) {
           add(
             'E2',
             `${filePath} ${shot}`,

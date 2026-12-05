@@ -27,6 +27,7 @@ import {
 import {
   classifyImportedFile,
   extractPitchFieldsFromText,
+  isSilentArchiveFile,
   mergePitchFieldsIntoCard,
   shouldIgnoreRel,
   stripLeadingFolder,
@@ -1154,7 +1155,9 @@ app.post('/api/projects/import-folder', uploadFolder.array('files', 300), (req: 
     }
 
     const matchedCount = classifiedItems.filter((i) => i.matchStatus === 'matched').length;
-    const recordedItems = classifiedItems.filter((i) => i.matchStatus === 'recorded');
+    const isActionableRecorded = (i: ClassifiedItem) =>
+      i.matchStatus === 'recorded' && !i.silentArchive && !isSilentArchiveFile(i.originalRel || i.destRel);
+    const recordedItems = classifiedItems.filter(isActionableRecorded);
     const recordedCount = recordedItems.length;
 
     const manifestPath = path.join(pDir, '.pipeline/import_manifest.json');
@@ -1165,13 +1168,13 @@ app.post('/api/projects/import-folder', uploadFolder.array('files', 300), (req: 
       sourceFolder: detectedRoot || prevManifest?.sourceFolder || name,
       totalFiles: mergedItems.length,
       matchedCount: mergedItems.filter((i) => i.matchStatus === 'matched').length,
-      recordedCount: mergedItems.filter((i) => i.matchStatus === 'recorded').length,
+      recordedCount: mergedItems.filter(isActionableRecorded).length,
       extractedPitchFields: extractedPitchFields.length ? extractedPitchFields : prevManifest?.extractedPitchFields || [],
       items: mergedItems,
     };
     writeJson(manifestPath, manifest);
 
-    // 无法自动匹配或人工确认留档的「遗留资料」，统一标记 category: 'recorded' 写入 .pipeline/inbox.json
+    // 仅将正文型未匹配/人工留档资料写入 .pipeline/inbox.json（README.md 已静默归入 99_导入留档，不污染待办计数）
     const inboxFile = path.join(pDir, '.pipeline/inbox.json');
     const existingInbox = readJsonSafe<{ tasks: Record<string, unknown>[] }>(inboxFile, { tasks: [] });
     const baseTs = Date.now();
@@ -1501,7 +1504,7 @@ app.get('/api/projects/:name/state', (req: Request, res: Response) => {
     state.s7Protocol = s7Protocol;
     state.assetMeta = state.assetMeta || {};
 
-    const inbox = readJsonSafe<{
+    const rawInbox = readJsonSafe<{
       tasks: {
         id: string;
         step: string;
@@ -1512,6 +1515,14 @@ app.get('/api/projects/:name/state', (req: Request, res: Response) => {
         status: string;
       }[];
     }>(path.join(pDir, '.pipeline/inbox.json'), { tasks: [] });
+    // 过滤目录说明类 README.md 的历史留档噪音，只保留正文型待裁决项
+    const inbox = {
+      tasks: (rawInbox.tasks || []).filter((t) => {
+        const isRec = t.category === 'recorded' || t.action === 'import_recorded';
+        if (!isRec) return true;
+        return !isSilentArchiveFile(t.target?.file || t.target?.originalRel || '');
+      }),
+    };
     const outbox = readJsonSafe(path.join(pDir, '.pipeline/outbox.json'), {
       status: 'idle',
       message: '就绪',

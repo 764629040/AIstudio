@@ -12,6 +12,7 @@ interface CanvasBoardProps {
   assetMeta?: Record<string, AssetMetaEntry>;
   aspectRatio?: '16:9' | '9:16' | 'auto';
   aspectLabel?: string;
+  agentStatus?: string;
   viewerMode: boolean;
   onStar: (groupKey: string, rel: string) => void;
   onReject: (rel: string, fixRequest: string) => void;
@@ -19,6 +20,7 @@ interface CanvasBoardProps {
   onUpload: (targetDir: string, file: File) => void;
   onReclassify?: (payload: ReclassifyPayload) => Promise<void>;
   onOpenAppendImport?: () => void;
+  onOpenMcpGuide?: () => void;
 }
 
 function StudioImage({
@@ -64,6 +66,7 @@ export default function CanvasBoard({
   assetMeta = {},
   aspectRatio = 'auto',
   aspectLabel = '',
+  agentStatus = 'idle',
   viewerMode,
   onStar,
   onReject,
@@ -71,6 +74,7 @@ export default function CanvasBoard({
   onUpload,
   onReclassify,
   onOpenAppendImport,
+  onOpenMcpGuide,
 }: CanvasBoardProps) {
   const [zoomImg, setZoomImg] = useState<{ src: string; name: string } | null>(null);
   const [rejectTarget, setRejectTarget] = useState<FileEntry | null>(null);
@@ -99,8 +103,8 @@ export default function CanvasBoard({
 
   return (
     <section className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-zinc-800/80">
-        <div>
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-zinc-800/80 select-none">
+        <div className="min-w-0">
           <h3 className="text-base font-semibold text-zinc-100">
             {stepId === 'S4' ? '资产参考图并排对比画布' : '分镜关键帧并排对比画布'}
           </h3>
@@ -178,36 +182,55 @@ export default function CanvasBoard({
       </div>
 
       {!viewerMode && (
-        <div className="flex flex-wrap items-center gap-2.5">
-          <input
-            value={genPrompt}
-            onChange={(e) => setGenPrompt(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' && genPrompt.trim()) {
-                onRequestGen(genPrompt.trim());
-                setGenPrompt('');
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <input
+              value={genPrompt}
+              onChange={(e) => setGenPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && genPrompt.trim()) {
+                  onRequestGen(genPrompt.trim());
+                  setGenPrompt('');
+                }
+              }}
+              placeholder={
+                stepId === 'S4'
+                  ? '输入生图指令即可激活派发（例：CH001 侧面半身视图出 2 版参考图，落盘 02_资产/角色/）'
+                  : '输入分镜图指令即可激活派发（例：按分镜表生成 s01_k02 2 版关键帧，落盘 03_分镜/图/）'
               }
-            }}
-            placeholder={
-              stepId === 'S4'
-                ? '确认提示词后派发反重力生图（例：CH001 侧面半身视图出 2 版参考图，落盘 02_资产/角色/）'
-                : '派发反重力生成分镜图（例：按 16 列分镜表生成 s01_k02 2 版 9:16 关键帧，落盘 03_分镜/图/）'
-            }
-            className="flex-1 min-w-[260px] h-10 bg-[#111114] border border-zinc-800 rounded-md px-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500"
-          />
-          <button
-            onClick={() => {
-              if (genPrompt.trim()) {
-                onRequestGen(genPrompt.trim());
-                setGenPrompt('');
-              }
-            }}
-            disabled={!genPrompt.trim()}
-            className="h-10 inline-flex items-center gap-1.5 px-4 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
-          >
-            <Send className="w-3.5 h-3.5" />
-            派发反重力生图
-          </button>
+              className="flex-1 min-w-[200px] h-10 bg-[#09090B] border border-zinc-700/80 hover:border-zinc-600 rounded-md px-3.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500/40"
+            />
+            <button
+              onClick={() => {
+                if (genPrompt.trim()) {
+                  onRequestGen(genPrompt.trim());
+                  setGenPrompt('');
+                }
+              }}
+              disabled={!genPrompt.trim()}
+              title={!genPrompt.trim() ? '请先在左侧输入生图指令后再派发' : '将指令写入 .pipeline/inbox.json 交给本地 Agent 执行'}
+              className="h-10 inline-flex items-center gap-1.5 px-4 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-400 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+            >
+              <Send className="w-3.5 h-3.5" />
+              派发反重力生图
+            </button>
+          </div>
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 select-none">
+            <span>
+              {!genPrompt.trim()
+                ? '按钮置灰原因：尚未输入生图指令（输入文字后即刻可点击，指令将写入 .pipeline/inbox.json）。'
+                : '指令已就绪：点击后将写入 .pipeline/inbox.json，由本地 Agent 拉取执行并自动热更新画布。'}
+            </span>
+            {agentStatus === 'idle' && onOpenMcpGuide && (
+              <button
+                type="button"
+                onClick={onOpenMcpGuide}
+                className="text-amber-400 hover:text-amber-300 underline underline-offset-2 whitespace-nowrap shrink-0"
+              >
+                本地 Agent 当前待机（idle），查看 MCP / 接入方式 →
+              </button>
+            )}
+          </div>
         </div>
       )}
 

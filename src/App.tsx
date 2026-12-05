@@ -18,6 +18,10 @@ import {
   Trash2,
   FolderInput,
   Link2,
+  Menu,
+  PanelLeft,
+  PanelRight,
+  ChevronDown,
 } from 'lucide-react';
 import {
   apiDeleteProject,
@@ -71,6 +75,10 @@ export default function App() {
   const [mountTarget, setMountTarget] = useState<{ rel: string; taskId: string } | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
   const [deletingProject, setDeletingProject] = useState(false);
+
+  const [navMenuOpen, setNavMenuOpen] = useState(false);
+  const [stepsDrawerOpen, setStepsDrawerOpen] = useState(false);
+  const [inboxDrawerOpen, setInboxDrawerOpen] = useState(false);
 
   const [waiveModal, setWaiveModal] = useState(false);
   const [waiveForm, setWaiveForm] = useState({ reason: '', risk: '', fixBy: '下个版本补齐' });
@@ -149,15 +157,21 @@ export default function App() {
       : rawStepFiles;
   const linkageAlerts = (projData?.assetLinkage?.items || []).filter((it) => it.status !== 'synced');
 
-  const allTasks = projData?.inbox?.tasks || [];
+  const isReadmeRel = (rel?: string) => /^readme(\.(md|txt|markdown))?$/i.test((rel || '').split('/').pop() || '');
+  const allTasks = (projData?.inbox?.tasks || []).filter((t) => {
+    const isRec = t.category === 'recorded' || t.action === 'import_recorded';
+    return !isRec || !isReadmeRel(t.target?.file || t.target?.originalRel);
+  });
   const isRecordedTask = (t: (typeof allTasks)[number]) =>
     t.category === 'recorded' || t.action === 'import_recorded';
   const pendingCount = allTasks.filter((t) => t.status === 'pending' && !isRecordedTask(t)).length;
   const recordedCount = allTasks.filter((t) => isRecordedTask(t) && t.status === 'pending').length;
+  const totalRecordedHistory = allTasks.filter(isRecordedTask).length;
+  const effectiveInboxFilter = inboxFilter === 'recorded' && totalRecordedHistory === 0 ? 'all' : inboxFilter;
   const visibleTasks =
-    inboxFilter === 'pending'
+    effectiveInboxFilter === 'pending'
       ? allTasks.filter((t) => t.status === 'pending' && !isRecordedTask(t))
-      : inboxFilter === 'recorded'
+      : effectiveInboxFilter === 'recorded'
         ? allTasks.filter(isRecordedTask)
         : allTasks;
 
@@ -373,11 +387,147 @@ export default function App() {
     notify('已复制全员只读审片链接');
   }
 
+  const NAV_ITEMS: [TopTab, string][] = [
+    ['workbench', '导演工作台'],
+    ['ledger', '流程台账'],
+    ['audit', '审核记录'],
+    ['mcp', 'Agent 技能包'],
+  ];
+  const activeNavLabel = NAV_ITEMS.find(([id]) => id === topTab)?.[1] || '导演工作台';
+  const agentStatus = projData?.outbox?.status || 'idle';
+
+  const renderStepsSidebarContent = (onPicked?: () => void) => (
+    <>
+      <div className="space-y-1 select-none">
+        <div className="px-2.5 pb-2 text-xs text-zinc-500 font-medium">
+          制片八步流 · {viewerMode ? '只读预览' : '单步单交付'}
+        </div>
+        {steps.map((s) => {
+          const gate = projData?.state?.stepGates?.[s.id];
+          const lintCount = projData?.lintReports?.[s.id]?.issues?.length || 0;
+          const isActive = activeStep === s.id;
+
+          return (
+            <button
+              key={s.id}
+              onClick={() => {
+                setActiveStep(s.id);
+                onPicked?.();
+              }}
+              className={`w-full text-left px-3 py-2.5 rounded-md border transition-colors ${
+                isActive
+                  ? 'bg-zinc-900 border-zinc-700 text-zinc-100'
+                  : 'bg-transparent border-transparent text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200'
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-sm font-medium whitespace-nowrap">
+                  <span className="font-mono text-xs text-zinc-500 mr-1.5">{s.id}</span>
+                  {s.name}
+                </span>
+                {gate === 'PASS' ? (
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                ) : gate === 'WAIVE' ? (
+                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                ) : lintCount > 0 ? (
+                  <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                ) : null}
+              </div>
+              <div className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
+                <span>{s.mode}</span>
+                <span aria-hidden="true">·</span>
+                <span
+                  className={
+                    gate === 'PASS'
+                      ? 'text-emerald-400'
+                      : gate === 'WAIVE'
+                        ? 'text-amber-400'
+                        : lintCount > 0
+                          ? 'text-rose-400'
+                          : 'text-zinc-500'
+                  }
+                >
+                  {gate === 'PASS'
+                    ? '已锁定'
+                    : gate === 'WAIVE'
+                      ? 'WAIVE'
+                      : lintCount > 0
+                        ? `${lintCount} 项待修`
+                        : '进行中'}
+                </span>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+
+      {/* 底部目录与预览共享工具 */}
+      <div className="pt-4 mt-4 border-t border-zinc-800 space-y-2.5 text-xs select-none">
+        <div className="text-zinc-400 leading-relaxed">
+          <div className="text-zinc-300 font-medium">
+            {sys?.root.isPrimary ? '主剧库已挂载' : '本地沙盒剧库'}
+          </div>
+          <div className="font-mono text-[11px] text-zinc-500 truncate mt-0.5" title={sys?.root.activeRoot}>
+            {sys?.root.activeRoot}
+          </div>
+        </div>
+        {activeProject && (
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-1.5">
+              <button
+                onClick={copyShareLink}
+                className="flex-1 h-8 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090B] hover:bg-zinc-900 text-xs text-zinc-200 whitespace-nowrap"
+              >
+                {copiedShare ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
+                {copiedShare ? '已复制链接' : '审片链接'}
+              </button>
+              <button
+                onClick={() => {
+                  setViewerMode(!viewerMode);
+                  if (!viewerMode) setActiveStep('S8');
+                  onPicked?.();
+                }}
+                title="切换全员只读审片视角"
+                className="h-8 px-2.5 inline-flex items-center justify-center rounded-md border border-zinc-800 bg-[#09090B] hover:bg-zinc-900 text-zinc-300"
+              >
+                <Eye className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            {!viewerMode && (
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={handleDownloadProject}
+                  className="flex-1 h-8 px-2 inline-flex items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090B] hover:bg-zinc-900 text-xs text-zinc-200 whitespace-nowrap"
+                >
+                  <Download className="w-3.5 h-3.5 text-amber-400" />
+                  打包下载
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDeleteConfirmOpen(true);
+                    onPicked?.();
+                  }}
+                  title="删除并清空当前剧本及所有关联资产"
+                  className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-md border border-zinc-800 bg-[#09090B] hover:bg-rose-950/60 hover:border-rose-800 text-xs text-zinc-400 hover:text-rose-300 whitespace-nowrap transition-colors"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  删除
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+    </>
+  );
+
   return (
-    <div className="min-h-screen flex flex-col bg-[#09090B] text-zinc-100">
-      {/* 严格 3 区顶栏：品牌+剧目面包屑 — 4个单行导航 — 1个主按钮 */}
-      <header className="h-14 px-6 border-b border-zinc-800/90 bg-[#09090B] flex items-center justify-between gap-8 sticky top-0 z-30">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#09090B] text-zinc-100">
+      {/* 严格 3 区顶栏：品牌+剧目面包屑 — 4个单行导航（窄屏折叠菜单可达） — 1个主按钮 */}
+      <header className="h-14 px-3 sm:px-6 border-b border-zinc-800/90 bg-[#09090B] flex items-center justify-between gap-3 sm:gap-6 sticky top-0 z-30 select-none">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <span className="text-sm font-bold tracking-tight text-zinc-100 whitespace-nowrap shrink-0">
             AI 短剧导演台
           </span>
@@ -386,7 +536,7 @@ export default function App() {
             aria-label="选择当前短剧项目"
             value={activeProject}
             onChange={(e) => setActiveProject(e.target.value)}
-            className="h-8 max-w-[200px] bg-[#111114] border border-zinc-800 rounded-md px-2.5 text-xs font-medium text-zinc-100 truncate focus:outline-none focus:border-amber-500"
+            className="h-8 max-w-[140px] sm:max-w-[200px] bg-[#111114] border border-zinc-800 rounded-md px-2 text-xs font-medium text-zinc-100 truncate focus:outline-none focus:border-amber-500"
           >
             {projects.length === 0 && <option value="">暂无剧目</option>}
             {projects.map((p) => (
@@ -397,15 +547,9 @@ export default function App() {
           </select>
         </div>
 
-        <nav className="hidden md:flex items-center gap-7 text-xs font-medium">
-          {(
-            [
-              ['workbench', '导演工作台'],
-              ['ledger', '流程台账'],
-              ['audit', '审核记录'],
-              ['mcp', 'Agent 技能包'],
-            ] as [TopTab, string][]
-          ).map(([id, label]) => (
+        {/* 宽屏：4个单行主导航 */}
+        <nav className="hidden lg:flex items-center gap-6 text-xs font-medium">
+          {NAV_ITEMS.map(([id, label]) => (
             <button
               key={id}
               onClick={() => setTopTab(id)}
@@ -420,6 +564,46 @@ export default function App() {
           ))}
         </nav>
 
+        {/* 窄屏（含 750px 预览）：下拉导航菜单，确保 4 个入口全部可达 */}
+        <div className="relative lg:hidden shrink-0">
+          <button
+            type="button"
+            onClick={() => setNavMenuOpen((v) => !v)}
+            aria-expanded={navMenuOpen}
+            aria-label="切换导演台视图"
+            className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-[#111114] hover:bg-zinc-900 text-xs font-medium text-zinc-100 whitespace-nowrap"
+          >
+            <Menu className="w-3.5 h-3.5 text-amber-400" />
+            <span>{activeNavLabel}</span>
+            <ChevronDown className="w-3 h-3 text-zinc-400" />
+          </button>
+          {navMenuOpen && (
+            <>
+              <div className="fixed inset-0 z-40" onClick={() => setNavMenuOpen(false)} />
+              <div className="absolute right-0 mt-1.5 z-50 w-44 rounded-lg border border-zinc-700 bg-[#111114] shadow-2xl py-1">
+                {NAV_ITEMS.map(([id, label]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      setTopTab(id);
+                      setNavMenuOpen(false);
+                    }}
+                    className={`w-full text-left px-3.5 py-2 text-xs transition-colors flex items-center justify-between ${
+                      topTab === id
+                        ? 'bg-zinc-800/90 text-amber-300 font-semibold'
+                        : 'text-zinc-300 hover:bg-zinc-900 hover:text-zinc-100'
+                    }`}
+                  >
+                    <span>{label}</span>
+                    {topTab === id && <Check className="w-3.5 h-3.5 text-amber-400" />}
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+
         <div className="flex items-center gap-2 shrink-0">
           {!viewerMode ? (
             <button
@@ -427,15 +611,16 @@ export default function App() {
                 setAppendImportMode(false);
                 setShowNewModal(true);
               }}
-              className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+              className="h-9 px-3 sm:px-4 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
             >
               <FolderPlus className="w-3.5 h-3.5" />
-              导入文件夹 / 新建
+              <span className="hidden sm:inline">导入文件夹 / 新建</span>
+              <span className="sm:hidden">导入/新建</span>
             </button>
           ) : (
             <button
               onClick={() => setViewerMode(false)}
-              className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-medium whitespace-nowrap shrink-0"
+              className="h-9 px-3 sm:px-4 inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-zinc-100 text-xs font-medium whitespace-nowrap shrink-0"
             >
               退出只读审片
             </button>
@@ -443,132 +628,18 @@ export default function App() {
         </div>
       </header>
 
-      {/* 工作台视图 */}
+      {/* 工作台视图（响应式断点：>=1280px 三栏，1024-1279px 左+中+右抽屉，<1024px 全宽主区+双抽屉） */}
       {topTab === 'workbench' && (
-        <div className="flex-1 flex min-h-0">
-          {/* 左侧：墨川式 S1–S8 步骤条 */}
-          <aside className="w-60 border-r border-zinc-800/90 bg-[#111114] p-4 flex flex-col justify-between shrink-0 overflow-y-auto">
-            <div className="space-y-1">
-              <div className="px-2.5 pb-2 text-xs text-zinc-500 font-medium">
-                制片八步流 · {viewerMode ? '只读预览' : '单步单交付'}
-              </div>
-              {steps.map((s) => {
-                const gate = projData?.state?.stepGates?.[s.id];
-                const lintCount = projData?.lintReports?.[s.id]?.issues?.length || 0;
-                const isActive = activeStep === s.id;
-
-                return (
-                  <button
-                    key={s.id}
-                    onClick={() => setActiveStep(s.id)}
-                    className={`w-full text-left px-3 py-2.5 rounded-md border transition-colors ${
-                      isActive
-                        ? 'bg-zinc-900 border-zinc-700 text-zinc-100'
-                        : 'bg-transparent border-transparent text-zinc-400 hover:bg-zinc-900/50 hover:text-zinc-200'
-                    }`}
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-sm font-medium whitespace-nowrap">
-                        <span className="font-mono text-xs text-zinc-500 mr-1.5">{s.id}</span>
-                        {s.name}
-                      </span>
-                      {gate === 'PASS' ? (
-                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                      ) : gate === 'WAIVE' ? (
-                        <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
-                      ) : lintCount > 0 ? (
-                        <XCircle className="w-3.5 h-3.5 text-rose-400 shrink-0" />
-                      ) : null}
-                    </div>
-                    <div className="mt-1 flex items-center gap-1.5 text-[11px] text-zinc-500">
-                      <span>{s.mode}</span>
-                      <span aria-hidden="true">·</span>
-                      <span
-                        className={
-                          gate === 'PASS'
-                            ? 'text-emerald-400'
-                            : gate === 'WAIVE'
-                              ? 'text-amber-400'
-                              : lintCount > 0
-                                ? 'text-rose-400'
-                                : 'text-zinc-500'
-                        }
-                      >
-                        {gate === 'PASS'
-                          ? '已锁定'
-                          : gate === 'WAIVE'
-                            ? 'WAIVE'
-                            : lintCount > 0
-                              ? `${lintCount} 项待修`
-                              : '进行中'}
-                      </span>
-                    </div>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* 底部目录与预览共享工具 */}
-            <div className="pt-4 mt-4 border-t border-zinc-800 space-y-2.5 text-xs">
-              <div className="text-zinc-400 leading-relaxed">
-                <div className="text-zinc-300 font-medium">
-                  {sys?.root.isPrimary ? '主剧库已挂载' : '本地沙盒剧库'}
-                </div>
-                <div className="font-mono text-[11px] text-zinc-500 truncate mt-0.5" title={sys?.root.activeRoot}>
-                  {sys?.root.activeRoot}
-                </div>
-              </div>
-              {activeProject && (
-                <div className="space-y-1.5">
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      onClick={copyShareLink}
-                      className="flex-1 h-8 px-2.5 inline-flex items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090B] hover:bg-zinc-900 text-xs text-zinc-200 whitespace-nowrap"
-                    >
-                      {copiedShare ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Share2 className="w-3.5 h-3.5" />}
-                      {copiedShare ? '已复制链接' : '审片链接'}
-                    </button>
-                    <button
-                      onClick={() => {
-                        setViewerMode(!viewerMode);
-                        if (!viewerMode) setActiveStep('S8');
-                      }}
-                      title="切换全员只读审片视角"
-                      className="h-8 px-2.5 inline-flex items-center justify-center rounded-md border border-zinc-800 bg-[#09090B] hover:bg-zinc-900 text-zinc-300"
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                    </button>
-                  </div>
-                  {!viewerMode && (
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={handleDownloadProject}
-                        className="flex-1 h-8 px-2 inline-flex items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090B] hover:bg-zinc-900 text-xs text-zinc-200 whitespace-nowrap"
-                      >
-                        <Download className="w-3.5 h-3.5 text-amber-400" />
-                        打包下载
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setDeleteConfirmOpen(true)}
-                        title="删除并清空当前剧本及所有关联资产"
-                        className="h-8 px-2.5 inline-flex items-center justify-center gap-1 rounded-md border border-zinc-800 bg-[#09090B] hover:bg-rose-950/60 hover:border-rose-800 text-xs text-zinc-400 hover:text-rose-300 whitespace-nowrap transition-colors"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        删除
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+        <div className="flex-1 flex min-h-0 w-full max-w-full overflow-x-hidden">
+          {/* 左侧：S1–S8 步骤条（>=1024px 常驻，窄屏通过顶部按钮呼出抽屉） */}
+          <aside className="hidden lg:flex lg:w-56 xl:w-60 border-r border-zinc-800/90 bg-[#111114] p-4 flex-col justify-between shrink-0 overflow-y-auto">
+            {renderStepsSidebarContent()}
           </aside>
 
-          {/* 中央：当前步骤主工作区 */}
-          <main className="flex-1 overflow-y-auto p-6 space-y-6 min-w-0">
+          {/* 中央：当前步骤主工作区（min-w-0 + overflow-x-hidden 杜绝宽表挤压崩塌） */}
+          <main className="flex-1 min-w-0 w-full max-w-full overflow-y-auto overflow-x-hidden p-4 sm:p-6 space-y-6">
             {!activeProject || !projData ? (
-              <div className="py-24 text-center space-y-3">
+              <div className="py-24 text-center space-y-3 select-none">
                 <p className="text-sm text-zinc-300">尚未选择剧目</p>
                 <button
                   onClick={() => setShowNewModal(true)}
@@ -579,6 +650,42 @@ export default function App() {
               </div>
             ) : (
               <>
+                {/* 窄屏/中屏抽屉快捷条（xl 以上自动隐藏） */}
+                <div className="flex xl:hidden flex-wrap items-center justify-between gap-2 pb-1 select-none">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setStepsDrawerOpen(true)}
+                      className="lg:hidden h-8 px-3 inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#111114] hover:bg-zinc-900 text-xs text-zinc-200 whitespace-nowrap"
+                    >
+                      <PanelLeft className="w-3.5 h-3.5 text-amber-400" />
+                      步骤列表 ({activeStep})
+                    </button>
+                    {!viewerMode && (
+                      <button
+                        type="button"
+                        onClick={() => setInboxDrawerOpen(true)}
+                        className="h-8 px-3 inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#111114] hover:bg-zinc-900 text-xs text-zinc-200 whitespace-nowrap"
+                      >
+                        <PanelRight className="w-3.5 h-3.5 text-amber-400" />
+                        协作信箱
+                        {pendingCount + recordedCount > 0 && (
+                          <span className="font-mono tabular-nums text-amber-400 font-semibold">
+                            {pendingCount + recordedCount}
+                          </span>
+                        )}
+                      </button>
+                    )}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setTopTab('mcp')}
+                    className="text-[11px] text-zinc-400 hover:text-amber-300 underline underline-offset-2 whitespace-nowrap"
+                  >
+                    Agent 状态：{agentStatus} · 接入指引 →
+                  </button>
+                </div>
+
                 {/* 顶部项目整体进度看板（S1–S8 分段进度条 + 待处理任务汇总） */}
                 <ProjectProgressBoard
                   steps={steps}
@@ -588,18 +695,20 @@ export default function App() {
                   onSelectStep={(stepId) => setActiveStep(stepId)}
                   onFocusPendingInbox={() => {
                     setInboxFilter('pending');
-                    notify('已筛选右侧协作信箱中的待处理指令');
+                    if (window.innerWidth < 1280) setInboxDrawerOpen(true);
+                    notify('已筛选协作信箱中的待处理指令');
                   }}
                   onFocusRecordedInbox={() => {
                     setInboxFilter('recorded');
-                    notify('已筛选右侧指令信箱中的导入留档记录');
+                    if (window.innerWidth < 1280) setInboxDrawerOpen(true);
+                    notify('已筛选协作信箱中的导入留档记录');
                   }}
                 />
 
-                {/* 本步交付闭集头 ＋ 人工审核闸门按钮 */}
-                <div className="pb-5 border-b border-zinc-800 flex flex-wrap items-start justify-between gap-4">
-                  <div className="space-y-1">
-                    <div className="flex items-baseline gap-2.5">
+                {/* 本步交付闭集头 ＋ 人工审核闸门按钮（统一 select-none 只读基线） */}
+                <div className="pb-5 border-b border-zinc-800 flex flex-wrap items-start justify-between gap-4 select-none">
+                  <div className="space-y-1 min-w-0">
+                    <div className="flex flex-wrap items-baseline gap-2.5">
                       <h1 className="text-xl font-semibold text-zinc-100">
                         {stepMeta?.id} {stepMeta?.name}
                       </h1>
@@ -648,26 +757,38 @@ export default function App() {
                   </div>
 
                   {!viewerMode && (
-                    <div className="flex items-center gap-2 shrink-0">
-                      {!stepLint.passed && (
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <div className="flex items-center gap-2">
+                        {!stepLint.passed && (
+                          <button
+                            onClick={() => setWaiveModal(true)}
+                            className="h-9 px-3.5 rounded-md border border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-medium whitespace-nowrap"
+                          >
+                            人工 WAIVE 放行
+                          </button>
+                        )}
                         <button
-                          onClick={() => setWaiveModal(true)}
-                          className="h-9 px-3.5 rounded-md border border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-medium whitespace-nowrap"
+                          disabled={!stepLint.passed}
+                          title={
+                            stepLint.passed
+                              ? '机审已通过，可锁定本步并解锁下一步'
+                              : `当前有 ${stepLint.issues.length} 条机审红灯未修，需修完或点左侧「人工 WAIVE 放行」`
+                          }
+                          onClick={() => sendInbox('approve_step', { file: stepMeta?.dir }, { note: '人工终审通过' })}
+                          className={`h-9 px-4 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
+                            stepLint.passed
+                              ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                              : 'bg-zinc-800 text-zinc-400 cursor-not-allowed'
+                          }`}
                         >
-                          人工 WAIVE 放行
+                          终审 PASS → 下一步
                         </button>
+                      </div>
+                      {!stepLint.passed && (
+                        <span className="text-[11px] text-rose-400/90">
+                          PASS 已锁定：请先修完下方 {stepLint.issues.length} 条机审项或点击 WAIVE
+                        </span>
                       )}
-                      <button
-                        disabled={!stepLint.passed}
-                        onClick={() => sendInbox('approve_step', { file: stepMeta?.dir }, { note: '人工终审通过' })}
-                        className={`h-9 px-4 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
-                          stepLint.passed
-                            ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                            : 'bg-zinc-800 text-zinc-500 cursor-not-allowed'
-                        }`}
-                      >
-                        终审 PASS → 下一步
-                      </button>
                     </div>
                   )}
                 </div>
@@ -793,12 +914,14 @@ export default function App() {
                     project={activeProject}
                     stepId={activeStep}
                     files={stepFiles}
+                    agentStatus={agentStatus}
                     viewerMode={viewerMode}
                     s1Decisions={sys?.s1Decisions}
                     onSaveVersion={handleSaveVersion}
                     onRequestRevise={(file, fix) =>
                       sendInbox('reject_and_revise', { file }, { reason: '人工审稿退回', fix_request: fix })
                     }
+                    onOpenMcpGuide={() => setTopTab('mcp')}
                     onNotify={notify}
                     onRefresh={() => loadProject(activeProject)}
                   />
@@ -814,6 +937,7 @@ export default function App() {
                       assetMeta={projData.state.assetMeta || {}}
                       aspectRatio={projData.aspectRatio}
                       aspectLabel={projData.aspectLabel}
+                      agentStatus={agentStatus}
                       viewerMode={viewerMode}
                       onStar={handleStar}
                       onReject={(rel, fix) =>
@@ -828,18 +952,21 @@ export default function App() {
                         setAppendImportMode(true);
                         setShowNewModal(true);
                       }}
+                      onOpenMcpGuide={() => setTopTab('mcp')}
                     />
                     <div className="pt-6 border-t border-zinc-800/80 space-y-3">
-                      <h3 className="text-base font-semibold text-zinc-100">资产文字锁与清单</h3>
+                      <h3 className="text-base font-semibold text-zinc-100 select-none">资产文字锁与清单</h3>
                       <DocWorkspace
                         project={activeProject}
                         stepId="S4"
                         files={stepFiles}
+                        agentStatus={agentStatus}
                         viewerMode={viewerMode}
                         onSaveVersion={handleSaveVersion}
                         onRequestRevise={(file, fix) =>
                           sendInbox('reject_and_revise', { file }, { reason: '资产清单修订', fix_request: fix })
                         }
+                        onOpenMcpGuide={() => setTopTab('mcp')}
                         onNotify={notify}
                         onRefresh={() => loadProject(activeProject)}
                       />
@@ -851,8 +978,13 @@ export default function App() {
                   <StoryboardCsvView
                     project={activeProject}
                     files={stepFiles}
+                    agentStatus={agentStatus}
                     viewerMode={viewerMode}
                     onSaveVersion={handleSaveVersion}
+                    onRequestRevise={(file, fix) =>
+                      sendInbox('reject_and_revise', { file }, { reason: '分镜表镜级人工批注打回', fix_request: fix })
+                    }
+                    onOpenMcpGuide={() => setTopTab('mcp')}
                   />
                 )}
 
@@ -865,6 +997,7 @@ export default function App() {
                     assetMeta={projData.state.assetMeta || {}}
                     aspectRatio={projData.aspectRatio}
                     aspectLabel={projData.aspectLabel}
+                    agentStatus={agentStatus}
                     viewerMode={viewerMode}
                     onStar={handleStar}
                     onReject={(rel, fix) =>
@@ -875,6 +1008,7 @@ export default function App() {
                     }
                     onUpload={handleUpload}
                     onReclassify={handleReclassify}
+                    onOpenMcpGuide={() => setTopTab('mcp')}
                   />
                 )}
 
@@ -886,6 +1020,7 @@ export default function App() {
                       files={stepFiles}
                       allProjectFiles={projData.files}
                       stars={projData.state.stars || {}}
+                      agentStatus={agentStatus}
                       viewerMode={viewerMode}
                       s7Protocol={projData.state.s7Protocol || 'doubao-five-part'}
                       onSwitchS7Protocol={handleSwitchS7Protocol}
@@ -893,6 +1028,7 @@ export default function App() {
                       onRequestRevise={(file, fix) =>
                         sendInbox('reject_and_revise', { file }, { reason: '视频提示词修订', fix_request: fix })
                       }
+                      onOpenMcpGuide={() => setTopTab('mcp')}
                       onNotify={notify}
                       onRefresh={() => loadProject(activeProject)}
                     />
@@ -901,12 +1037,14 @@ export default function App() {
                       stepId="S7"
                       files={stepFiles}
                       assetMeta={projData.state.assetMeta || {}}
+                      agentStatus={agentStatus}
                       viewerMode={viewerMode}
                       onUpload={handleUpload}
                       onReclassify={handleReclassify}
                       onRequestGen={(instruction) =>
                         sendInbox('request_generate', { file: '04_视频/' }, { instruction })
                       }
+                      onOpenMcpGuide={() => setTopTab('mcp')}
                     />
                   </div>
                 )}
@@ -917,18 +1055,20 @@ export default function App() {
                     stepId="S8"
                     files={stepFiles}
                     assetMeta={projData.state.assetMeta || {}}
+                    agentStatus={agentStatus}
                     viewerMode={viewerMode}
                     onUpload={handleUpload}
                     onReclassify={handleReclassify}
+                    onOpenMcpGuide={() => setTopTab('mcp')}
                   />
                 )}
               </>
             )}
           </main>
 
-          {/* 右侧：通用 Agent 双向协作信箱 */}
+          {/* 右侧：通用 Agent 双向协作信箱（>=1280px 常驻，窄屏通过顶部按钮呼出抽屉） */}
           {!viewerMode && activeProject && projData && (
-            <aside className="w-80 border-l border-zinc-800/90 bg-[#111114] p-4 flex flex-col gap-4 shrink-0 overflow-y-auto">
+            <aside className="hidden xl:flex xl:w-80 border-l border-zinc-800/90 bg-[#111114] p-4 flex-col gap-4 shrink-0 overflow-y-auto">
               <div className="pb-4 border-b border-zinc-800 space-y-2.5">
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-semibold text-zinc-200">Agent 协作状态</span>
@@ -971,7 +1111,7 @@ export default function App() {
                   <button
                     onClick={() => setInboxFilter('all')}
                     className={`px-2 py-0.5 rounded whitespace-nowrap ${
-                      inboxFilter === 'all' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                      effectiveInboxFilter === 'all' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
                     }`}
                   >
                     全部
@@ -979,26 +1119,28 @@ export default function App() {
                   <button
                     onClick={() => setInboxFilter('pending')}
                     className={`px-2 py-0.5 rounded whitespace-nowrap ${
-                      inboxFilter === 'pending' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
+                      effectiveInboxFilter === 'pending' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500 hover:text-zinc-300'
                     }`}
                   >
                     待办{pendingCount > 0 ? ` ${pendingCount}` : ''}
                   </button>
-                  <button
-                    onClick={() => setInboxFilter('recorded')}
-                    className={`px-2 py-0.5 rounded whitespace-nowrap ${
-                      inboxFilter === 'recorded' ? 'bg-zinc-800 text-amber-300' : 'text-zinc-500 hover:text-zinc-300'
-                    }`}
-                  >
-                    留档{recordedCount > 0 ? ` ${recordedCount}` : ''}
-                  </button>
+                  {totalRecordedHistory > 0 && (
+                    <button
+                      onClick={() => setInboxFilter('recorded')}
+                      className={`px-2 py-0.5 rounded whitespace-nowrap ${
+                        effectiveInboxFilter === 'recorded' ? 'bg-zinc-800 text-amber-300' : 'text-zinc-500 hover:text-zinc-300'
+                      }`}
+                    >
+                      留档{recordedCount > 0 ? ` ${recordedCount}` : ''}
+                    </button>
+                  )}
                 </div>
               </div>
 
               <div className="space-y-2.5 flex-1 overflow-y-auto">
                 {visibleTasks.length === 0 ? (
-                  <div className="py-8 text-center text-xs text-zinc-500">
-                    {inboxFilter === 'recorded' ? '当前无导入留档提示' : '当前无待处理指令'}
+                  <div className="py-8 text-center text-xs text-zinc-500 select-none">
+                    {effectiveInboxFilter === 'recorded' ? '当前无导入留档提示' : '当前无待处理指令'}
                   </div>
                 ) : (
                   visibleTasks.slice(0, 40).map((t) => {
@@ -1143,6 +1285,163 @@ export default function App() {
               </div>
             </aside>
           )}
+        </div>
+      )}
+
+      {/* 窄屏：左侧步骤抽屉 */}
+      {stepsDrawerOpen && topTab === 'workbench' && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex lg:hidden"
+          onClick={() => setStepsDrawerOpen(false)}
+        >
+          <aside
+            className="w-72 max-w-[85vw] h-full bg-[#111114] border-r border-zinc-800 p-4 flex flex-col justify-between overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 mb-2 border-b border-zinc-800 select-none">
+              <span className="text-xs font-semibold text-zinc-200">选择制片步骤</span>
+              <button
+                type="button"
+                onClick={() => setStepsDrawerOpen(false)}
+                aria-label="关闭步骤列表"
+                className="h-7 w-7 inline-flex items-center justify-center rounded border border-zinc-800 text-zinc-400 hover:text-zinc-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="flex-1 flex flex-col justify-between">
+              {renderStepsSidebarContent(() => setStepsDrawerOpen(false))}
+            </div>
+          </aside>
+        </div>
+      )}
+
+      {/* 窄屏/中屏：右侧 Agent 协作信箱抽屉 */}
+      {inboxDrawerOpen && !viewerMode && activeProject && projData && (
+        <div
+          className="fixed inset-0 z-50 bg-black/75 flex justify-end xl:hidden"
+          onClick={() => setInboxDrawerOpen(false)}
+        >
+          <aside
+            className="w-80 max-w-[90vw] h-full bg-[#111114] border-l border-zinc-800 p-4 flex flex-col gap-4 overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between pb-3 border-b border-zinc-800 select-none">
+              <span className="text-xs font-semibold text-zinc-200">Agent 协作信箱</span>
+              <button
+                type="button"
+                onClick={() => setInboxDrawerOpen(false)}
+                aria-label="关闭协作信箱"
+                className="h-7 w-7 inline-flex items-center justify-center rounded border border-zinc-800 text-zinc-400 hover:text-zinc-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="pb-3 border-b border-zinc-800 space-y-2 select-none">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-zinc-200">协作状态</span>
+                <span className="font-mono text-zinc-400">{agentStatus}</span>
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed">
+                {projData.outbox?.message || '等待导演台派发任务'}
+              </p>
+              <div className="flex items-center gap-1.5">
+                <button
+                  onClick={() => {
+                    navigator.clipboard.writeText(
+                      `请先读取 ${activeProject} 的导演台实时简报（MCP 调 director_get_brief 或直接读 .pipeline/context_brief.md）与待办队列，按当前步骤角色契约执行并落盘新版本。`,
+                    );
+                    notify('已复制通用 Agent 唤醒口令');
+                  }}
+                  className="flex-1 h-8 inline-flex items-center justify-center gap-1.5 rounded-md border border-zinc-800 bg-[#09090B] hover:bg-zinc-900 text-xs text-zinc-200"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  复制唤醒口令
+                </button>
+                <button
+                  onClick={() => {
+                    setInboxDrawerOpen(false);
+                    setTopTab('mcp');
+                  }}
+                  className="h-8 px-2.5 inline-flex items-center justify-center rounded-md border border-zinc-800 bg-[#09090B] hover:bg-zinc-900 text-xs text-amber-400 whitespace-nowrap"
+                >
+                  看简报
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2 select-none">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-zinc-300">
+                <Send className="w-3.5 h-3.5 text-zinc-500" />
+                指令队列 <span className="font-mono text-amber-400">{pendingCount + recordedCount}</span>
+              </div>
+              <div className="inline-flex p-0.5 rounded bg-[#09090B] border border-zinc-800 text-[11px]">
+                <button
+                  onClick={() => setInboxFilter('all')}
+                  className={`px-2 py-0.5 rounded ${effectiveInboxFilter === 'all' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500'}`}
+                >
+                  全部
+                </button>
+                <button
+                  onClick={() => setInboxFilter('pending')}
+                  className={`px-2 py-0.5 rounded ${effectiveInboxFilter === 'pending' ? 'bg-zinc-800 text-zinc-100' : 'text-zinc-500'}`}
+                >
+                  待办{pendingCount > 0 ? ` ${pendingCount}` : ''}
+                </button>
+                {totalRecordedHistory > 0 && (
+                  <button
+                    onClick={() => setInboxFilter('recorded')}
+                    className={`px-2 py-0.5 rounded ${effectiveInboxFilter === 'recorded' ? 'bg-zinc-800 text-amber-300' : 'text-zinc-500'}`}
+                  >
+                    留档{recordedCount > 0 ? ` ${recordedCount}` : ''}
+                  </button>
+                )}
+              </div>
+            </div>
+            <div className="space-y-2.5 flex-1 overflow-y-auto">
+              {visibleTasks.length === 0 ? (
+                <div className="py-8 text-center text-xs text-zinc-500 select-none">
+                  {effectiveInboxFilter === 'recorded' ? '当前无导入留档提示' : '当前无待处理指令'}
+                </div>
+              ) : (
+                visibleTasks.slice(0, 40).map((t) => {
+                  const targetFile = t.target?.file || '';
+                  return (
+                    <div
+                      key={t.id}
+                      className={`p-3 rounded-md border text-xs space-y-1.5 ${
+                        t.status === 'pending' ? 'bg-[#09090B] border-zinc-700' : 'bg-[#09090B]/50 border-zinc-800/70 opacity-65'
+                      }`}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="font-mono font-medium text-zinc-200 truncate">
+                          {t.step} · {t.action}
+                        </span>
+                        <span className={t.status === 'pending' ? 'text-amber-400 font-medium shrink-0' : 'text-emerald-400 shrink-0'}>
+                          {t.status === 'pending' ? '待处理' : '已完成'}
+                        </span>
+                      </div>
+                      {targetFile && (
+                        <div className="font-mono text-[11px] text-zinc-500 truncate" title={targetFile}>
+                          {targetFile}
+                        </div>
+                      )}
+                      <p className="text-zinc-300 leading-relaxed whitespace-pre-wrap">
+                        {t.payload?.instruction || t.payload?.fix_request || t.payload?.usage_hint || t.payload?.reason || t.payload?.note}
+                      </p>
+                      {t.status === 'pending' && (
+                        <button
+                          onClick={() => handleCompleteTask(t.id)}
+                          className="pt-1 text-[11px] text-zinc-400 hover:text-emerald-400 underline underline-offset-2"
+                        >
+                          手动标记已处理
+                        </button>
+                      )}
+                    </div>
+                  );
+                })
+              )}
+            </div>
+          </aside>
         </div>
       )}
 

@@ -14,9 +14,16 @@ export interface ClassifiedItem {
   usageHint: string;
   size: number;
   ext: string;
+  /** 目录说明类（如 README.md）静默留档至 99_导入留档/，不进右侧信箱待裁决队列 */
+  silentArchive?: boolean;
 }
 
 const IGNORED_SEGMENTS = new Set(['.DS_Store', '.git', '.vscode', 'node_modules', '__MACOSX', 'Thumbs.db']);
+
+export function isSilentArchiveFile(rawPath: string): boolean {
+  const base = path.basename(String(rawPath || '').replace(/\\/g, '/'));
+  return /^readme(\.(md|txt|markdown))?$/i.test(base);
+}
 
 export function shouldIgnoreRel(rawRel: string): boolean {
   const parts = rawRel.replace(/\\/g, '/').split('/').filter(Boolean);
@@ -74,6 +81,7 @@ export function classifyImportedFile(innerRel: string, buffer: Buffer): Classifi
     matchStatus: 'matched' | 'recorded',
     categoryLabel: string,
     usageHint: string,
+    silentArchive = false,
   ): ClassifiedItem => ({
     originalRel: cleanRel,
     destRel,
@@ -83,7 +91,20 @@ export function classifyImportedFile(innerRel: string, buffer: Buffer): Classifi
     usageHint,
     size: buffer.length,
     ext,
+    silentArchive,
   });
+
+  // 0. 目录说明型 README.md 静默归入 99_导入留档/，不计入人工待裁决信箱噪音
+  if (isSilentArchiveFile(baseName)) {
+    return make(
+      `99_导入留档/${cleanRel}`,
+      'UNASSIGNED',
+      'recorded',
+      '目录说明（静默留档）',
+      '目录说明文档已原样静默留档至 99_导入留档/，不占用待裁决信箱',
+      true,
+    );
+  }
 
   // 1. 已遵循标准 00_立项 ~ 05_成片 目录结构的本地剧目（如《云南续集》）
   if (topDir === '00_立项') {
