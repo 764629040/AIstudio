@@ -23,6 +23,7 @@ export default function ProjectProgressBoard({
 }: ProjectProgressBoardProps) {
   const [expanded, setExpanded] = useState(false);
   const [hoveredStepId, setHoveredStepId] = useState<string | null>(null);
+  const [hoveredSegId, setHoveredSegId] = useState<string | null>(null);
 
   const stepGates = projData.state.stepGates || {};
   const lintReports = projData.lintReports || {};
@@ -65,6 +66,12 @@ export default function ProjectProgressBoard({
   });
 
   const totalSteps = steps.length || 8;
+  // 折叠态固定展示项目当前主进度步骤（如「S2 故事骨架 · 进行中」）与「1/8」
+  const canonicalSegment =
+    segments.find((s) => s.status4 === '进行中') ||
+    segments.find((s) => s.step.id === projData.state.currentStep) ||
+    segments.find((s) => s.isCurrent) ||
+    segments[0];
 
   const isReadmeRel = (rel?: string) => /^readme(\.(md|txt|markdown))?$/i.test((rel || '').split('/').pop() || '');
   const pendingInboxCount = (projData.inbox?.tasks || []).filter(
@@ -80,15 +87,41 @@ export default function ProjectProgressBoard({
   return (
     <section
       aria-label="项目进度概览"
-      className="rounded-lg border border-zinc-900 bg-[#0B0B0F] text-zinc-500 min-w-0 max-w-full select-none transition-colors hover:border-zinc-800/90"
+      className="rounded-lg border border-zinc-900/70 bg-[#050507] text-zinc-500 min-w-0 max-w-full select-none opacity-55 hover:opacity-100 transition-opacity duration-200"
     >
-      {/* 默认极静单行微轨道：不抢主编辑区聚光灯，悬停或展开才显细节 */}
+      {/* 折叠态：保留「S2 故事骨架 · 进行中」+「1/8」+ 8 段可悬停直显步名的微轨道 */}
       <div className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-3 min-w-0">
-        <div className="flex items-center gap-3 flex-1 min-w-[160px]">
-          <div
-            className="flex items-center gap-1 flex-1 max-w-xs"
-            title={`已完成 ${completedCount}/${totalSteps} 步`}
-          >
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 flex-1 min-w-0">
+          {canonicalSegment && (
+            <button
+              type="button"
+              onClick={() => onSelectStep(canonicalSegment.step.id)}
+              className="inline-flex items-center gap-1.5 text-xs text-zinc-300 hover:text-amber-300 transition-colors shrink-0 whitespace-nowrap"
+            >
+              <span className="font-mono text-amber-400 font-medium">{canonicalSegment.step.id}</span>
+              <span className="font-medium">{canonicalSegment.step.name}</span>
+              <span className="text-zinc-600" aria-hidden="true">·</span>
+              <span
+                className={
+                  canonicalSegment.status4 === '已完成'
+                    ? 'text-emerald-400'
+                    : canonicalSegment.status4 === '待修'
+                      ? 'text-rose-400'
+                      : canonicalSegment.status4 === '进行中'
+                        ? 'text-amber-400'
+                        : 'text-zinc-500'
+                }
+              >
+                {canonicalSegment.status4}
+              </span>
+            </button>
+          )}
+
+          <span className="font-mono text-[11px] tabular-nums text-zinc-500 shrink-0">
+            {completedCount}/{totalSteps}
+          </span>
+
+          <div className="flex items-center gap-1 flex-1 min-w-[112px] max-w-[220px]">
             {segments.map(({ step, status4, isCurrent }) => {
               const segColor =
                 status4 === '已完成'
@@ -98,16 +131,46 @@ export default function ProjectProgressBoard({
                     : status4 === '进行中'
                       ? 'bg-amber-400/90'
                       : 'bg-zinc-800';
+              const isSegHovered = hoveredSegId === step.id;
               return (
-                <button
+                <div
                   key={step.id}
-                  type="button"
-                  onClick={() => onSelectStep(step.id)}
-                  title={`${step.id} ${step.name} · ${status4}`}
-                  className={`h-1.5 flex-1 rounded-sm transition-all ${segColor} ${
-                    isCurrent ? 'ring-1 ring-zinc-300/70 scale-y-125' : 'opacity-75 hover:opacity-100'
-                  }`}
-                />
+                  className="relative flex-1 py-1.5 flex items-center"
+                  onMouseEnter={() => setHoveredSegId(step.id)}
+                  onMouseLeave={() => setHoveredSegId((prev) => (prev === step.id ? null : prev))}
+                >
+                  <button
+                    type="button"
+                    onClick={() => onSelectStep(step.id)}
+                    aria-label={`${step.id} ${step.name} · ${status4}`}
+                    className={`h-1.5 w-full rounded-sm transition-all ${segColor} ${
+                      isCurrent ? 'ring-1 ring-zinc-200/80 scale-y-125' : 'opacity-75 hover:opacity-100'
+                    }`}
+                  />
+                  {isSegHovered && (
+                    <div
+                      role="tooltip"
+                      className="pointer-events-none absolute left-1/2 -translate-x-1/2 top-full mt-1.5 z-40 px-2.5 py-1 rounded-md border border-zinc-700 bg-[#0D0D12] shadow-xl text-[11px] text-zinc-200 whitespace-nowrap"
+                    >
+                      <span className="font-mono text-zinc-400 mr-1">{step.id}</span>
+                      {step.name}
+                      <span className="mx-1 text-zinc-600">·</span>
+                      <span
+                        className={
+                          status4 === '已完成'
+                            ? 'text-emerald-400'
+                            : status4 === '待修'
+                              ? 'text-rose-400'
+                              : status4 === '进行中'
+                                ? 'text-amber-400'
+                                : 'text-zinc-500'
+                        }
+                      >
+                        {status4}
+                      </span>
+                    </div>
+                  )}
+                </div>
               );
             })}
           </div>

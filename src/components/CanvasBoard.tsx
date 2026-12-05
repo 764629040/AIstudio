@@ -198,7 +198,7 @@ export default function CanvasBoard({
                   ? '描述你想生成的角色或场景参考图（例：主角侧面半身照，自然光影，出 2 张对比）'
                   : '描述需要生成的分镜画面（例：按分镜表生成第 2 镜关键帧，出 2 版对比）'
               }
-              className="flex-1 min-w-[200px] h-10 bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md px-3.5 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
+              className="flex-1 min-w-[200px] h-10 rounded-md px-3.5 text-sm spotlight-input"
             />
             <button
               onClick={() => {
@@ -417,7 +417,7 @@ export default function CanvasBoard({
               value={rejectNote}
               onChange={(e) => setRejectNote(e.target.value)}
               placeholder="写明哪一处不对、怎么改（例：右眉断疤位置偏低，保持脸型与衣领细节不变）"
-              className="w-full bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md p-3 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
+              className="w-full rounded-md p-3 text-sm spotlight-input"
             />
             <div className="flex justify-end gap-2">
               <button

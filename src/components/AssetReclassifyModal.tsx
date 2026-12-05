@@ -109,7 +109,7 @@ export default function AssetReclassifyModal({
               value={entityName}
               onChange={(e) => setEntityName(e.target.value)}
               placeholder="输入它属于哪个人物或场景，方便画布按组并排对比"
-              className="w-full h-9 bg-[#09090B] border border-zinc-800 rounded-md px-3 text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
+              className="w-full h-9 rounded-md px-3 text-xs spotlight-input"
             />
             {entityName.trim() && (
               <label className="inline-flex items-center gap-2 text-[11px] text-zinc-400 pt-1 cursor-pointer select-none">
@@ -129,7 +129,7 @@ export default function AssetReclassifyModal({
             <input
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
-              className="w-full h-9 bg-[#09090B] border border-zinc-800 rounded-md px-3 font-mono text-xs text-zinc-100 focus:outline-none focus:border-amber-500"
+              className="w-full h-9 rounded-md px-3 font-mono text-xs spotlight-input"
             />
           </div>
 
@@ -139,7 +139,7 @@ export default function AssetReclassifyModal({
               value={note}
               onChange={(e) => setNote(e.target.value)}
               placeholder="例：一键导入误分到场景，现改归人物陈九的定妆参考"
-              className="w-full h-9 bg-[#09090B] border border-zinc-800 rounded-md px-3 text-xs text-zinc-100 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
+              className="w-full h-9 rounded-md px-3 text-xs spotlight-input"
             />
           </div>
 

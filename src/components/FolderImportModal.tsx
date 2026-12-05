@@ -564,7 +564,7 @@ export default function FolderImportModal({
                       value={folderDramaName}
                       onChange={(e) => setFolderDramaName(e.target.value)}
                       placeholder="例：云南续集"
-                      className="w-full h-9 bg-[#09090B] border border-zinc-800 rounded-md px-3 text-sm text-zinc-100 focus:outline-none focus:border-amber-500"
+                      className="w-full h-9 rounded-md px-3 text-sm spotlight-input"
                     />
                   </div>
                   <label className="h-9 px-3 rounded-md border border-zinc-800 bg-[#09090B] flex items-center gap-2 text-xs text-zinc-300 cursor-pointer select-none">
@@ -607,7 +607,7 @@ export default function FolderImportModal({
                           value={folderDramaName}
                           onChange={(e) => setFolderDramaName(e.target.value)}
                           placeholder="自动读取文件夹名"
-                          className="h-8 w-44 bg-[#111114] border border-zinc-800 rounded px-2.5 text-xs text-zinc-100 focus:outline-none focus:border-amber-500"
+                          className="h-8 w-44 rounded px-2.5 text-xs spotlight-input"
                         />
                       </div>
                     )}
@@ -859,7 +859,7 @@ export default function FolderImportModal({
                                       })
                                     }
                                     placeholder="归属人物/编号(选填)"
-                                    className="h-7 w-32 bg-[#111114] border border-zinc-800 rounded px-2 text-[11px] text-zinc-200 placeholder:text-zinc-600 focus:outline-none focus:border-amber-500"
+                                    className="h-7 w-32 rounded px-2 text-[11px] spotlight-input"
                                   />
                                 )}
                               </>
@@ -882,7 +882,7 @@ export default function FolderImportModal({
                   value={blankName}
                   onChange={(e) => setBlankName(e.target.value)}
                   placeholder="例：雨夜茶馆"
-                  className="w-full h-10 bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md px-3 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
+                  className="w-full h-10 rounded-md px-3 text-sm spotlight-input"
                 />
               </div>
 
@@ -929,7 +929,7 @@ export default function FolderImportModal({
                       value={storyIdea}
                       onChange={(e) => setStoryIdea(e.target.value)}
                       placeholder="例：一位回乡守老茶馆的年轻人，在雨夜接待了一位声称来自二十年前的神秘客人…"
-                      className="w-full bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md p-3 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
+                      className="w-full rounded-md p-3 text-sm spotlight-input"
                     />
                   </div>
                   <label className="flex items-start gap-2.5 p-3 rounded-md border border-zinc-800 bg-[#09090B] text-xs text-zinc-300 cursor-pointer select-none">
@@ -953,7 +953,7 @@ export default function FolderImportModal({
                     value={initScript}
                     onChange={(e) => setInitScript(e.target.value)}
                     placeholder="把现成剧本正文粘贴到这里…"
-                    className="w-full bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md p-3 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
+                    className="w-full rounded-md p-3 text-sm spotlight-input"
                   />
                 </div>
               )}

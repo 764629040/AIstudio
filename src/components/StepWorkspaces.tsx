@@ -101,11 +101,9 @@ function stripMdFormatting(val: string): string {
     .trim();
 }
 
-const SPOTLIGHT_CARD_CLASS =
-  'rounded-xl border border-zinc-700/80 bg-[#15151C] shadow-[0_14px_40px_rgba(0,0,0,0.45)] overflow-hidden';
+const SPOTLIGHT_CARD_CLASS = 'rounded-xl spotlight-card overflow-hidden';
 
-const SPOTLIGHT_INPUT_CLASS =
-  'bg-[#1B1B24] border border-zinc-700/85 hover:border-zinc-500 focus:bg-[#242430] focus:border-2 focus:border-amber-400 focus:border-l-[3px] focus:border-l-amber-400 focus:ring-2 focus:ring-amber-400/20 text-zinc-50 placeholder:text-zinc-500 transition-all focus:outline-none';
+const SPOTLIGHT_INPUT_CLASS = 'spotlight-input';
 
 function getLogicalStem(fileName: string): string {
   return fileName
@@ -114,8 +112,9 @@ function getLogicalStem(fileName: string): string {
     .trim();
 }
 
-function splitFrontMeta(md: string): { metaLines: string[]; body: string } {
+function splitFrontMeta(md: string): { rawMetaLines: string[]; metaLines: string[]; body: string } {
   const lines = md.split(/\r?\n/);
+  const rawMetaLines: string[] = [];
   const metaLines: string[] = [];
   const bodyLines: string[] = [];
   const metaRe = /^\s*>\s*(?:状态|锁定时间|上游依据|本版改了什么|版本|创建时间|生成时间)\s*[:：]/;
@@ -124,6 +123,7 @@ function splitFrontMeta(md: string): { metaLines: string[]; body: string } {
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
     if (!seenNonMetaBody && metaRe.test(line)) {
+      rawMetaLines.push(line);
       metaLines.push(line.replace(/^\s*>\s*/, '').trim());
       continue;
     }
@@ -136,9 +136,244 @@ function splitFrontMeta(md: string): { metaLines: string[]; body: string } {
   }
 
   return {
+    rawMetaLines,
     metaLines,
     body: bodyLines.join('\n').replace(/^\n+/, ''),
   };
+}
+
+type StructuredDocBlock =
+  | { type: 'heading'; level: number; text: string }
+  | { type: 'kv'; prefix: string; boldLabel: boolean; label: string; sep: string; value: string }
+  | { type: 'speaker'; label: string }
+  | { type: 'table'; headers: string[]; rows: string[][] }
+  | { type: 'code'; lang: string; value: string }
+  | { type: 'quote'; value: string }
+  | { type: 'paragraph'; prefix: string; value: string }
+  | { type: 'hr' };
+
+function stripInlineMd(text: string): string {
+  return text.replace(/\*\*([^*]+)\*\*/g, '$1').replace(/`([^`]+)`/g, '$1');
+}
+
+function isMdSepRow(line: string): boolean {
+  const t = line.trim();
+  if (!t.includes('|')) return false;
+  const cells = t
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+  return cells.length >= 2 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+
+function splitMdRow(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+}
+
+function parseStructuredDoc(cleanBody: string): StructuredDocBlock[] {
+  const lines = (cleanBody || '').split(/\r?\n/);
+  const blocks: StructuredDocBlock[] = [];
+  let i = 0;
+
+  while (i < lines.length) {
+    const rawLine = lines[i];
+    const t = rawLine.trim();
+    if (!t) {
+      i += 1;
+      continue;
+    }
+
+    // Fenced code block
+    if (t.startsWith('```')) {
+      const lang = t.slice(3).trim();
+      const codeLines: string[] = [];
+      i += 1;
+      while (i < lines.length && !lines[i].trim().startsWith('```')) {
+        codeLines.push(lines[i]);
+        i += 1;
+      }
+      if (i < lines.length) i += 1;
+      blocks.push({ type: 'code', lang, value: codeLines.join('\n') });
+      continue;
+    }
+
+    // Horizontal rule
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(t)) {
+      blocks.push({ type: 'hr' });
+      i += 1;
+      continue;
+    }
+
+    // Headings (# .. ####)
+    const hMatch = t.match(/^(#{1,4})\s+(.+)$/);
+    if (hMatch) {
+      blocks.push({
+        type: 'heading',
+        level: hMatch[1].length,
+        text: stripInlineMd(hMatch[2].trim()),
+      });
+      i += 1;
+      continue;
+    }
+
+    // Markdown table
+    if (t.includes('|') && i + 1 < lines.length && isMdSepRow(lines[i + 1])) {
+      const headers = splitMdRow(t).map((h) => stripInlineMd(h));
+      const rows: string[][] = [];
+      i += 2;
+      while (i < lines.length) {
+        const rl = lines[i].trim();
+        if (!rl || !rl.includes('|') || isMdSepRow(rl)) break;
+        const cells = splitMdRow(rl);
+        rows.push(headers.map((_, idx) => stripInlineMd(cells[idx] ?? '')));
+        i += 1;
+      }
+      blocks.push({ type: 'table', headers, rows });
+      continue;
+    }
+
+    // Blockquote inside body
+    if (t.startsWith('>')) {
+      const qLines: string[] = [];
+      while (i < lines.length && lines[i].trim().startsWith('>')) {
+        qLines.push(stripInlineMd(lines[i].trim().replace(/^>\s?/, '')));
+        i += 1;
+      }
+      blocks.push({ type: 'quote', value: qLines.join('\n') });
+      continue;
+    }
+
+    // Bold key-value: "- **Label**：Val" | "1. **Label**：Val" | "**Label**：Val"
+    const boldKv = t.match(/^((?:[-*•]|\d+\.)\s+)?\*\*([^*]{1,40})\*\*\s*([:：])\s*(.*)$/);
+    if (boldKv) {
+      blocks.push({
+        type: 'kv',
+        prefix: boldKv[1] || '',
+        boldLabel: true,
+        label: boldKv[2].trim(),
+        sep: boldKv[3],
+        value: stripInlineMd(boldKv[4] || ''),
+      });
+      i += 1;
+      continue;
+    }
+
+    // Plain list key-value: "- 阅读稿：..." | "- 配音稿：..."
+    const plainKv = t.match(/^((?:[-*•]|\d+\.)\s+)([^:：\n]{1,24})([:：])\s*(.*)$/);
+    if (plainKv) {
+      blocks.push({
+        type: 'kv',
+        prefix: plainKv[1],
+        boldLabel: false,
+        label: stripInlineMd(plainKv[2].trim()),
+        sep: plainKv[3],
+        value: stripInlineMd(plainKv[4] || ''),
+      });
+      i += 1;
+      continue;
+    }
+
+    // Standalone bold speaker line: "**陈九**"
+    const speakerMatch = t.match(/^\*\*([^*]{1,24})\*\*$/);
+    if (speakerMatch) {
+      blocks.push({ type: 'speaker', label: speakerMatch[1].trim() });
+      i += 1;
+      continue;
+    }
+
+    // Plain list item without colon
+    const listMatch = t.match(/^((?:[-*•]|\d+\.)\s+)(.+)$/);
+    if (listMatch) {
+      blocks.push({
+        type: 'paragraph',
+        prefix: listMatch[1],
+        value: stripInlineMd(listMatch[2].trim()),
+      });
+      i += 1;
+      continue;
+    }
+
+    // Plain paragraph (group consecutive plain lines)
+    const pLines: string[] = [];
+    while (i < lines.length) {
+      const cur = lines[i].trim();
+      if (
+        !cur ||
+        cur.startsWith('#') ||
+        cur.startsWith('>') ||
+        cur.startsWith('```') ||
+        /^(-{3,}|\*{3,}|_{3,})$/.test(cur) ||
+        /^((?:[-*•]|\d+\.)\s+)?\*\*[^*]{1,40}\*\*\s*[:：]/.test(cur) ||
+        /^((?:[-*•]|\d+\.)\s+)/.test(cur) ||
+        /^\*\*[^*]{1,24}\*\*$/.test(cur) ||
+        (cur.includes('|') && i + 1 < lines.length && isMdSepRow(lines[i + 1]))
+      ) {
+        break;
+      }
+      pLines.push(stripInlineMd(cur));
+      i += 1;
+    }
+    blocks.push({ type: 'paragraph', prefix: '', value: pLines.join('\n') });
+  }
+
+  return blocks;
+}
+
+function serializeStructuredDoc(rawMetaLines: string[], blocks: StructuredDocBlock[]): string {
+  const out: string[] = [];
+  if (rawMetaLines.length > 0) {
+    out.push(rawMetaLines.join('\n'));
+  }
+
+  blocks.forEach((b, idx) => {
+    const prev = idx > 0 ? blocks[idx - 1] : null;
+    const isTightList =
+      (b.type === 'kv' && b.prefix && prev?.type === 'kv' && prev.prefix) ||
+      (b.type === 'kv' && b.prefix && prev?.type === 'speaker') ||
+      (b.type === 'paragraph' && b.prefix && prev?.type === 'paragraph' && prev.prefix);
+
+    let serialized = '';
+    if (b.type === 'heading') {
+      serialized = `${'#'.repeat(b.level)} ${b.text}`;
+    } else if (b.type === 'kv') {
+      const labelPart = b.boldLabel ? `**${b.label}**` : b.label;
+      serialized = `${b.prefix}${labelPart}${b.sep}${b.value}`;
+    } else if (b.type === 'speaker') {
+      serialized = `**${b.label}**`;
+    } else if (b.type === 'table') {
+      const head = `| ${b.headers.join(' | ')} |`;
+      const sep = `|${b.headers.map(() => '---').join('|')}|`;
+      const rows = b.rows.map((r) => `| ${r.map((c) => c.replace(/\|/g, '｜').replace(/\r?\n/g, ' ')).join(' | ')} |`);
+      serialized = [head, sep, ...rows].join('\n');
+    } else if (b.type === 'code') {
+      serialized = `\`\`\`${b.lang}\n${b.value}\n\`\`\``;
+    } else if (b.type === 'quote') {
+      serialized = b.value
+        .split(/\r?\n/)
+        .map((l) => `> ${l}`)
+        .join('\n');
+    } else if (b.type === 'hr') {
+      serialized = '---';
+    } else {
+      serialized = `${b.prefix}${b.value}`;
+    }
+
+    if (out.length === 0) {
+      out.push(serialized);
+    } else if (isTightList) {
+      out[out.length - 1] = `${out[out.length - 1]}\n${serialized}`;
+    } else {
+      out.push(serialized);
+    }
+  });
+
+  return `${out.join('\n\n')}\n`;
 }
 
 function parseS1Table(md: string): ParsedFieldRow[] {
@@ -528,7 +763,19 @@ export function DocWorkspace({
   }, [primaryFiles, latestPrimaryFiles]);
 
   const isViewingHistorical = Boolean(selectedRel && historicalFiles.some((f) => f.rel === selectedRel));
-  const { metaLines: frontMetaLines, body: cleanMarkdownBody } = useMemo(() => splitFrontMeta(content), [content]);
+  const { rawMetaLines: frontRawMetaLines, metaLines: frontMetaLines, body: cleanMarkdownBody } = useMemo(
+    () => splitFrontMeta(content),
+    [content],
+  );
+  const structuredBlocks = useMemo(() => parseStructuredDoc(cleanMarkdownBody), [cleanMarkdownBody]);
+
+  function updateStructuredBlock(blockIdx: number, updater: (b: StructuredDocBlock) => StructuredDocBlock) {
+    const nextBlocks = structuredBlocks.map((b, idx) => (idx === blockIdx ? updater(b) : b));
+    const nextMd = serializeStructuredDoc(frontRawMetaLines, nextBlocks);
+    setContent(nextMd);
+    setDirty(true);
+    scheduleAutoSave(nextMd);
+  }
 
   const loadedKeyRef = useRef('');
   const dirtyRef = useRef(false);
@@ -857,14 +1104,18 @@ export function DocWorkspace({
     return (
       <div
         key={row.key}
-        className={`px-5 py-3.5 space-y-2 transition-colors ${isFocusedMissing ? 'bg-amber-500/10' : ''}`}
+        className={`px-5 py-3.5 space-y-2 border-l-[3px] transition-colors ${
+          isFocusedMissing
+            ? 'border-l-amber-400 bg-amber-500/10'
+            : 'border-l-transparent focus-within:border-l-amber-400 focus-within:bg-[#2d334a]/75'
+        }`}
       >
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
           <div className="md:col-span-4 flex items-center gap-2 select-none min-w-0">
-            <span className="font-mono text-[11px] text-zinc-500 tabular-nums w-5 shrink-0">
+            <span className="font-mono text-[11px] text-zinc-400 tabular-nums w-5 shrink-0">
               {String(displayIndex).padStart(2, '0')}
             </span>
-            <label className="text-xs font-medium text-zinc-200 truncate">{row.key}</label>
+            <label className="text-xs font-medium text-zinc-100 truncate">{row.key}</label>
             {isExample && (
               <span className="text-[10px] font-medium text-amber-400 shrink-0">示例</span>
             )}
@@ -889,32 +1140,40 @@ export function DocWorkspace({
             )}
           </div>
           <div className="md:col-span-8 flex items-center gap-2 min-w-0">
-            <input
-              ref={(el) => {
-                fieldInputRefs.current[row.key] = el;
-              }}
-              value={row.value}
-              readOnly={viewerMode}
-              placeholder={S1_FIELD_PLACEHOLDERS[row.key] || '点击填写…'}
-              onChange={(e) => {
-                const val = e.target.value;
-                const next = s1Rows.map((r) => (r.key === row.key ? { ...r, value: val } : r));
-                const nextMd = applyS1TableToMarkdown(content, next);
-                setContent(nextMd);
-                setDirty(true);
-                scheduleAutoSave(nextMd, isExample ? [row.key] : undefined);
-              }}
-              onBlur={() => {
-                if (dirtyRef.current || isExample) {
-                  void flushAutoSave(contentRef.current, isExample ? [row.key] : undefined);
-                }
-              }}
-              className={`flex-1 min-w-0 h-9 rounded-md px-3 text-sm ${
-                viewerMode
-                  ? 'bg-transparent border border-transparent text-zinc-200 select-none focus:outline-none'
-                  : SPOTLIGHT_INPUT_CLASS
-              }`}
-            />
+            <div className="relative flex-1 min-w-0 group/s1input">
+              {!viewerMode && (
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute left-0 top-0 bottom-0 w-[5px] rounded-l-[3px] bg-amber-400 opacity-0 group-focus-within/s1input:opacity-100 shadow-[0_0_10px_rgba(251,191,36,0.8)] transition-opacity z-10"
+                />
+              )}
+              <input
+                ref={(el) => {
+                  fieldInputRefs.current[row.key] = el;
+                }}
+                value={row.value}
+                readOnly={viewerMode}
+                placeholder={S1_FIELD_PLACEHOLDERS[row.key] || '点击填写…'}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  const next = s1Rows.map((r) => (r.key === row.key ? { ...r, value: val } : r));
+                  const nextMd = applyS1TableToMarkdown(content, next);
+                  setContent(nextMd);
+                  setDirty(true);
+                  scheduleAutoSave(nextMd, isExample ? [row.key] : undefined);
+                }}
+                onBlur={() => {
+                  if (dirtyRef.current || isExample) {
+                    void flushAutoSave(contentRef.current, isExample ? [row.key] : undefined);
+                  }
+                }}
+                className={`w-full h-9 rounded-md px-3 text-sm ${
+                  viewerMode
+                    ? 'bg-transparent border border-transparent text-zinc-200 select-none focus:outline-none'
+                    : SPOTLIGHT_INPUT_CLASS
+                }`}
+              />
+            </div>
             {!viewerMode && (
               <button
                 type="button"
@@ -926,7 +1185,7 @@ export function DocWorkspace({
                 className={`h-9 px-2.5 inline-flex items-center gap-1 rounded-md border text-[11px] whitespace-nowrap shrink-0 transition-colors ${
                   noteOpen
                     ? 'border-amber-500/60 bg-amber-500/15 text-amber-300'
-                    : 'border-zinc-800/80 bg-[#111116] text-zinc-500 hover:text-zinc-200 hover:border-zinc-700'
+                    : 'border-zinc-700/70 bg-[#1a1e2c] text-zinc-400 hover:text-zinc-100 hover:border-zinc-500'
                 }`}
               >
                 <MessageSquarePlus className="w-3.5 h-3.5" />
@@ -938,12 +1197,18 @@ export function DocWorkspace({
 
         {!viewerMode && noteOpen && (
           <div className="md:pl-[33.333%] flex items-center gap-2 pt-1">
-            <input
-              value={noteVal}
-              onChange={(e) => setFieldNotes((prev) => ({ ...prev, [row.key]: e.target.value }))}
-              placeholder="这里写 AI 没注意到的点（只有你看得到）"
-              className={`flex-1 min-w-0 h-8 rounded-md px-2.5 text-xs ${SPOTLIGHT_INPUT_CLASS}`}
-            />
+            <div className="relative flex-1 min-w-0 group/s1note">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute left-0 top-0 bottom-0 w-[5px] rounded-l-[3px] bg-amber-400 opacity-0 group-focus-within/s1note:opacity-100 shadow-[0_0_10px_rgba(251,191,36,0.8)] transition-opacity z-10"
+              />
+              <input
+                value={noteVal}
+                onChange={(e) => setFieldNotes((prev) => ({ ...prev, [row.key]: e.target.value }))}
+                placeholder="这里写 AI 没注意到的点（只有你看得到）"
+                className={`w-full h-8 rounded-md px-2.5 text-xs ${SPOTLIGHT_INPUT_CLASS}`}
+              />
+            </div>
             <button
               type="button"
               disabled={!noteVal.trim() && !savedNote}
@@ -1409,8 +1674,8 @@ export function DocWorkspace({
       ) : stepId === 'S1' && docMode === 'form' && s1Rows.length > 0 ? (
         /* S1 聚光灯立项表单卡：核心 4 项常驻，其余项可一键展开；卡头零噪音辅助字 */
         <div className={SPOTLIGHT_CARD_CLASS}>
-          <div className="px-5 py-3 border-b border-zinc-800/90 bg-[#191922] flex flex-wrap items-center justify-between gap-2 text-xs select-none">
-            <span className="font-medium text-zinc-100">
+          <div className="px-5 py-3 spotlight-card-header flex flex-wrap items-center justify-between gap-2 text-xs select-none">
+            <span className="font-semibold text-zinc-50">
               立项核心信息
               {s1EmptyCount > 0 && (
                 <span className="ml-2 text-amber-400 font-normal">还有 {s1EmptyCount} 项待填</span>
@@ -1429,26 +1694,26 @@ export function DocWorkspace({
             )}
           </div>
 
-          <div className="divide-y divide-zinc-800/60">
+          <div className="divide-y divide-zinc-700/45">
             {s1CoreRows.map((row, i) => renderS1FieldRow(row, i + 1))}
           </div>
 
           {s1ExtraRows.length > 0 && (
-            <div className="border-t border-zinc-800/80">
+            <div className="border-t border-zinc-700/50">
               <button
                 type="button"
                 onClick={() => setShowAllS1Fields((v) => !v)}
-                className="w-full px-5 py-2.5 bg-[#121218] hover:bg-[#191922] flex items-center justify-between text-xs text-zinc-400 hover:text-zinc-200 transition-colors select-none"
+                className="w-full px-5 py-2.5 bg-[#1f2332] hover:bg-[#2a2f43] flex items-center justify-between text-xs text-zinc-200 hover:text-white transition-colors select-none"
               >
                 <span>
                   {showAllS1Fields
                     ? '收起其余详细设定'
                     : `展开其余 ${s1ExtraRows.length} 项详细设定`}
                 </span>
-                {showAllS1Fields ? <ChevronUp className="w-4 h-4 text-zinc-500" /> : <ChevronDown className="w-4 h-4 text-zinc-500" />}
+                {showAllS1Fields ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
               </button>
               {showAllS1Fields && (
-                <div className="divide-y divide-zinc-800/60 border-t border-zinc-800/80">
+                <div className="divide-y divide-zinc-700/45 border-t border-zinc-700/50">
                   {s1ExtraRows.map((row, i) => renderS1FieldRow(row, s1CoreRows.length + i + 1))}
                 </div>
               )}
@@ -1463,24 +1728,183 @@ export function DocWorkspace({
           </div>
         </div>
       ) : (
-        /* 显式编辑模式：聚光灯焦点高亮 + 左侧 3px 高亮竖条，失焦自动保存 */
-        <div className={`${SPOTLIGHT_CARD_CLASS} focus-within:border-amber-400 focus-within:border-l-[3px] focus-within:border-l-amber-400 transition-all`}>
-          <textarea
-            value={content}
-            readOnly={viewerMode}
-            onChange={(e) => {
-              const val = e.target.value;
-              setContent(val);
-              setDirty(true);
-              scheduleAutoSave(val);
-            }}
-            onBlur={() => {
-              if (dirtyRef.current) void flushAutoSave(contentRef.current);
-            }}
-            rows={16}
-            spellCheck={false}
-            className="w-full bg-[#1B1B24] focus:bg-[#22222E] p-5 text-[13px] leading-relaxed text-zinc-50 focus:outline-none transition-colors"
-          />
+        /* S2/S3/S4/S7 结构化可视化表单编辑视图：零 # / ** / > / .md 路径 / _v01 裸露，只读标题禁选、字段独立输入框 + 左侧琥珀竖条 */
+        <div className={SPOTLIGHT_CARD_CLASS}>
+          <div className="p-5 sm:p-6 space-y-4">
+            {structuredBlocks.length === 0 ? (
+              <textarea
+                value={cleanMarkdownBody}
+                readOnly={viewerMode}
+                placeholder="在此输入正文内容…"
+                onChange={(e) => {
+                  const prefix = frontRawMetaLines.length ? `${frontRawMetaLines.join('\n')}\n\n` : '';
+                  const nextMd = `${prefix}${e.target.value}`;
+                  setContent(nextMd);
+                  setDirty(true);
+                  scheduleAutoSave(nextMd);
+                }}
+                onBlur={() => {
+                  if (dirtyRef.current) void flushAutoSave(contentRef.current);
+                }}
+                rows={10}
+                className={`w-full rounded-md px-3.5 py-2.5 text-sm leading-relaxed ${SPOTLIGHT_INPUT_CLASS}`}
+              />
+            ) : (
+              structuredBlocks.map((block, bIdx) => {
+                if (block.type === 'heading') {
+                  if (block.level === 1) {
+                    return (
+                      <div
+                        key={bIdx}
+                        className="pb-2.5 border-b border-zinc-700/60 text-base font-semibold text-zinc-100 select-none"
+                      >
+                        {block.text}
+                      </div>
+                    );
+                  }
+                  if (block.level === 2) {
+                    return (
+                      <div
+                        key={bIdx}
+                        className="pt-2 text-sm font-semibold text-zinc-100 select-none"
+                      >
+                        {block.text}
+                      </div>
+                    );
+                  }
+                  return (
+                    <div
+                      key={bIdx}
+                      className="pt-1 text-xs font-semibold text-amber-300 select-none"
+                    >
+                      {block.text}
+                    </div>
+                  );
+                }
+
+                if (block.type === 'speaker') {
+                  return (
+                    <div
+                      key={bIdx}
+                      className="pt-2 text-xs font-semibold text-amber-300 select-none"
+                    >
+                      {block.label}
+                    </div>
+                  );
+                }
+
+                if (block.type === 'hr') {
+                  return <hr key={bIdx} className="border-zinc-700/60 my-2 select-none" />;
+                }
+
+                if (block.type === 'kv') {
+                  const rows = Math.max(2, Math.min(6, Math.ceil((block.value.length || 1) / 36)));
+                  return (
+                    <div key={bIdx} className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start">
+                      <label className="md:col-span-3 md:pt-2 text-xs font-medium text-zinc-300 select-none">
+                        {block.label}
+                      </label>
+                      <div className="md:col-span-9 min-w-0">
+                        <textarea
+                          value={block.value}
+                          readOnly={viewerMode}
+                          rows={rows}
+                          placeholder={`填写「${block.label}」…`}
+                          onChange={(e) => {
+                            const val = e.target.value.replace(/\r?\n/g, ' ');
+                            updateStructuredBlock(bIdx, (cur) => (cur.type === 'kv' ? { ...cur, value: val } : cur));
+                          }}
+                          onBlur={() => {
+                            if (dirtyRef.current) void flushAutoSave(contentRef.current);
+                          }}
+                          className={`w-full rounded-md px-3 py-2 text-sm leading-relaxed resize-y ${SPOTLIGHT_INPUT_CLASS}`}
+                        />
+                      </div>
+                    </div>
+                  );
+                }
+
+                if (block.type === 'table') {
+                  return (
+                    <div key={bIdx} className="w-full overflow-x-auto rounded-lg border border-zinc-700/60 bg-[#141620]">
+                      <table className="w-full text-xs text-left border-collapse">
+                        <thead>
+                          <tr className="border-b border-zinc-700/60 bg-[#252736] text-zinc-300 select-none">
+                            {block.headers.map((h, hi) => (
+                              <th key={hi} className="px-3 py-2 font-medium whitespace-nowrap">
+                                {h}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-zinc-800/70">
+                          {block.rows.map((r, ri) => (
+                            <tr key={ri}>
+                              {block.headers.map((_, ci) => (
+                                <td key={ci} className="p-1.5">
+                                  <input
+                                    value={r[ci] ?? ''}
+                                    readOnly={viewerMode}
+                                    onChange={(e) => {
+                                      const val = e.target.value;
+                                      updateStructuredBlock(bIdx, (cur) => {
+                                        if (cur.type !== 'table') return cur;
+                                        const nextRows = cur.rows.map((row, rowIndex) =>
+                                          rowIndex === ri
+                                            ? row.map((cell, colIndex) => (colIndex === ci ? val : cell))
+                                            : row,
+                                        );
+                                        return { ...cur, rows: nextRows };
+                                      });
+                                    }}
+                                    onBlur={() => {
+                                      if (dirtyRef.current) void flushAutoSave(contentRef.current);
+                                    }}
+                                    className={`w-full h-8 rounded px-2.5 text-xs ${SPOTLIGHT_INPUT_CLASS}`}
+                                  />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  );
+                }
+
+                if (block.type === 'code' || block.type === 'quote' || block.type === 'paragraph') {
+                  const textVal = block.value;
+                  const lineCount = textVal.split(/\r?\n/).length;
+                  const rows = Math.max(2, Math.min(12, Math.max(lineCount, Math.ceil((textVal.length || 1) / 48))));
+                  return (
+                    <div key={bIdx} className="min-w-0">
+                      <textarea
+                        value={textVal}
+                        readOnly={viewerMode}
+                        rows={rows}
+                        placeholder="在此输入内容…"
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          updateStructuredBlock(bIdx, (cur) => {
+                            if (cur.type === 'code' || cur.type === 'quote' || cur.type === 'paragraph') {
+                              return { ...cur, value: val };
+                            }
+                            return cur;
+                          });
+                        }}
+                        onBlur={() => {
+                          if (dirtyRef.current) void flushAutoSave(contentRef.current);
+                        }}
+                        className={`w-full rounded-md px-3.5 py-2.5 text-sm leading-relaxed resize-y ${SPOTLIGHT_INPUT_CLASS}`}
+                      />
+                    </div>
+                  );
+                }
+
+                return null;
+              })
+            )}
+          </div>
         </div>
       )}
 
@@ -1998,7 +2422,7 @@ export function StoryboardCsvView({
           )}
         </div>
       ) : viewMode === 'raw' || headers.length === 0 ? (
-        <div className="rounded-lg border border-zinc-600/80 bg-[#16161B] overflow-hidden">
+        <div className={`${SPOTLIGHT_CARD_CLASS} p-3`}>
           <textarea
             value={raw}
             readOnly={viewerMode}
@@ -2012,7 +2436,7 @@ export function StoryboardCsvView({
             }}
             rows={18}
             spellCheck={false}
-            className="w-full bg-[#16161B] p-4 font-mono text-xs leading-relaxed text-zinc-100 focus:outline-none"
+            className={`w-full rounded-md p-3.5 font-mono text-xs leading-relaxed ${SPOTLIGHT_INPUT_CLASS}`}
           />
         </div>
       ) : (
@@ -2129,12 +2553,16 @@ export function StoryboardCsvView({
                                   onBlur={() => {
                                     if (dirtyRef.current) void flushBoardSave(rawRef.current);
                                   }}
-                                  className={`h-8 rounded px-2 text-xs ${
+                                  className={`h-8 rounded px-2 text-xs ${SPOTLIGHT_INPUT_CLASS} ${
                                     isIdCol
-                                      ? 'w-full font-mono text-zinc-200 bg-zinc-900/70 border border-zinc-800 hover:border-zinc-600 focus:bg-[#242430] focus:border-2 focus:border-amber-400 focus:border-l-[3px] focus:border-l-amber-400 focus:outline-none transition-all'
-                                      : `${SPOTLIGHT_INPUT_CLASS} ${
-                                          widthPx ? 'w-full' : isNum ? 'w-16 font-mono tabular-nums text-right' : isWide ? 'w-56' : 'w-28'
-                                        }`
+                                      ? 'w-full font-mono'
+                                      : widthPx
+                                        ? 'w-full'
+                                        : isNum
+                                          ? 'w-16 font-mono tabular-nums text-right'
+                                          : isWide
+                                            ? 'w-56'
+                                            : 'w-28'
                                   }`}
                                 />
                               </td>

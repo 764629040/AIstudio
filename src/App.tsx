@@ -27,6 +27,7 @@ import {
   MoreHorizontal,
   RotateCcw,
   ArrowLeft,
+  ArrowRight,
 } from 'lucide-react';
 import {
   apiDeleteProject,
@@ -106,7 +107,10 @@ export default function App() {
   const [inboxDrawerOpen, setInboxDrawerOpen] = useState(false);
   const [goalHoverOpen, setGoalHoverOpen] = useState(false);
   const [goalPinnedOpen, setGoalPinnedOpen] = useState(false);
+  const [completedInfoOpen, setCompletedInfoOpen] = useState(false);
   const [revertingStep, setRevertingStep] = useState(false);
+  const [revertModalOpen, setRevertModalOpen] = useState(false);
+  const [revertNote, setRevertNote] = useState('');
 
   // 通过本步二次确认弹窗 & 跳过检查弹窗
   const [approveConfirmOpen, setApproveConfirmOpen] = useState(false);
@@ -486,6 +490,7 @@ export default function App() {
                   setActiveStep(s.id);
                   setGoalPinnedOpen(false);
                   setGoalHoverOpen(false);
+                  setCompletedInfoOpen(false);
                   onPicked?.();
                 }}
                 className={`w-full text-left px-3 py-2 rounded-md border transition-colors ${
@@ -576,25 +581,25 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#07070A] text-zinc-100">
-      {/* 极简暗化顶栏：外围退后一档，流程台账/审核记录/协作信箱/接入电脑统一收进「更多」 */}
-      <header className="h-13 px-3 sm:px-5 border-b border-zinc-900 bg-[#0A0A0E]/95 flex items-center justify-between gap-3 sticky top-0 z-30 select-none">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#030305] text-zinc-100">
+      {/* 极简暗化顶栏：外围整体压暗一档，让中央聚光灯表单卡成为全场唯一亮点 */}
+      <header className="h-13 px-3 sm:px-5 border-b border-zinc-900/60 bg-[#050507]/95 flex items-center justify-between gap-3 sticky top-0 z-30 select-none opacity-75 hover:opacity-100 transition-opacity duration-200">
         <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
           {topTab === 'workbench' && activeProject && projData && (
             <button
               type="button"
               onClick={() => setStepsDrawerOpen(true)}
               aria-label="打开制片步骤"
-              className="lg:hidden h-8 px-2 inline-flex items-center gap-1 rounded-md border border-zinc-800/90 bg-[#111116] hover:bg-zinc-900 text-xs text-zinc-300 shrink-0"
+              className="lg:hidden h-8 px-2 inline-flex items-center gap-1 rounded-md border border-zinc-900 bg-[#0A0A0E] hover:bg-zinc-900 text-xs text-zinc-400 shrink-0"
             >
-              <PanelLeft className="w-3.5 h-3.5 text-amber-400" />
+              <PanelLeft className="w-3.5 h-3.5 text-amber-400/80" />
               <span className="font-mono">{activeStep}</span>
             </button>
           )}
           <button
             type="button"
             onClick={() => setTopTab('workbench')}
-            className="text-sm font-semibold tracking-tight text-zinc-300 hover:text-zinc-100 whitespace-nowrap shrink-0 transition-colors"
+            className="text-sm font-semibold tracking-tight text-zinc-400 hover:text-zinc-100 whitespace-nowrap shrink-0 transition-colors"
           >
             AI 短剧导演台
           </button>
@@ -603,7 +608,7 @@ export default function App() {
             aria-label="选择当前短剧项目"
             value={activeProject}
             onChange={(e) => setActiveProject(e.target.value)}
-            className="h-8 max-w-[140px] sm:max-w-[200px] bg-[#111116] border border-zinc-800 hover:border-zinc-700 rounded-md px-2 text-xs font-medium text-zinc-200 truncate focus:outline-none focus:border-amber-400"
+            className="h-8 max-w-[140px] sm:max-w-[200px] bg-[#0A0A0E] border border-zinc-900 hover:border-zinc-700 rounded-md px-2 text-xs font-medium text-zinc-300 truncate focus:outline-none focus:border-amber-400"
           >
             {projects.length === 0 && <option value="">暂无剧目</option>}
             {projects.map((p) => (
@@ -737,7 +742,7 @@ export default function App() {
                 setAppendImportMode(false);
                 setShowNewModal(true);
               }}
-              className="h-8 px-3 sm:px-3.5 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+              className="h-8 px-3 sm:px-3.5 inline-flex items-center gap-1.5 rounded-md border border-amber-500/35 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-medium whitespace-nowrap shrink-0 transition-colors"
             >
               <FolderPlus className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">新建 / 导入</span>
@@ -755,10 +760,10 @@ export default function App() {
         </div>
       </header>
 
-      {/* 工作台视图：外围侧栏低一档暗化，中央可编辑工作台成为唯一视觉聚光灯 */}
+      {/* 工作台视图：外围侧栏整体压暗，中央聚光灯编辑卡清晰浮起 */}
       {topTab === 'workbench' && (
         <div className="flex-1 flex min-h-0 w-full max-w-full overflow-x-hidden">
-          <aside className="hidden lg:flex lg:w-52 xl:w-56 border-r border-zinc-900 bg-[#0B0B0F] p-3.5 flex-col justify-between shrink-0 overflow-y-auto opacity-80 hover:opacity-100 transition-opacity duration-200">
+          <aside className="hidden lg:flex lg:w-52 xl:w-56 border-r border-zinc-900/60 bg-[#050507] p-3.5 flex-col justify-between shrink-0 overflow-y-auto opacity-55 hover:opacity-100 transition-opacity duration-200">
             {renderStepsSidebarContent()}
           </aside>
 
@@ -782,7 +787,7 @@ export default function App() {
                 </div>
               ) : (
                 <>
-                  {/* 暗化极静进度微轨道（默认不抢主表单焦点，点「全流程」可展开） */}
+                  {/* 暗化极静进度条（折叠态保留「S2 故事骨架 · 进行中」+「1/8」与悬停直显） */}
                   <ProjectProgressBoard
                     steps={steps}
                     projData={projData}
@@ -792,6 +797,7 @@ export default function App() {
                       setActiveStep(stepId);
                       setGoalPinnedOpen(false);
                       setGoalHoverOpen(false);
+                      setCompletedInfoOpen(false);
                     }}
                     onFocusPendingInbox={() => {
                       setInboxFilter('pending');
@@ -885,18 +891,33 @@ export default function App() {
                     {!viewerMode && (
                       <div className="flex flex-col items-end gap-1.5 shrink-0">
                         {isActiveStepCompleted ? (
-                          <div className="flex flex-wrap items-center justify-end gap-2">
+                          <div className="relative flex flex-wrap items-center justify-end gap-2">
                             <button
                               type="button"
-                              onClick={() => notify('本步已完成，如需重做请点旁边的「打回重做」')}
-                              className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-md border border-emerald-800/70 bg-emerald-950/30 hover:bg-emerald-950/50 text-emerald-300 text-xs font-medium whitespace-nowrap transition-colors"
+                              onClick={() => setCompletedInfoOpen((v) => !v)}
+                              aria-expanded={completedInfoOpen}
+                              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-emerald-700/70 bg-emerald-950/40 hover:bg-emerald-950/65 text-emerald-300 text-xs font-medium whitespace-nowrap transition-colors"
                             >
                               已完成 ✓
                             </button>
+                            {nextStepMeta && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setCompletedInfoOpen(false);
+                                  setActiveStep(nextStepMeta.id);
+                                }}
+                                className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap transition-colors"
+                              >
+                                进入下一步：{nextStepMeta.id} {nextStepMeta.name}
+                                <ArrowRight className="w-3.5 h-3.5" />
+                              </button>
+                            )}
                             <button
                               type="button"
                               disabled={revertingStep}
                               onClick={async () => {
+                                setCompletedInfoOpen(false);
                                 setRevertingStep(true);
                                 try {
                                   await sendInbox('revert_step', { file: stepMeta?.dir }, { note: '打回重做' });
@@ -904,7 +925,7 @@ export default function App() {
                                   setRevertingStep(false);
                                 }
                               }}
-                              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#111116] hover:border-amber-500/60 hover:text-amber-300 disabled:opacity-50 text-zinc-400 text-xs whitespace-nowrap transition-colors"
+                              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#0E0E13] hover:border-amber-500/60 hover:text-amber-300 disabled:opacity-50 text-zinc-400 text-xs whitespace-nowrap transition-colors"
                             >
                               {revertingStep ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -913,6 +934,44 @@ export default function App() {
                               )}
                               打回重做
                             </button>
+
+                            {completedInfoOpen && stepMeta && (
+                              <>
+                                <div className="fixed inset-0 z-40" onClick={() => setCompletedInfoOpen(false)} />
+                                <div className="absolute right-0 top-full mt-2 z-50 w-72 p-3.5 rounded-lg border border-emerald-700/70 bg-[#12141C] shadow-2xl space-y-2.5 text-left">
+                                  <div className="flex items-start justify-between gap-2">
+                                    <div className="text-xs font-semibold text-emerald-300">
+                                      {stepMeta.id} {stepMeta.name} 已通过
+                                    </div>
+                                    <button
+                                      type="button"
+                                      onClick={() => setCompletedInfoOpen(false)}
+                                      className="text-zinc-500 hover:text-zinc-200"
+                                    >
+                                      <X className="w-3.5 h-3.5" />
+                                    </button>
+                                  </div>
+                                  <p className="text-xs text-zinc-300 leading-relaxed">
+                                    {nextStepMeta
+                                      ? `本步已完成，可以直接去 ${nextStepMeta.id} ${nextStepMeta.name}，或者点「打回重做」继续修改本步。`
+                                      : '全部 8 步已完成，如需再改可点「打回重做」。'}
+                                  </p>
+                                  {nextStepMeta && (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setCompletedInfoOpen(false);
+                                        setActiveStep(nextStepMeta.id);
+                                      }}
+                                      className="w-full h-8 px-3 inline-flex items-center justify-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
+                                    >
+                                      直接去 {nextStepMeta.id} {nextStepMeta.name}
+                                      <ArrowRight className="w-3.5 h-3.5" />
+                                    </button>
+                                  )}
+                                </div>
+                              </>
+                            )}
                           </div>
                         ) : (
                           <>
@@ -940,6 +999,17 @@ export default function App() {
                                 }`}
                               >
                                 {nextStepMeta ? '通过本步，进入下一步' : '确认终审完成'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setRevertNote('');
+                                  setRevertModalOpen(true);
+                                }}
+                                className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#0E0E13] hover:border-amber-500/60 hover:text-amber-300 text-zinc-400 text-xs whitespace-nowrap transition-colors"
+                              >
+                                <RotateCcw className="w-3.5 h-3.5" />
+                                打回重做
                               </button>
                             </div>
                             {!stepLint.passed && (
@@ -1669,6 +1739,70 @@ export default function App() {
         </div>
       )}
 
+      {/* 打回重做弹窗（全 8 步统一可用：进行中步骤可写返工意见或退回修改） */}
+      {revertModalOpen && stepMeta && (
+        <div
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+          onClick={() => !revertingStep && setRevertModalOpen(false)}
+        >
+          <div
+            className="w-full max-w-md p-6 rounded-xl bg-[#161822] border border-amber-500/50 space-y-4 shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="space-y-1">
+              <h3 className="text-base font-semibold text-zinc-100">
+                打回重做 · {stepMeta.id} {stepMeta.name}
+              </h3>
+              <p className="text-xs text-zinc-400 leading-relaxed select-none">
+                写下这一步需要重改的地方（可选），系统会记入协作信箱并将本步状态设为重做。
+              </p>
+            </div>
+            <textarea
+              value={revertNote}
+              onChange={(e) => setRevertNote(e.target.value)}
+              rows={3}
+              placeholder="例：开篇冲突不够直接，重做一版更紧凑的"
+              className="w-full rounded-md px-3 py-2 text-sm spotlight-input"
+            />
+            <div className="flex justify-end gap-2 pt-2 border-t border-zinc-800">
+              <button
+                type="button"
+                disabled={revertingStep}
+                onClick={() => setRevertModalOpen(false)}
+                className="h-9 px-4 rounded-md border border-zinc-800 text-xs text-zinc-300 hover:bg-zinc-900"
+              >
+                取消
+              </button>
+              <button
+                type="button"
+                disabled={revertingStep}
+                onClick={async () => {
+                  setRevertingStep(true);
+                  try {
+                    const note = revertNote.trim();
+                    if (note) {
+                      await sendInbox(
+                        'reject_and_revise',
+                        { file: stepMeta.dir },
+                        { reason: `${stepMeta.id} 打回重做`, fix_request: note },
+                      );
+                    }
+                    await sendInbox('revert_step', { file: stepMeta.dir }, { note: note || '打回重做' });
+                    setRevertModalOpen(false);
+                  } finally {
+                    setRevertingStep(false);
+                  }
+                }}
+                className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-xs font-semibold"
+              >
+                {revertingStep && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+                确认打回重做
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* 跳过检查并记录原因弹窗（纯大白话，无 WAIVE 黑话） */}
       {waiveModal && (
         <div
@@ -1695,7 +1829,7 @@ export default function App() {
                   value={waiveForm.reason}
                   onChange={(e) => setWaiveForm({ ...waiveForm, reason: e.target.value })}
                   placeholder="例：先快速试跑大纲，晚点再补齐发行节奏"
-                  className="w-full h-9 bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md px-3 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
+                  className="w-full h-9 rounded-md px-3 text-sm spotlight-input"
                 />
               </div>
               <div className="space-y-1">
@@ -1704,7 +1838,7 @@ export default function App() {
                   value={waiveForm.risk}
                   onChange={(e) => setWaiveForm({ ...waiveForm, risk: e.target.value })}
                   placeholder="例：后续分集时长可能需要再微调"
-                  className="w-full h-9 bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md px-3 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
+                  className="w-full h-9 rounded-md px-3 text-sm spotlight-input"
                 />
               </div>
               <div className="space-y-1">
@@ -1713,7 +1847,7 @@ export default function App() {
                   value={waiveForm.fixBy}
                   onChange={(e) => setWaiveForm({ ...waiveForm, fixBy: e.target.value })}
                   placeholder="例：写完第 1 集后补齐"
-                  className="w-full h-9 bg-[#16161B] border border-zinc-600/80 hover:border-zinc-500 rounded-md px-3 text-sm text-zinc-50 placeholder:text-zinc-500 focus:outline-none focus:border-amber-400 focus:ring-2 focus:ring-amber-500/30"
+                  className="w-full h-9 rounded-md px-3 text-sm spotlight-input"
                 />
               </div>
             </div>
