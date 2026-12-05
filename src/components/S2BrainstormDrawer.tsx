@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Check, Loader2, MessageCircle, Send, Sparkles, X } from 'lucide-react';
 import { apiPost } from '../api.ts';
 
@@ -186,12 +187,8 @@ export default function S2BrainstormDrawer({
     );
   }
 
-  return (
+  return createPortal(
     <>
-      {/*
-        遮罩：抽屉打开时把主内容压到后面。
-        不用模糊也足够 —— 只需要挡住「透过去看见正文」的错乱感。
-      */}
       <div
         data-overlay-scrim
         aria-hidden="true"
@@ -200,7 +197,7 @@ export default function S2BrainstormDrawer({
       <aside
         aria-label="和 AI 把故事聊出来"
         data-overlay-panel
-        className="fixed inset-y-0 right-0 z-50 w-full sm:w-[420px] bg-[#0B0C12] border-l border-zinc-800 shadow-2xl flex flex-col"
+        className="fixed inset-y-0 right-0 w-full sm:w-[420px] border-l border-zinc-800 shadow-2xl flex flex-col"
       >
       {/* 顶部栏 */}
       <div className="px-4 py-3 border-b border-zinc-800 bg-[#11131C] flex items-center justify-between gap-2 select-none">
@@ -325,6 +322,7 @@ export default function S2BrainstormDrawer({
         </button>
       </div>
       </aside>
-    </>
+    </>,
+    document.body,
   );
 }
