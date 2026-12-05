@@ -6,7 +6,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
+import { fileURLToPath } from 'node:url';
 import { runStepLintCore, selectLatestFilesByLogicalUnit } from './linter-core.mjs';
+import {
+  applySkillEvolution,
+  claimEvolutionTask,
+  completeEvolutionTask,
+  getEvolutionState,
+} from './evolution-core.mjs';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const STUDIO_DIR = path.resolve(__dirname, '..');
 
 const PRIMARY_ROOT = '/Volumes/SD/VSCode/豆包/AI 短剧';
 const ROOT =
@@ -181,6 +191,53 @@ const TOOLS = [
       required: ['project', 'task_id'],
     },
   },
+  {
+    name: 'director_get_evolution_queue',
+    description: '读取 Web 导演台「技能进化中心」的全局待吸收队列（样片/提示词/外部技能）及当前技能库目录文件列表',
+    inputSchema: { type: 'object', properties: {} },
+  },
+  {
+    name: 'director_claim_evolution_task',
+    description: '认领一条待吸收的进化任务（标为 processing，防止重复处理）',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task_id: { type: 'string' },
+        agent_note: { type: 'string' },
+      },
+      required: ['task_id'],
+    },
+  },
+  {
+    name: 'director_apply_skill_evolution',
+    description: '安全备份旧版后，将提纯去重后的中文技法写入技能库白名单文件（SKILL.md / library/*.md / references/*.md / adapters/*.md）',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        target_rel: { type: 'string', description: '相对技能根目录的路径，例如 library/action-vfx.md' },
+        new_content: { type: 'string', description: '去重净化后的完整文件内容' },
+        change_summary: { type: 'string', description: '一句话变更说明' },
+        purified_notes: { type: 'string', description: '剔除了哪些重复/空词/高敏版权词' },
+        task_id: { type: 'string' },
+      },
+      required: ['target_rel', 'new_content', 'change_summary'],
+    },
+  },
+  {
+    name: 'director_complete_evolution',
+    description: '把一条技能进化任务标记为已完成或退回，实时更新 Web 导演台「技能进化中心」',
+    inputSchema: {
+      type: 'object',
+      properties: {
+        task_id: { type: 'string' },
+        status: { type: 'string', enum: ['done', 'rejected'] },
+        result_summary: { type: 'string' },
+        purified_notes: { type: 'string' },
+        updated_files: { type: 'array', items: { type: 'string' } },
+      },
+      required: ['task_id', 'result_summary'],
+    },
+  },
 ];
 
 function safeResolve(base, ...parts) {
@@ -222,6 +279,56 @@ function handleToolCall(name, args = {}) {
         return { project: d.name, pending_web_tasks: pending };
       });
     return { root: ROOT, is_primary: path.resolve(ROOT) === path.resolve(PRIMARY_ROOT), projects };
+  }
+
+  if (name === 'director_get_evolution_queue') {
+    const evo = getEvolutionState({ dramaRoot: ROOT, studioDir: STUDIO_DIR });
+    return {
+      ok: true,
+      skill_root: evo.skillRoot,
+      is_primary_skill: evo.isPrimarySkill,
+      pending_tasks: evo.queue.filter((t) => t.status === 'pending' || t.status === 'processing'),
+      existing_skills: evo.skillFiles.map((f) => ({ rel: f.rel, lines: f.lines })),
+    };
+  }
+  if (name === 'director_claim_evolution_task') {
+    try {
+      return { ok: true, task: claimEvolutionTask({ dramaRoot: ROOT, taskId: args.task_id, agentNote: args.agent_note }) };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  if (name === 'director_apply_skill_evolution') {
+    try {
+      return applySkillEvolution({
+        dramaRoot: ROOT,
+        studioDir: STUDIO_DIR,
+        targetRel: args.target_rel,
+        newContent: args.new_content,
+        changeSummary: args.change_summary,
+        purifiedNotes: args.purified_notes,
+        taskId: args.task_id,
+      });
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  }
+  if (name === 'director_complete_evolution') {
+    try {
+      return {
+        ok: true,
+        task: completeEvolutionTask({
+          dramaRoot: ROOT,
+          taskId: args.task_id,
+          status: args.status,
+          resultSummary: args.result_summary,
+          purifiedNotes: args.purified_notes,
+          updatedFiles: args.updated_files,
+        }),
+      };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
   }
 
   let pDir;

@@ -35,6 +35,13 @@ import {
   stripLeadingFolder,
   type ClassifiedItem,
 } from './server/importer.ts';
+import {
+  enqueueEvolution,
+  getEvolutionState,
+  resolveEvolutionRoot,
+  resolveSkillRoot,
+  rollbackEvolution,
+} from './server/evolution-core.mjs';
 
 interface ZipArchiveInstance {
   on: (event: 'error', listener: (err: Error) => void) => void;
@@ -905,7 +912,11 @@ function startWatcher() {
   if (watcher) watcher.close();
   if (!fs.existsSync(activeRoot)) return;
   let timer: ReturnType<typeof setTimeout> | null = null;
-  watcher = chokidar.watch(activeRoot, {
+  const skillRoot = resolveSkillRoot(__dirname);
+  const watchTargets = fs.existsSync(skillRoot) && path.resolve(skillRoot) !== path.resolve(activeRoot)
+    ? [activeRoot, skillRoot]
+    : activeRoot;
+  watcher = chokidar.watch(watchTargets, {
     ignoreInitial: true,
     depth: 5,
     ignored: /(^|[\/\\])(\.DS_Store|node_modules)/,
@@ -913,6 +924,11 @@ function startWatcher() {
   watcher.on('all', (evt, changedPath) => {
     if (timer) clearTimeout(timer);
     timer = setTimeout(() => {
+      if (fs.existsSync(skillRoot) && path.resolve(changedPath).startsWith(path.resolve(skillRoot))) {
+        const sRel = path.relative(skillRoot, changedPath).split(path.sep).join('/');
+        broadcast('fs-change', { event: evt, project: '__skill__', rel: sRel, ts: Date.now() });
+        return;
+      }
       const rel = path.relative(activeRoot, changedPath).split(path.sep).join('/');
       const project = rel.split('/')[0] || '';
       broadcast('fs-change', { event: evt, project, rel, ts: Date.now() });
@@ -941,27 +957,36 @@ app.get('/api/system', (_req: Request, res: Response) => {
   });
 });
 
-// 分发内置的薄附加技能包（供任意 Agent 复制或挂载）
+// 分发当前激活的导演技能包（优先主目录进化版，供任意 Agent 复制或挂载）
 app.get('/api/skills/bundle', (_req: Request, res: Response) => {
-  const skillRoot = path.resolve(__dirname, 'skills/short-drama-director');
-  const manifest = [
-    { rel: 'SKILL.md', title: 'SKILL.md（总纲 ≤100行）', role: '入口路由 · 两段角色契约 · 五条真红线' },
-    { rel: 'adapters/doubao-creative-video.md', title: 'adapters/doubao-creative-video.md', role: 'S7 豆包五段式协议适配器' },
-    { rel: 'adapters/generic-compact.md', title: 'adapters/generic-compact.md', role: 'S7 通用精简双轨适配器' },
-    { rel: 'references/protocol.md', title: 'references/protocol.md', role: '任意 Agent 通用文件/MCP 读写协议' },
-  ];
-  const files = manifest.map((item) => {
-    const full = path.resolve(skillRoot, item.rel);
-    const content = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '';
-    return { ...item, content };
-  });
+  const skillRoot = resolveSkillRoot(__dirname);
+  const evo = getEvolutionState({ dramaRoot: activeRoot, studioDir: __dirname });
+  const roleMap: Record<string, string> = {
+    'SKILL.md': '总控入口 · 两段角色契约 · 五条真红线',
+    'references/story-craft.md': 'S1–S3 剧本上游、去 AI 味与长剧防吃书账本',
+    'references/director-craft.md': 'S4/S5/S7 导演内功与防版权风控底线',
+    'references/skill-router.md': '片型与逐镜自动技能路由表',
+    'references/sample-absorb.md': '样片与外部技能抽血吸收协议',
+    'references/protocol.md': '任意 Agent 通用文件/MCP 读写协议',
+    'adapters/doubao-creative-video.md': 'S7 豆包五段式协议适配器',
+    'adapters/generic-compact.md': 'S7 通用精简与直聊无图安全适配器',
+    'library/action-vfx.md': '打斗调度、运镜焦段与特效物理库',
+    'library/emotional-performance.md': '情感微表演、台词拟人化与话轮库',
+    'library/literary-aesthetics.md': '文艺光影、空气介质与群像留白库',
+  };
+  const files = evo.skillFiles.map((f: { rel: string; title: string; content: string }) => ({
+    rel: f.rel,
+    title: f.rel === 'SKILL.md' ? 'SKILL.md（总纲）' : f.title,
+    role: roleMap[f.rel] || '扩展技法/规范文档',
+    content: f.content,
+  }));
   res.json({ skillRoot, files });
 });
 
 // 一键打包导出通用薄壳 Skill 包（ZIP：含 SKILL.md、adapters、references 与即用型 mcp_config.example.json）
 app.get('/api/skills/export', (_req: Request, res: Response) => {
   try {
-    const skillRoot = path.resolve(__dirname, 'skills/short-drama-director');
+    const skillRoot = resolveSkillRoot(__dirname);
     if (!fs.existsSync(skillRoot)) return res.status(404).json({ error: '内置技能包目录不存在' });
 
     const mcpConfigExample = JSON.stringify(
@@ -2387,6 +2412,75 @@ app.post('/api/projects/:name/upload', upload.single('file'), (req: Request, res
     res.json({ ok: true, rel });
   } catch (e) {
     res.status(400).json({ error: e instanceof Error ? e.message : '上传失败' });
+  }
+});
+
+// ---------- 技能持续进化循环 API（全局生效，不绑定单一剧目） ----------
+app.get('/api/evolution/state', (_req: Request, res: Response) => {
+  try {
+    const state = getEvolutionState({ dramaRoot: activeRoot, studioDir: __dirname });
+    res.json({
+      ok: true,
+      ...state,
+      mcpScriptPath: path.resolve(__dirname, 'server/mcp-server.mjs'),
+      cliScriptPath: path.resolve(__dirname, 'server/evolution-cli.mjs'),
+    });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '读取进化状态失败' });
+  }
+});
+
+app.post('/api/evolution/enqueue', upload.array('files', 6), (req: Request, res: Response) => {
+  try {
+    const body = req.body as Record<string, string | undefined>;
+    const evoRoot = resolveEvolutionRoot(activeRoot);
+    const uploaded = Array.isArray(req.files) ? req.files : [];
+    const attachments: string[] = [];
+    for (const f of uploaded) {
+      const ext = path.extname(f.originalname || '.png') || '.png';
+      const safeName = sanitizeFilename(`ref_${Date.now()}_${Math.random().toString(36).slice(2, 6)}${ext}`);
+      const dest = path.join(evoRoot, 'uploads', safeName);
+      fs.writeFileSync(dest, f.buffer);
+      attachments.push(`uploads/${safeName}`);
+    }
+    const task = enqueueEvolution({
+      dramaRoot: activeRoot,
+      sourceType: body?.sourceType || 'link',
+      category: body?.category || 'auto',
+      rawInput: body?.rawInput || '',
+      userGoal: body?.userGoal || '',
+      attachments,
+    });
+    broadcast('fs-change', { event: 'add', project: '__evolution__', rel: '.director_evolution/queue.json', ts: Date.now() });
+    res.json({ ok: true, task });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '加入进化队列失败' });
+  }
+});
+
+app.post('/api/evolution/rollback', (req: Request, res: Response) => {
+  try {
+    const { historyId } = req.body as { historyId?: string };
+    if (!historyId) return res.status(400).json({ error: '缺少 historyId' });
+    const out = rollbackEvolution({ dramaRoot: activeRoot, studioDir: __dirname, historyId });
+    broadcast('fs-change', { event: 'change', project: '__evolution__', rel: out.targetRel, ts: Date.now() });
+    res.json(out);
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '回滚失败' });
+  }
+});
+
+app.get('/api/evolution/media/*', (req: Request, res: Response) => {
+  try {
+    const wildcard = (req.params as Record<string, string>)['0'] || '';
+    const rel = decodeURIComponent(wildcard).replace(/\\/g, '/').replace(/^\/+/, '');
+    if (!rel.startsWith('uploads/') || rel.includes('..')) return res.status(403).end();
+    const evoRoot = resolveEvolutionRoot(activeRoot);
+    const full = path.resolve(evoRoot, rel);
+    if (!full.startsWith(path.resolve(evoRoot) + path.sep) || !fs.existsSync(full)) return res.status(404).end();
+    res.sendFile(full);
+  } catch {
+    res.status(400).end();
   }
 });
 

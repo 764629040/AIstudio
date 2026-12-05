@@ -178,3 +178,51 @@ export interface ProjectDetail {
     canvasBoard: string;
   };
 }
+
+export interface EvolutionSkillFile {
+  rel: string;
+  title: string;
+  lines: number;
+  size: number;
+  mtime: number;
+  content: string;
+}
+
+export interface EvolutionTask {
+  id: string;
+  createdAt: string;
+  sourceType: 'link' | 'prompt_sample' | 'skill_repo' | 'screenshot_note' | string;
+  category: 'auto' | 'story' | 'action_vfx' | 'emotional' | 'literary' | 'adapter' | string;
+  rawInput: string;
+  userGoal: string;
+  attachments: string[];
+  status: 'pending' | 'processing' | 'done' | 'rejected';
+  resultSummary: string;
+  purifiedNotes: string;
+  updatedFiles: string[];
+  completedAt: string;
+}
+
+export interface EvolutionHistoryRecord {
+  id: string;
+  createdAt: string;
+  taskId: string;
+  targetRel: string;
+  backupRel: string;
+  changeSummary: string;
+  purifiedNotes: string;
+  linesAfter: number;
+  action: 'apply' | 'rollback';
+}
+
+export interface EvolutionStateResponse {
+  ok: boolean;
+  skillRoot: string;
+  isPrimarySkill: boolean;
+  evoRoot: string;
+  mcpScriptPath: string;
+  cliScriptPath: string;
+  skillFiles: EvolutionSkillFile[];
+  queue: EvolutionTask[];
+  history: EvolutionHistoryRecord[];
+}

@@ -29,6 +29,7 @@ import {
   RotateCcw,
   ArrowLeft,
   ArrowRight,
+  Sparkles,
 } from 'lucide-react';
 import {
   apiDeleteProject,
@@ -51,6 +52,7 @@ import MarkdownRenderer from './components/MarkdownRenderer.tsx';
 import S6ShotKeyframesBoard from './components/S6ShotKeyframesBoard.tsx';
 import { DocWorkspace, StoryboardCsvView, VideoGalleryView } from './components/StepWorkspaces.tsx';
 import { LedgerView, AuditView, SettingsConnectModal } from './components/LedgerAndMcpViews.tsx';
+import SkillEvolutionView from './components/SkillEvolutionView.tsx';
 import type {
   AssetLinkageItem,
   ProjectDetail,
@@ -60,7 +62,7 @@ import type {
   SystemInfo,
 } from './types.ts';
 
-type TopTab = 'workbench' | 'ledger' | 'audit';
+type TopTab = 'workbench' | 'ledger' | 'audit' | 'evolution';
 
 interface PreviewFileState {
   rel: string;
@@ -737,6 +739,22 @@ export default function App() {
                   )}
                   {!viewerMode && (
                     <div className="my-1 pt-1 border-t border-zinc-800/80">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setTopTab('evolution');
+                          setNavMenuOpen(false);
+                        }}
+                        className={`w-full text-left px-3.5 py-2 flex items-center justify-between hover:bg-zinc-900 ${
+                          topTab === 'evolution' ? 'text-amber-300 font-medium' : 'text-zinc-300'
+                        }`}
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                          技能进化中心
+                        </span>
+                        {topTab === 'evolution' && <Check className="w-3.5 h-3.5 text-amber-400" />}
+                      </button>
                       <button
                         type="button"
                         onClick={() => {
@@ -1760,6 +1778,8 @@ export default function App() {
       {topTab === 'audit' && !projData && (
         <div className="py-24 text-center text-xs text-zinc-500 select-none">请先新建或选择一个剧目查看审核记录</div>
       )}
+
+      {topTab === 'evolution' && <SkillEvolutionView onNotify={notify} />}
 
       {/* 接入我的电脑 · 设置弹窗（3 步向导 + 折叠高级区） */}
       {settingsOpen && (

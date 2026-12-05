@@ -138,3 +138,26 @@ export function subscribeEvents(onChange: (evt: FsChangeEvent) => void): () => v
   es.addEventListener('project-deleted', handler);
   return () => es.close();
 }
+
+export async function apiEnqueueEvolution(payload: {
+  sourceType: string;
+  category: string;
+  rawInput: string;
+  userGoal: string;
+  files?: File[];
+}): Promise<{ ok: boolean }> {
+  const fd = new FormData();
+  fd.append('sourceType', payload.sourceType);
+  fd.append('category', payload.category);
+  fd.append('rawInput', payload.rawInput);
+  fd.append('userGoal', payload.userGoal);
+  for (const f of payload.files || []) {
+    fd.append('files', f);
+  }
+  const res = await fetch('/api/evolution/enqueue', { method: 'POST', body: fd });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || '提交进进化队列失败');
+  }
+  return res.json();
+}

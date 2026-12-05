@@ -418,8 +418,10 @@ export function runStepLintCore(params) {
         }
       }
       if (line.includes('配音稿')) {
-        const spoken = line
-          .replace(/.*配音稿[：:]\s*/, '')
+        const afterLabel = line.replace(/.*配音稿[：:]\s*/, '');
+        // 如果是 Markdown 表格行，仅截取当前单元格内容，防止把后面备注/标签列计入字数
+        const cellOnly = line.trim().startsWith('|') ? afterLabel.split('|')[0] : afterLabel;
+        const spoken = cellOnly
           .replace(/\*\*/g, '')
           .replace(/（[^）]*）|\([^)]*\)|【[^】]*】/g, '')
           .replace(/[“”"'《》]/g, '');

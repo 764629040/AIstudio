@@ -423,6 +423,10 @@ export function SettingsConnectModal({
     { name: 'director_save_version', role: '自动递增版本号保存并同步刷新检查结果' },
     { name: 'director_report_progress', role: '向工作台实时回传执行进度' },
     { name: 'director_complete_task', role: '标记任务完成并自动刷新导演台画面' },
+    { name: 'director_get_evolution_queue', role: '读取「技能进化中心」全局待吸收队列与技能库列表' },
+    { name: 'director_claim_evolution_task', role: '认领待吸收进化任务，防止重复处理' },
+    { name: 'director_apply_skill_evolution', role: '自动备份旧版后安全写入提纯后的技能规范' },
+    { name: 'director_complete_evolution', role: '提交进化吸收结论与净化说明并刷新前端' },
   ];
 
   const assistantGuides: Record<
