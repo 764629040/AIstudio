@@ -211,6 +211,60 @@ export default function App() {
       : rawStepFiles;
   const linkageAlerts = (projData?.assetLinkage?.items || []).filter((it) => it.status !== 'synced');
 
+  /* 「全剧（N）」带单位的真实中文计数：按各步骤真实实体去重统计，统一口径 */
+  const allScopeCountLabel = (() => {
+    if (!isEpisodeScopedStep) return '全剧';
+    const uniqLogicUnits = (list: typeof rawStepFiles) => {
+      const keys = new Set<string>();
+      for (const f of list) {
+        const clean = f.rel.replace(/_v\d+(?=\.[^.]+$)/i, '').replace(/\.[^.]+$/, '');
+        keys.add(clean);
+      }
+      return keys.size;
+    };
+    if (activeStep === 'S3') {
+      const scriptFiles = rawStepFiles.filter((f) => !/骨架|大纲/.test(f.name) && ['.md', '.txt'].includes(f.ext));
+      const n = episodes.length > 0 ? episodes.length : uniqLogicUnits(scriptFiles);
+      return `全剧 ${n} 集`;
+    }
+    if (activeStep === 'S5') {
+      const boards = rawStepFiles.filter(
+        (f) => !f.rel.startsWith('03_分镜/图/') && ['.md', '.csv'].includes(f.ext),
+      );
+      return `全剧 ${uniqLogicUnits(boards)} 份分镜表`;
+    }
+    if (activeStep === 'S6') {
+      const shots = rawStepFiles.filter(
+        (f) => f.rel.startsWith('03_分镜/图/') && ['.png', '.jpg', '.jpeg', '.webp'].includes(f.ext),
+      );
+      return `全剧 ${uniqLogicUnits(shots)} 镜`;
+    }
+    if (activeStep === 'S7') {
+      const videos = rawStepFiles.filter((f) => ['.mp4', '.mov', '.webm'].includes(f.ext));
+      if (videos.length > 0) return `全剧 ${uniqLogicUnits(videos)} 段视频`;
+      const prompts = rawStepFiles.filter((f) => ['.md', '.txt'].includes(f.ext));
+      return `全剧 ${uniqLogicUnits(prompts)} 组提示词`;
+    }
+    if (activeStep === 'S8') {
+      const finals = rawStepFiles.filter(
+        (f) => f.rel.startsWith('05_成片/') && ['.mp4', '.mov', '.webm'].includes(f.ext),
+      );
+      return `全剧 ${finals.length} 段成片`;
+    }
+    return `全剧 ${rawStepFiles.length} 项`;
+  })();
+
+  /* S8 完成前置：至少要有 1 段成片，否则「完成本步」禁用并给原因（P0-2） */
+  const s8FinalClipCount =
+    activeStep === 'S8'
+      ? (projData?.files || []).filter(
+          (f) => f.rel.startsWith('05_成片/') && ['.mp4', '.mov', '.webm'].includes(f.ext),
+        ).length
+      : 0;
+  const s8BlockedReason =
+    activeStep === 'S8' && s8FinalClipCount === 0 ? '至少要有 1 段成片，才能完成本步' : '';
+  const canPassStep = stepLint.passed && !s8BlockedReason;
+
   const isReadmeRel = (rel?: string) => /^readme(\.(md|txt|markdown))?$/i.test((rel || '').split('/').pop() || '');
   const allTasks = (projData?.inbox?.tasks || []).filter((t) => {
     const isRec = t.category === 'recorded' || t.action === 'import_recorded';
@@ -930,7 +984,7 @@ export default function App() {
                                     : 'text-zinc-500 hover:text-zinc-200'
                                 }`}
                               >
-                                全剧 ({rawStepFiles.length})
+                                {allScopeCountLabel}
                               </button>
                               {episodes.map((ep) => (
                                 <button
@@ -959,9 +1013,10 @@ export default function App() {
                                 type="button"
                                 onClick={() => setCompletedInfoOpen((v) => !v)}
                                 aria-expanded={completedInfoOpen}
-                                className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-emerald-700/70 bg-emerald-950/40 hover:bg-emerald-950/65 text-emerald-300 text-xs font-medium whitespace-nowrap transition-colors"
+                                className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-emerald-700/50 bg-emerald-950/30 text-emerald-300/90 text-xs font-medium whitespace-nowrap select-none cursor-default"
                               >
-                                已完成 ✓
+                                <Check className="w-3.5 h-3.5" />
+                                本步已通过
                               </button>
                               {nextStepMeta ? (
                                 <button
@@ -1057,18 +1112,18 @@ export default function App() {
                                 )}
                                 <button
                                   type="button"
-                                  disabled={!stepLint.passed}
+                                  disabled={!canPassStep}
                                   onClick={() => {
-                                    if (!stepLint.passed) return;
+                                    if (!canPassStep) return;
                                     setApproveConfirmOpen(true);
                                   }}
                                   className={`h-9 px-4 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
-                                    stepLint.passed
-                                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                    canPassStep
+                                      ? 'bg-amber-500 hover:bg-amber-400 text-zinc-950'
                                       : 'bg-zinc-800/80 text-zinc-500 cursor-not-allowed'
                                   }`}
                                 >
-                                  {nextStepMeta ? '通过本步 → 下一步' : '通过本步 → 完成'}
+                                  {nextStepMeta ? '下一步 →' : '完成本步 →'}
                                 </button>
                                 <button
                                   type="button"
@@ -1082,20 +1137,30 @@ export default function App() {
                                   打回重做
                                 </button>
                               </div>
-                              {!stepLint.passed && visibleStepIssues.length > 0 && (
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    if (s1MissingFieldIssues[0]?.fieldName) {
-                                      jumpToS1Field(s1MissingFieldIssues[0].fieldName);
-                                    } else {
-                                      document.getElementById('step-issue-banner')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-                                    }
-                                  }}
-                                  className="text-[11px] text-rose-400 hover:text-rose-300 hover:underline underline-offset-2 text-right"
-                                >
-                                  还有 {visibleStepIssues.length} 项未填或待改（点击定位）
-                                </button>
+                              {!canPassStep && (
+                                <div className="flex justify-end">
+                                  {visibleStepIssues.length > 0 ? (
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        if (s1MissingFieldIssues[0]?.fieldName) {
+                                          jumpToS1Field(s1MissingFieldIssues[0].fieldName);
+                                        } else {
+                                          document
+                                            .getElementById('step-issue-banner')
+                                            ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                        }
+                                      }}
+                                      className="text-[11px] text-amber-400/90 hover:text-amber-300 hover:underline underline-offset-2 text-right leading-relaxed max-w-[280px]"
+                                    >
+                                      {s8BlockedReason || `还有 ${visibleStepIssues.length} 项未填或待改，点这里定位`}
+                                    </button>
+                                  ) : (
+                                    <p className="text-[11px] text-amber-400/90 text-right leading-relaxed max-w-[280px]">
+                                      {s8BlockedReason || '暂不可通过'}
+                                    </p>
+                                  )}
+                                </div>
                               )}
                             </>
                           )}

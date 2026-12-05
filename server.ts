@@ -1796,15 +1796,39 @@ app.get('/api/projects/:name/state', (req: Request, res: Response) => {
             });
             mergedIssues.push(...rep.issues);
           }
+            lintReports[stepId] = {
+              step: stepId,
+              passed: mergedIssues.length === 0,
+              started: true,
+              issues: mergedIssues,
+              checkedFiles: unitFiles.map((f) => f.rel),
+            };
+          }
+        } else if (stepId === 'S8') {
+          const finalClips = files.filter(
+            (f) => f.rel.startsWith('05_成片/') && ['.mp4', '.mov', '.webm'].includes(f.ext),
+          );
+          const s8Issues: LintReport['issues'] =
+            isStarted && finalClips.length === 0
+              ? [
+                  {
+                    code: 'F8',
+                    loc: '05_成片/',
+                    excerpt: '当前 0 段成片视频',
+                    problem: '成片区尚未放入任何成片视频（.mp4 / .mov / .webm）',
+                    fix: '先从 S7 汇入片段或上传至少 1 段完整成片，再点击完成本步',
+                    impact: '0 成片无法交付成片阶段',
+                  },
+                ]
+              : [];
           lintReports[stepId] = {
             step: stepId,
-            passed: mergedIssues.length === 0,
-            started: true,
-            issues: mergedIssues,
-            checkedFiles: unitFiles.map((f) => f.rel),
+            passed: s8Issues.length === 0,
+            started: isStarted,
+            issues: s8Issues,
+            checkedFiles: finalClips.map((f) => f.rel),
           };
         }
-      }
 
       const issueCount = lintReports[stepId]?.issues?.length || 0;
       if (gate === 'PASS' || gate === 'WAIVE') {
@@ -2171,9 +2195,19 @@ app.post('/api/projects/:name/inbox', (req: Request, res: Response) => {
       return res.status(400).json({ error: '跳过检查放行前，请先写明原因与接受的风险' });
     }
 
-    // 后端强制复核闸门：有未过项时拒绝 approve_step 绕过
-    if (action === 'approve_step' && ['S1', 'S2', 'S3', 'S4', 'S5', 'S7'].includes(step)) {
+    // 后端强制复核闸门：有未过项或 S8 0 成片时拒绝 approve_step 绕过
+    if (action === 'approve_step' && ['S1', 'S2', 'S3', 'S4', 'S5', 'S7', 'S8'].includes(step)) {
       const files = listFilesRecursive(pDir, pDir);
+      if (step === 'S8') {
+        const finalClips = files.filter(
+          (f) => f.rel.startsWith('05_成片/') && ['.mp4', '.mov', '.webm'].includes(f.ext),
+        );
+        if (finalClips.length === 0) {
+          return res.status(400).json({
+            error: '至少要有 1 段成片视频（05_成片/*.mp4），才能完成本步；或点击「跳过检查并记录原因」',
+          });
+        }
+      }
       const unitFiles = pickLatestLogicalUnitFiles(files, step);
       const s7Protocol: S7Protocol = state.s7Protocol === 'compact' ? 'compact' : 'doubao-five-part';
       const blockingIssues: LintReport['issues'] = [];

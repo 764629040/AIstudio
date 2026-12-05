@@ -138,19 +138,19 @@ header.sticky:focus-within {
   opacity: 1 !important;
 }
 
-/* 左栏步骤列表 & 右栏协作面板 */
-aside.border-r,
-aside.border-l {
+/* 左栏步骤列表 & 右栏协作面板（排除浮层抽屉，防止把抽屉覆盖成半透明透底） */
+aside.border-r:not([data-overlay-panel]):not(.fixed),
+aside.border-l:not([data-overlay-panel]):not(.fixed) {
   background-color: rgba(255, 255, 255, 0.022) !important;
   border-color: rgba(255, 255, 255, 0.07) !important;
   opacity: 0.5 !important;
   transition: opacity 180ms ease;
 }
 
-aside.border-r:hover,
-aside.border-l:hover,
-aside.border-r:focus-within,
-aside.border-l:focus-within {
+aside.border-r:not([data-overlay-panel]):not(.fixed):hover,
+aside.border-l:not([data-overlay-panel]):not(.fixed):hover,
+aside.border-r:not([data-overlay-panel]):not(.fixed):focus-within,
+aside.border-l:not([data-overlay-panel]):not(.fixed):focus-within {
   opacity: 0.96 !important;
 }
 
@@ -424,6 +424,35 @@ code,
 }
 
 /* ==========================================================================
+ * 八、浮层 / 侧边抽屉：必须完全实心不透明且压在最上层（修 S2 抽屉透底）
+ * ========================================================================== */
+
+aside.fixed.inset-y-0,
+[data-overlay-panel] {
+  background-color: #0b0c12 !important;
+  background-image: none !important;
+  opacity: 1 !important;
+  isolation: isolate;
+  z-index: 60 !important;
+  box-shadow: -30px 0 80px -20px rgba(0, 0, 0, 0.95) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+[data-overlay-scrim] {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(3, 3, 6, 0.72);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+main {
+  isolation: isolate;
+}
+
+/* ==========================================================================
  * 二、聚光灯：每屏只有一个「被照亮的区域」
  * 说明：主工作区正常亮度 + 暖光圈，框架区（左栏/顶栏/页脚/空白底）压暗一档。
  * 原则：只用亮度与透明度分层，禁用大面积 blur 压暗（会加重眩晕）。
@@ -641,4 +670,33 @@ code,
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+/* ==========================================================================
+ * 八、浮层 / 侧边抽屉：必须完全实心不透明且压在最上层（修 S2 抽屉透底）
+ * ========================================================================== */
+
+aside.fixed.inset-y-0,
+[data-overlay-panel] {
+  background-color: #0b0c12 !important;
+  background-image: none !important;
+  opacity: 1 !important;
+  isolation: isolate;
+  z-index: 60 !important;
+  box-shadow: -30px 0 80px -20px rgba(0, 0, 0, 0.95) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+[data-overlay-scrim] {
+  position: fixed;
+  inset: 0;
+  z-index: 55;
+  background: rgba(3, 3, 6, 0.72);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+}
+
+main {
+  isolation: isolate;
 }
