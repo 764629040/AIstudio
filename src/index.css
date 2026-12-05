@@ -5,6 +5,19 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
+/*
+ * ============================================================================
+ * 视觉系统 v3 —— 「MacBook 磨砂玻璃 + 聚光灯 + 单点琥珀」
+ * 只改观感，不改任何业务逻辑、字段 schema、八步流程与 MCP 工具。
+ * 设计原则：
+ *   1. 底色近黑，环境冷光极淡，杜绝任何蓝紫偏色；
+ *   2. 所有面板统一为「毛玻璃」：低透明白 + 背景模糊 + 1px 冷白描边；
+ *   3. 每屏只有一个「被照亮的区域」（.spotlight-card），框架区一律压暗；
+ *   4. 小字（辅助说明）默认压到低对比，悬停其所在卡片才提亮 → 注意力集中；
+ *   5. 只读说明文字统一 user-select:none，可编辑区才允许光标与选词。
+ * ============================================================================
+ */
+
 @layer base {
   html {
     font-family: var(--font-sans);
@@ -12,9 +25,15 @@
   }
 
   body {
-    background-color: #030305;
+    background-color: #08090b;
     color: #f4f4f5;
     letter-spacing: 0.01em;
+    /* 极淡的环境光：冷灰 + 一点暖调，模拟 MacBook 桌面后在深色界面上的漫反射 */
+    background-image:
+      radial-gradient(1100px 620px at 12% -12%, rgba(126, 148, 190, 0.14), transparent 62%),
+      radial-gradient(900px 540px at 92% 4%, rgba(214, 170, 120, 0.09), transparent 60%),
+      radial-gradient(1000px 700px at 50% 112%, rgba(120, 158, 156, 0.08), transparent 64%);
+    background-attachment: fixed;
   }
 
   ::-webkit-scrollbar {
@@ -27,17 +46,17 @@
   }
 
   ::-webkit-scrollbar-thumb {
-    background: #27272a;
+    background: rgba(255, 255, 255, 0.14);
     border-radius: 3px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: #3f3f46;
+    background: rgba(255, 255, 255, 0.26);
   }
 
   .storyboard-scroll {
     scrollbar-width: thin;
-    scrollbar-color: #52525b #18181b;
+    scrollbar-color: rgba(255, 255, 255, 0.24) transparent;
     scrollbar-gutter: stable;
   }
 
@@ -47,64 +66,359 @@
   }
 
   .storyboard-scroll::-webkit-scrollbar-track {
-    background: #18181b;
+    background: rgba(255, 255, 255, 0.03);
     border-radius: 5px;
   }
 
   .storyboard-scroll::-webkit-scrollbar-thumb {
-    background: #52525b;
+    background: rgba(255, 255, 255, 0.2);
     border-radius: 5px;
-    border: 2px solid #18181b;
+    border: 2px solid transparent;
+    background-clip: padding-box;
   }
 
   .storyboard-scroll::-webkit-scrollbar-thumb:hover {
-    background: #71717a;
+    background: rgba(255, 255, 255, 0.34);
+    background-clip: padding-box;
   }
 }
 
-/* 放在 @layer 之外（最高级作者层），确保 Tailwind utilities/preflight 永不覆盖 S1–S8 聚光灯视觉与聚焦三件套 */
-.spotlight-card {
-  background-color: #242838;
-  border: 1px solid rgba(168, 178, 212, 0.54);
+/* ==========================================================================
+ * 一、毛玻璃面板底座
+ * 把旧版所有不透明深色底（#242838 / #2d3247 / #0A0A0E / zinc-900 等）统一改为
+ * 低透明白 + 背景模糊。组件里的 bg-* 工具类优先级更高，故这里用 !important。
+ * ========================================================================== */
+
+.spotlight-card,
+div.spotlight-card {
+  position: relative;
+  background-color: rgba(255, 255, 255, 0.055) !important;
+  background-image: linear-gradient(
+    168deg,
+    rgba(255, 255, 255, 0.075) 0%,
+    rgba(255, 255, 255, 0.028) 46%,
+    rgba(255, 255, 255, 0.012) 100%
+  ) !important;
+  border: 1px solid rgba(255, 255, 255, 0.13) !important;
+  border-radius: 14px;
   box-shadow:
-    0 28px 72px rgba(0, 0, 0, 0.88),
-    0 0 0 1px rgba(255, 255, 255, 0.08),
-    inset 0 1px 0 rgba(255, 255, 255, 0.16);
+    0 24px 64px -20px rgba(0, 0, 0, 0.82),
+    0 2px 10px rgba(0, 0, 0, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.14) !important;
+  backdrop-filter: blur(30px) saturate(158%);
+  -webkit-backdrop-filter: blur(30px) saturate(158%);
 }
 
-.spotlight-card-header {
-  background-color: #2d3247;
-  border-bottom: 1px solid rgba(168, 178, 212, 0.28);
+/* 卡片头部：比卡片本体再亮一点点，形成「玻璃内嵌一层」的层次 */
+.spotlight-card-header,
+div.spotlight-card-header {
+  background-color: rgba(255, 255, 255, 0.045) !important;
+  background-image: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.06),
+    rgba(255, 255, 255, 0.015)
+  ) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1) !important;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
 }
 
-/* 全站 S1–S8 可编辑输入框统一聚焦三件套：描边加粗 + 底色明显提亮 + 左侧不可忽略的琥珀竖条 */
+/* 顶栏与左右侧栏：毛玻璃，并压暗一档，让主内容成为唯一焦点 */
+header.sticky {
+  background-color: rgba(10, 11, 13, 0.72) !important;
+  backdrop-filter: blur(22px) saturate(150%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(150%) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.07) !important;
+  opacity: 0.62 !important;
+  transition: opacity 180ms ease;
+}
+
+header.sticky:hover,
+header.sticky:focus-within {
+  opacity: 1 !important;
+}
+
+/* 左栏步骤列表 & 右栏协作面板 */
+aside.border-r,
+aside.border-l {
+  background-color: rgba(255, 255, 255, 0.022) !important;
+  border-color: rgba(255, 255, 255, 0.07) !important;
+  opacity: 0.5 !important;
+  transition: opacity 180ms ease;
+}
+
+aside.border-r:hover,
+aside.border-l:hover,
+aside.border-r:focus-within,
+aside.border-l:focus-within {
+  opacity: 0.96 !important;
+}
+
+/* ==========================================================================
+ * 二、聚光灯：主内容区是被照亮的那一块
+ * 每个步骤页的主工作区（main > 内容容器）单独给一圈极淡琥珀外辉，
+ * 与压暗的外围形成「灯光打在台面上」的对比。
+ * ========================================================================== */
+
+main.flex-1 {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+}
+
+/* 主内容的最大宽度容器：给出可见的「台面」光晕 */
+main > div > .max-w-4xl,
+main > .max-w-4xl {
+  position: relative;
+}
+
+main > div > .max-w-4xl::before,
+main > .max-w-4xl::before {
+  content: "";
+  position: absolute;
+  inset: -34px -30px;
+  pointer-events: none;
+  border-radius: 30px;
+  background: radial-gradient(
+    62% 54% at 50% 30%,
+    rgba(255, 214, 160, 0.085),
+    rgba(255, 214, 160, 0.022) 52%,
+    transparent 78%
+  );
+  z-index: 0;
+}
+
+main > div > .max-w-4xl > *,
+main > .max-w-4xl > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* ==========================================================================
+ * 三、可编辑输入框：静默态极淡，聚焦态琥珀描边 + 光晕（一眼看出「我在改这个」）
+ * ========================================================================== */
+
 .spotlight-input {
   appearance: none;
   -webkit-appearance: none;
-  background-color: #181c29;
-  border: 1px solid rgba(145, 155, 188, 0.58);
+  background-color: rgba(255, 255, 255, 0.038) !important;
+  border: 1px solid rgba(255, 255, 255, 0.11) !important;
   color: #fafafa;
-  transition: background-color 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+  border-radius: 8px;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
 }
 
 .spotlight-input::placeholder {
-  color: #8289a3;
+  color: rgba(255, 255, 255, 0.3);
 }
 
 .spotlight-input:hover:not(:focus):not([readonly]) {
-  border-color: rgba(196, 204, 232, 0.85);
-  background-color: #202536;
+  border-color: rgba(255, 255, 255, 0.22) !important;
+  background-color: rgba(255, 255, 255, 0.058) !important;
 }
 
 .spotlight-input:focus:not([readonly]),
 .spotlight-input:focus-visible:not([readonly]) {
   outline: none !important;
-  background-color: #363e5a !important;
-  border: 2px solid #f59e0b !important;
-  border-left: 6px solid #fbbf24 !important;
-  border-top-left-radius: 3px !important;
-  border-bottom-left-radius: 3px !important;
+  background-color: rgba(255, 255, 255, 0.085) !important;
+  border: 1px solid rgba(251, 191, 36, 0.85) !important;
+  border-left: 3px solid #fbbf24 !important;
   box-shadow:
-    inset 4px 0 0 0 #fbbf24,
-    0 0 0 3px rgba(251, 191, 36, 0.28) !important;
+    0 0 0 3px rgba(251, 191, 36, 0.16),
+    0 0 22px -6px rgba(251, 191, 36, 0.4) !important;
+}
+
+/* 只读输入（如被锁定的规范正文）不该有可编辑感 */
+.spotlight-input[readonly] {
+  background-color: rgba(255, 255, 255, 0.022) !important;
+  border-color: rgba(255, 255, 255, 0.06) !important;
+  color: rgba(255, 255, 255, 0.66);
+  cursor: default;
+}
+
+/* ==========================================================================
+ * 四、主按钮：绿 → 琥珀（全站唯一强调色），并修正禁用态
+ * ========================================================================== */
+
+button.bg-emerald-600,
+button.bg-emerald-500,
+button.hover\:bg-emerald-500:hover,
+button.hover\:bg-emerald-400:hover {
+  background-color: #f5b13d !important;
+  background-image: linear-gradient(
+    to bottom,
+    rgba(255, 255, 255, 0.22),
+    rgba(255, 255, 255, 0)
+  ) !important;
+  color: #1a1206 !important;
+  border: 1px solid rgba(255, 214, 150, 0.5) !important;
+  box-shadow:
+    0 6px 20px -8px rgba(245, 158, 11, 0.65),
+    inset 0 1px 0 rgba(255, 255, 255, 0.45) !important;
+  font-weight: 600;
+}
+
+button.bg-emerald-600:hover:not(:disabled),
+button.bg-emerald-500:hover:not(:disabled) {
+  background-color: #ffc65c !important;
+}
+
+button.bg-emerald-600:disabled,
+button.bg-emerald-500:disabled,
+button.bg-emerald-600[disabled],
+button.bg-emerald-500[disabled] {
+  background-color: rgba(255, 255, 255, 0.07) !important;
+  background-image: none !important;
+  color: rgba(255, 255, 255, 0.36) !important;
+  border: 1px solid rgba(255, 255, 255, 0.1) !important;
+  box-shadow: none !important;
+  cursor: not-allowed;
+}
+
+/* 「已完成 ✓」这类状态徽标：不可点、无按钮感，只留淡青细边 */
+button.border-emerald-700\/70,
+span.border-emerald-500\/25 {
+  background-color: rgba(52, 211, 153, 0.07) !important;
+  border-color: rgba(52, 211, 153, 0.22) !important;
+  color: rgba(167, 243, 208, 0.85) !important;
+  box-shadow: none !important;
+}
+
+/* ==========================================================================
+ * 五、小字降噪：辅助说明默认压暗，悬停其所在玻璃卡才提亮
+ * 目的：一屏之内先看到「要做的内容」，而不是几十行灰字。
+ * 例外：按钮内的文字、表单标签、输入框本体一律保持原亮度（要能操作）。
+ * ========================================================================== */
+
+.spotlight-card .text-\[10px\],
+.spotlight-card .text-\[11px\],
+.spotlight-card .text-\[10\.5px\],
+.spotlight-card .text-\[11\.5px\],
+.spotlight-card .text-\[12px\] {
+  opacity: 0.5;
+  transition: opacity 180ms ease;
+}
+
+.spotlight-card:hover .text-\[10px\],
+.spotlight-card:hover .text-\[11px\],
+.spotlight-card:hover .text-\[10\.5px\],
+.spotlight-card:hover .text-\[11\.5px\],
+.spotlight-card:hover .text-\[12px\] {
+  opacity: 0.88;
+}
+
+/* 按钮内、标签内、输入框内的小字不参与降噪（否则按钮看起来像坏了） */
+.spotlight-card button .text-\[10px\],
+.spotlight-card button .text-\[11px\],
+.spotlight-card button .text-\[10\.5px\],
+.spotlight-card button .text-\[11\.5px\],
+.spotlight-card button .text-\[12px\],
+.spotlight-card label .text-\[10px\],
+.spotlight-card label .text-\[11px\],
+.spotlight-card input,
+.spotlight-card textarea,
+.spotlight-card select,
+.spotlight-card input .text-\[11px\],
+.spotlight-card textarea .text-\[11px\] {
+  opacity: 1;
+}
+
+/* 明确标记为辅助提示的行：默认隐藏，悬停父级或点击展开时才出现 */
+.hint-on-hover {
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: max-height 200ms ease, opacity 200ms ease, margin 200ms ease;
+}
+
+.group:hover .hint-on-hover,
+.hint-on-hover:focus-within,
+.hint-on-hover.is-open {
+  max-height: 240px;
+  opacity: 0.85;
+}
+
+/* ==========================================================================
+ * 六、阅读类文字「定死」：只读说明不可选、不可拖蓝、不给文本光标
+ * 只有真正的输入/编辑区才允许选中与输入。
+ * ========================================================================== */
+
+button,
+[role="button"],
+nav,
+header,
+aside,
+th,
+label,
+.ro-hint,
+[data-readonly-hint],
+.hint-on-hover,
+.spotlight-card-header,
+.select-none {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"],
+[contenteditable="plaintext-only"],
+pre,
+code,
+.selectable,
+.spotlight-input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+/* 只读说明的统一视觉基线：比正文低一档、11.5px、默认光标 */
+.ro-hint,
+[data-readonly-hint] {
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.4);
+  cursor: default;
+}
+
+/* ==========================================================================
+ * 七、横向胶片条 / 分镜卡容器
+ * ========================================================================== */
+
+.storyboard-strip {
+  display: flex;
+  gap: 10px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scroll-snap-type: x proximity;
+  padding-bottom: 6px;
+}
+
+.storyboard-strip > * {
+  scroll-snap-align: start;
+  flex: 0 0 auto;
+}
+
+/* ==========================================================================
+ * 八、可访问性与动效偏好
+ * ========================================================================== */
+
+:focus-visible {
+  outline: 2px solid rgba(251, 191, 36, 0.75);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
 }
