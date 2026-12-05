@@ -1,0 +1,1978 @@
+import 'dotenv/config';
+import express, { type Request, type Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import os from 'node:os';
+import { createRequire } from 'node:module';
+import { fileURLToPath } from 'node:url';
+import chokidar, { type FSWatcher } from 'chokidar';
+import multer from 'multer';
+import { GoogleGenAI } from '@google/genai';
+
+import {
+  STEPS,
+  PROJECT_DIRS,
+  ALLOWED_UPLOAD_DIRS,
+  S1_DECISION_QUESTIONS,
+  initTemplates,
+  initCleanImportLedgers,
+  nowStr,
+} from './server/templates.ts';
+import { runStepLint, type LintReport, type S7Protocol } from './server/linter.ts';
+import {
+  classifyImportedFile,
+  extractPitchFieldsFromText,
+  mergePitchFieldsIntoCard,
+  shouldIgnoreRel,
+  stripLeadingFolder,
+  type ClassifiedItem,
+} from './server/importer.ts';
+
+interface ZipArchiveInstance {
+  on: (event: 'error', listener: (err: Error) => void) => void;
+  pipe: (dest: Response) => void;
+  directory: (dirpath: string, destpath: string) => void;
+  append: (source: string | Buffer, data: { name: string }) => void;
+  finalize: () => Promise<void> | void;
+}
+type ZipArchiveCtor = new (options?: { zlib?: { level?: number } }) => ZipArchiveInstance;
+type ArchiverLegacyFn = (format: 'zip', options?: { zlib?: { level?: number } }) => ZipArchiveInstance;
+
+const require = createRequire(import.meta.url);
+const archiverMod = require('archiver') as {
+  ZipArchive?: ZipArchiveCtor;
+  default?: ArchiverLegacyFn;
+} | ArchiverLegacyFn;
+
+function createZipArchive(options?: { zlib?: { level?: number } }): ZipArchiveInstance {
+  if (typeof archiverMod === 'function') {
+    return archiverMod('zip', options);
+  }
+  if (archiverMod.ZipArchive) {
+    return new archiverMod.ZipArchive(options);
+  }
+  if (typeof archiverMod.default === 'function') {
+    return archiverMod.default('zip', options);
+  }
+  throw new Error('ZIP 打包引擎初始化失败');
+}
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const PORT = Number(process.env.PORT || 3000);
+const PRIMARY_ROOT = '/Volumes/SD/VSCode/豆包/AI 短剧';
+const LOCAL_SANDBOX_ROOT = path.resolve(__dirname, 'drama_library');
+
+function resolveInitialRoot(): string {
+  if (process.env.DRAMA_ROOT && process.env.DRAMA_ROOT.trim()) {
+    return path.resolve(process.env.DRAMA_ROOT.trim());
+  }
+  if (fs.existsSync(PRIMARY_ROOT)) {
+    return PRIMARY_ROOT;
+  }
+  fs.mkdirSync(LOCAL_SANDBOX_ROOT, { recursive: true });
+  return LOCAL_SANDBOX_ROOT;
+}
+
+const activeRoot = resolveInitialRoot();
+
+// Pre-seed showcase drama 《雾锁镇雄》 ONLY on first empty boot; never overwrite or recreate after user edits/deletions
+function seedDemoDramaIfEmpty() {
+  if (path.resolve(activeRoot) !== path.resolve(LOCAL_SANDBOX_ROOT)) return;
+  const seedMarker = path.join(activeRoot, '.studio_seeded');
+  if (fs.existsSync(seedMarker)) return;
+  const existing = fs
+    .readdirSync(activeRoot, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !d.name.startsWith('.'));
+  if (existing.length > 0) {
+    fs.writeFileSync(seedMarker, nowStr(), 'utf8');
+    return;
+  }
+
+  const demoName = '《雾锁镇雄》';
+  const pDir = path.join(activeRoot, demoName);
+  for (const sub of PROJECT_DIRS) {
+    fs.mkdirSync(path.join(pDir, sub), { recursive: true });
+  }
+  const tpl = initTemplates(demoName);
+  for (const [rel, body] of Object.entries(tpl)) {
+    fs.writeFileSync(path.join(pDir, rel), body, 'utf8');
+  }
+
+  // Copy generated studio stills into real local project folders (no JS .jpg import!)
+  const seedImages: [string, string][] = [
+    ['src/assets/images/ch001_v01_1796448572403.jpg', '02_资产/角色/CH001_陈九_v01.jpg'],
+    ['src/assets/images/ch001_v02_1796448575981.jpg', '02_资产/角色/CH001_陈九_v02.jpg'],
+    ['src/assets/images/scn001_v01_1796448574737.jpg', '02_资产/场景/SCN001_雨夜破祠堂_v01.jpg'],
+    ['src/assets/images/shot_k01_v01_1796448575351.jpg', '03_分镜/图/ep01_s01_k01_v01.jpg'],
+    ['src/assets/images/shot_k03_v01_1796448577085.jpg', '03_分镜/图/ep01_s01_k03_v01.jpg'],
+  ];
+  for (const [srcRel, destRel] of seedImages) {
+    const srcFull = path.resolve(__dirname, srcRel);
+    const destFull = path.join(pDir, destRel);
+    if (fs.existsSync(srcFull)) {
+      fs.mkdirSync(path.dirname(destFull), { recursive: true });
+      fs.copyFileSync(srcFull, destFull);
+    }
+  }
+
+  const ts = nowStr();
+  fs.writeFileSync(
+    path.join(pDir, '.pipeline/state.json'),
+    JSON.stringify(
+      {
+        dramaName: demoName,
+        currentStep: 'S4',
+        stars: {
+          CH001_陈九: {
+            rel: '02_资产/角色/CH001_陈九_v02.jpg',
+            adoptedAt: ts,
+            stepId: 'S4',
+          },
+          SCN001_雨夜破祠堂: {
+            rel: '02_资产/场景/SCN001_雨夜破祠堂_v01.jpg',
+            adoptedAt: ts,
+            stepId: 'S4',
+          },
+          ep01_s01_k01: {
+            rel: '03_分镜/图/ep01_s01_k01_v01.jpg',
+            adoptedAt: ts,
+            stepId: 'S6',
+          },
+        },
+        stepGates: {
+          S1: 'PASS',
+          S2: 'PASS',
+          S3: 'PASS',
+        },
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  );
+
+  fs.writeFileSync(
+    path.join(pDir, '.pipeline/inbox.json'),
+    JSON.stringify(
+      {
+        tasks: [
+          {
+            id: 'task_demo_001',
+            created_at: new Date().toISOString(),
+            step: 'S4',
+            action: 'request_generate',
+            target: { file: '02_资产/角色/' },
+            payload: {
+              instruction: 'CH001 陈九 v02 领口磨损感已确认，请补充侧面半身视图用于 S6 侧脸镜绑定。',
+            },
+            status: 'pending',
+          },
+        ],
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  );
+
+  fs.writeFileSync(
+    path.join(pDir, '.pipeline/outbox.json'),
+    JSON.stringify(
+      {
+        status: 'idle',
+        message: '已就绪，监听 .pipeline/inbox.json 等待谷歌反重力或 AI 试跑指令',
+        updatedAt: ts,
+      },
+      null,
+      2,
+    ),
+    'utf8',
+  );
+
+  fs.appendFileSync(
+    path.join(pDir, '00_立项/画布板.md'),
+    `| ${ts} | CH001_陈九 ★ | 02_资产/角色/CH001_陈九_v02.jpg | 已同步 | S5/S6 引用镜待复审 |\n| ${ts} | SCN001_雨夜破祠堂 ★ | 02_资产/场景/SCN001_雨夜破祠堂_v01.jpg | 已同步 | S5/S6 引用镜待复审 |\n`,
+    'utf8',
+  );
+  fs.appendFileSync(
+    path.join(pDir, '00_立项/审核记录.md'),
+    `| ${ts} | S1 | A1–A7 | PASS | 00_立项/立项卡_v01.md | - | - | - | 17 字段齐备，人工放行 | 已放行 |\n| ${ts} | S2 | B1–B8 | PASS | 01_剧本/故事骨架_v01.md | - | - | - | 三门槛与三段结构齐备 | 已放行 |\n| ${ts} | S3 | C1–C12 | PASS | 01_剧本/ep01_剧本_v01.md | - | - | - | 配音稿均 ≤15 字且无情绪词 | 已放行 |\n`,
+    'utf8',
+  );
+  fs.writeFileSync(seedMarker, ts, 'utf8');
+}
+
+seedDemoDramaIfEmpty();
+
+// ---------- 安全路径与文件工具 ----------
+function safeProjectPath(projectName: string, ...subPaths: string[]): string {
+  const cleanProj = path.basename(projectName);
+  if (!cleanProj || cleanProj === '.' || cleanProj === '..' || cleanProj.includes('/') || cleanProj.includes('\\')) {
+    throw new Error('非法剧目名称');
+  }
+  const rootAbs = path.resolve(activeRoot);
+  const projectAbs = path.resolve(rootAbs, cleanProj);
+  if (!projectAbs.startsWith(rootAbs + path.sep)) {
+    throw new Error('非法路径越界');
+  }
+  if (subPaths.length === 0) return projectAbs;
+  const fullAbs = path.resolve(projectAbs, ...subPaths);
+  if (fullAbs !== projectAbs && !fullAbs.startsWith(projectAbs + path.sep)) {
+    throw new Error('非法子路径越界');
+  }
+  return fullAbs;
+}
+
+function sanitizeFilename(raw: string): string {
+  const base = path.basename(raw).replace(/[\x00-\x1f<>:"/\\|?*]/g, '_').trim();
+  if (!base || base === '.' || base === '..') return `file_${Date.now()}`;
+  return base;
+}
+
+function getLanIp(): string {
+  const nets = os.networkInterfaces();
+  for (const list of Object.values(nets)) {
+    for (const net of list || []) {
+      if (net.family === 'IPv4' && !net.internal) return net.address;
+    }
+  }
+  return '127.0.0.1';
+}
+
+function checkRoot() {
+  let exists = false;
+  let writable = false;
+  try {
+    exists = fs.existsSync(activeRoot);
+    if (exists) {
+      fs.accessSync(activeRoot, fs.constants.W_OK);
+      writable = true;
+    }
+  } catch {
+    writable = false;
+  }
+  const isPrimary = path.resolve(activeRoot) === path.resolve(PRIMARY_ROOT);
+  return {
+    primaryRoot: PRIMARY_ROOT,
+    activeRoot,
+    isPrimary,
+    exists,
+    writable,
+    ok: exists && writable && isPrimary,
+  };
+}
+
+function readJsonSafe<T>(file: string, fallback: T): T {
+  try {
+    if (fs.existsSync(file)) return JSON.parse(fs.readFileSync(file, 'utf8')) as T;
+  } catch {
+    // ignore malformed json
+  }
+  return fallback;
+}
+
+function writeJson(file: string, data: unknown) {
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(data, null, 2), 'utf8');
+}
+
+interface FileEntry {
+  name: string;
+  rel: string;
+  ext: string;
+  size: number;
+  mtime: number;
+}
+
+function listFilesRecursive(dir: string, baseDir: string): FileEntry[] {
+  if (!fs.existsSync(dir)) return [];
+  const results: FileEntry[] = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    if (entry.name.startsWith('.')) continue;
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) {
+      results.push(...listFilesRecursive(full, baseDir));
+    } else {
+      const stat = fs.statSync(full);
+      results.push({
+        name: entry.name,
+        rel: path.relative(baseDir, full).split(path.sep).join('/'),
+        ext: path.extname(entry.name).toLowerCase(),
+        size: stat.size,
+        mtime: stat.mtimeMs,
+      });
+    }
+  }
+  return results.sort((a, b) => b.mtime - a.mtime);
+}
+
+function nextVersionPath(relPath: string, projectDir: string): string {
+  const parsed = path.parse(relPath);
+  const match = parsed.name.match(/^(.*)_v(\d+)$/);
+  let stem = parsed.name;
+  let num = 1;
+  if (match) {
+    stem = match[1];
+    num = Number(match[2]) + 1;
+  }
+  let candidate = '';
+  do {
+    const vStr = String(num).padStart(2, '0');
+    candidate = path.posix.join(parsed.dir.split(path.sep).join('/'), `${stem}_v${vStr}${parsed.ext}`);
+    num += 1;
+  } while (fs.existsSync(path.join(projectDir, candidate)));
+  return candidate;
+}
+
+function updateFlowStatus(projectDir: string, stepId: string, status: string, versionLabel?: string) {
+  const statusFile = path.join(projectDir, '00_立项/流程状态.md');
+  if (!fs.existsSync(statusFile)) return;
+  const lines = fs.readFileSync(statusFile, 'utf8').split(/\r?\n/);
+  const updated = lines.map((line) => {
+    if (line.startsWith(`| ${stepId} `)) {
+      const cells = line.split('|').map((c) => c.trim());
+      if (cells.length >= 6) {
+        cells[2] = status;
+        if (versionLabel) cells[3] = versionLabel;
+        if (status === '已锁定') cells[4] = nowStr();
+        return `| ${cells.slice(1, -1).join(' | ')} |`;
+      }
+    }
+    return line;
+  });
+  fs.writeFileSync(statusFile, updated.join('\n'), 'utf8');
+}
+
+function updateProgressFile(projectDir: string, dramaName: string, stepId: string, statusLabel: string, versionLabel?: string) {
+  const stepMeta = STEPS.find((s) => s.id === stepId) || STEPS[0];
+  const progressFile = path.join(projectDir, '00_立项/进度.md');
+  const body = `# 进度（只保持一屏）
+
+- **剧名**：${dramaName}
+- **当前步**：${stepMeta.id} ${stepMeta.name}｜状态：${statusLabel}
+- **这步给什么**：${stepMeta.deliver}
+- **下一步**：${stepMeta.nextHint}
+- **最近一版**：${versionLabel || '-'}｜${nowStr()}
+`;
+  fs.writeFileSync(progressFile, body, 'utf8');
+}
+
+function appendChangeLog(
+  projectDir: string,
+  fileLabel: string,
+  versionLabel: string,
+  what: string,
+  why: string,
+  impact: string,
+) {
+  const logFile = path.join(projectDir, '00_立项/变更记录.md');
+  if (!fs.existsSync(logFile)) return;
+  const safeCell = (s: string) => s.replace(/\|/g, '｜').replace(/\r?\n/g, ' ');
+  const row = `| ${nowStr()} | ${safeCell(fileLabel)} | ${safeCell(versionLabel)} | ${safeCell(what)} | ${safeCell(why)} | ${safeCell(impact)} |\n`;
+  fs.appendFileSync(logFile, row, 'utf8');
+}
+
+interface ImportManifestData {
+  importedAt: string;
+  sourceFolder: string;
+  totalFiles: number;
+  matchedCount: number;
+  recordedCount: number;
+  extractedPitchFields: string[];
+  items: ClassifiedItem[];
+}
+
+interface AssetLinkageItem {
+  entityKey: string;
+  entityLabel: string;
+  status: 'unlocked' | 'stale' | 'synced';
+  starRel: string | null;
+  starUpdatedAt: string | null;
+  downstreamFiles: { rel: string; step: 'S5' | 'S6' | 'S7'; reason: string }[];
+  suggestion: string;
+}
+
+interface AssetLinkageSummary {
+  totalLinked: number;
+  unlockedCount: number;
+  staleCount: number;
+  syncedCount: number;
+  items: AssetLinkageItem[];
+}
+
+function detectEpisodes(files: FileEntry[]): string[] {
+  const found = new Map<number, string>();
+  for (const f of files) {
+    const matches = f.rel.matchAll(/(?:^|[\/_-])ep0*(\d{1,3})(?=$|[\/_.-])/gi);
+    for (const m of matches) {
+      const n = Number(m[1]);
+      if (Number.isFinite(n) && n > 0) {
+        found.set(n, `EP${String(n).padStart(2, '0')}`);
+      }
+    }
+  }
+  return [...found.entries()].sort((a, b) => a[0] - b[0]).map(([, label]) => label);
+}
+
+function parseTimestampMs(ts?: string): number {
+  if (!ts) return 0;
+  const isoLike = ts.includes('T') ? ts : ts.replace(' ', 'T');
+  const t = Date.parse(isoLike);
+  return Number.isFinite(t) ? t : 0;
+}
+
+function extractEntityTokens(raw: string): { code: string; label: string } | null {
+  const m = raw.match(/(CH|SCN|SC|PR|AN)(\d{2,4})(?:[_-]([\u4e00-\u9fa5A-Za-z0-9]{1,12}))?/i);
+  if (!m) return null;
+  const code = `${m[1].toUpperCase()}${m[2]}`;
+  const suffix = m[3] && !/^v\d+$/i.test(m[3]) ? `_${m[3]}` : '';
+  return { code, label: `${code}${suffix}` };
+}
+
+function computeAssetLinkage(
+  projectDir: string,
+  files: FileEntry[],
+  state: {
+    stars?: Record<string, { rel: string; adoptedAt?: string; stepId?: string }>;
+    assetMeta?: Record<string, { targetDir: string; entityName: string; roleTag: string; note: string; updatedAt: string }>;
+  },
+): AssetLinkageSummary {
+  const stars = state.stars || {};
+  const assetMeta = state.assetMeta || {};
+  const imgExts = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+
+  const entityMap = new Map<
+    string,
+    {
+      entityKey: string;
+      entityLabel: string;
+      aliases: Set<string>;
+      starRel: string | null;
+      starUpdatedAt: string | null;
+      starUpdatedMs: number;
+      assetRels: Set<string>;
+    }
+  >();
+
+  const ensureEntity = (code: string, label: string) => {
+    const key = code.toUpperCase();
+    let rec = entityMap.get(key);
+    if (!rec) {
+      rec = {
+        entityKey: key,
+        entityLabel: label,
+        aliases: new Set([key]),
+        starRel: null,
+        starUpdatedAt: null,
+        starUpdatedMs: 0,
+        assetRels: new Set(),
+      };
+      entityMap.set(key, rec);
+    }
+    if (label.length > rec.entityLabel.length) rec.entityLabel = label;
+    const parts = label.split(/[_-\s]+/).filter((p) => p.length >= 2 && !/^v\d+$/i.test(p));
+    for (const p of parts) rec.aliases.add(p);
+    return rec;
+  };
+
+  // 1. 收集 S4 资产文件与人工归属元数据
+  const s4Images = files.filter((f) => f.rel.startsWith('02_资产/') && imgExts.has(f.ext));
+  for (const f of s4Images) {
+    const meta = assetMeta[f.rel];
+    const fromMeta = meta?.entityName ? extractEntityTokens(meta.entityName) : null;
+    const fromFile = extractEntityTokens(f.name);
+    const token = fromMeta || fromFile;
+    const key = token?.code || (meta?.entityName ? meta.entityName.trim() : '');
+    const label = meta?.entityName?.trim() || token?.label || '';
+    if (!key) continue;
+    const rec = ensureEntity(key, label || key);
+    rec.assetRels.add(f.rel);
+    if (meta?.updatedAt) {
+      const mMs = parseTimestampMs(meta.updatedAt);
+      if (mMs > rec.starUpdatedMs && rec.starRel === f.rel) {
+        rec.starUpdatedMs = mMs;
+        rec.starUpdatedAt = meta.updatedAt;
+      }
+    }
+  }
+
+  // 2. 绑定 ★采用锁时间戳（含图片 mtime 与 adoptedAt/assetMeta.updatedAt）
+  for (const [starKey, adoption] of Object.entries(stars)) {
+    if (!adoption?.rel || !adoption.rel.startsWith('02_资产/')) continue;
+    const meta = assetMeta[adoption.rel];
+    const tok =
+      (meta?.entityName ? extractEntityTokens(meta.entityName) : null) ||
+      extractEntityTokens(starKey) ||
+      extractEntityTokens(path.basename(adoption.rel));
+    const key = tok?.code || meta?.entityName?.trim() || starKey;
+    const label = meta?.entityName?.trim() || tok?.label || starKey;
+    const rec = ensureEntity(key, label);
+    rec.starRel = adoption.rel;
+    const fileObj = s4Images.find((f) => f.rel === adoption.rel);
+    const adoptedMs = parseTimestampMs(adoption.adoptedAt);
+    const metaMs = parseTimestampMs(meta?.updatedAt);
+    const fileMs = fileObj?.mtime || 0;
+    const bestMs = Math.max(adoptedMs, metaMs, fileMs);
+    rec.starUpdatedMs = bestMs;
+    rec.starUpdatedAt = meta?.updatedAt || adoption.adoptedAt || (fileMs ? nowStr() : null);
+  }
+
+  // 3. 扫描下游 S5 分镜 CSV 与 S7 提示词 MD，找出所有资产引用
+  const downstreamDocs: { rel: string; step: 'S5' | 'S7'; mtime: number; content: string }[] = [];
+  for (const f of files) {
+    if (f.rel.startsWith('03_分镜/') && f.ext === '.csv') {
+      const abs = path.join(projectDir, f.rel);
+      if (fs.existsSync(abs)) {
+        downstreamDocs.push({ rel: f.rel, step: 'S5', mtime: f.mtime, content: fs.readFileSync(abs, 'utf8') });
+      }
+    } else if (f.rel.startsWith('04_视频/') && (f.ext === '.md' || f.ext === '.txt')) {
+      const abs = path.join(projectDir, f.rel);
+      if (fs.existsSync(abs)) {
+        downstreamDocs.push({ rel: f.rel, step: 'S7', mtime: f.mtime, content: fs.readFileSync(abs, 'utf8') });
+      }
+    }
+  }
+
+  // 同时把下游提到但 S4 尚未归档的实体编号（CH/SCN/SC/PR/AN）也纳入未锁检查
+  for (const doc of downstreamDocs) {
+    const codeMatches = doc.content.matchAll(/\b(CH|SCN|SC|PR|AN)(\d{2,4})\b/gi);
+    for (const m of codeMatches) {
+      const code = `${m[1].toUpperCase()}${m[2]}`;
+      ensureEntity(code, code);
+    }
+  }
+
+  const items: AssetLinkageItem[] = [];
+  for (const rec of entityMap.values()) {
+    const matchedDownstream: { rel: string; step: 'S5' | 'S6' | 'S7'; reason: string; isStale: boolean }[] = [];
+
+    for (const doc of downstreamDocs) {
+      const hitAlias = [...rec.aliases].find((al) => {
+        if (/^(CH|SCN|SC|PR|AN)\d+$/i.test(al)) {
+          return new RegExp(`\\b${al}\\b`, 'i').test(doc.content);
+        }
+        return al.length >= 2 && doc.content.includes(al);
+      });
+      if (!hitAlias) continue;
+
+      if (!rec.starRel) {
+        matchedDownstream.push({
+          rel: doc.rel,
+          step: doc.step,
+          reason: `引用了 ${hitAlias}，但 S4 尚未锁定 ★采用参考图`,
+          isStale: false,
+        });
+      } else {
+        // 检查是否引用了旧版/非当前 ★ 资产图，或资产锁更新晚于下游文稿超过 2 秒
+        const refsOtherAsset = [...rec.assetRels].some(
+          (oldRel) => oldRel !== rec.starRel && doc.content.includes(oldRel),
+        );
+        const updatedAfterDoc = rec.starUpdatedMs > 0 && rec.starUpdatedMs - doc.mtime > 2000;
+        if (refsOtherAsset) {
+          matchedDownstream.push({
+            rel: doc.rel,
+            step: doc.step,
+            reason: `仍引用旧参考图路径，未对齐最新 ★采用图 ${rec.starRel}`,
+            isStale: true,
+          });
+        } else if (updatedAfterDoc) {
+          matchedDownstream.push({
+            rel: doc.rel,
+            step: doc.step,
+            reason: `上游 ★采用资产已更新，建议复核 ${doc.rel}`,
+            isStale: true,
+          });
+        } else {
+          matchedDownstream.push({
+            rel: doc.rel,
+            step: doc.step,
+            reason: `已对齐当前 ★采用图`,
+            isStale: false,
+          });
+        }
+      }
+    }
+
+    if (matchedDownstream.length === 0) continue;
+
+    const status: AssetLinkageItem['status'] = !rec.starRel
+      ? 'unlocked'
+      : matchedDownstream.some((d) => d.isStale)
+        ? 'stale'
+        : 'synced';
+
+    items.push({
+      entityKey: rec.entityKey,
+      entityLabel: rec.entityLabel,
+      status,
+      starRel: rec.starRel,
+      starUpdatedAt: rec.starUpdatedAt,
+      downstreamFiles: matchedDownstream.map(({ rel, step, reason }) => ({ rel, step, reason })),
+      suggestion:
+        status === 'unlocked'
+          ? `请先在 S4 资产画布为 ${rec.entityLabel} 标记 ★采用，再进 S6/S7 出图出片`
+          : status === 'stale'
+            ? `${rec.entityLabel} 已更新 ★采用图（${rec.starRel}），请派发 Agent 同步复核下游分镜与提示词`
+            : `已与 S4 ★采用图（${rec.starRel}）保持一致`,
+    });
+  }
+
+  const order = { unlocked: 0, stale: 1, synced: 2 };
+  items.sort((a, b) => order[a.status] - order[b.status] || a.entityKey.localeCompare(b.entityKey));
+
+  return {
+    totalLinked: items.length,
+    unlockedCount: items.filter((i) => i.status === 'unlocked').length,
+    staleCount: items.filter((i) => i.status === 'stale').length,
+    syncedCount: items.filter((i) => i.status === 'synced').length,
+    items,
+  };
+}
+
+function buildAndWriteContextBrief(
+  projectDir: string,
+  dramaName: string,
+  state: {
+    currentStep?: string;
+    s7Protocol?: S7Protocol;
+    stars?: Record<string, { rel: string; adoptedAt?: string; stepId?: string }>;
+    stepGates?: Record<string, string>;
+  },
+  inbox: { tasks?: { id: string; step: string; action: string; target?: { file?: string; originalRel?: string }; payload?: Record<string, string>; status: string }[] },
+  lintReports: Record<string, LintReport>,
+  importManifest?: ImportManifestData | null,
+  assetLinkage?: AssetLinkageSummary | null,
+): string {
+  const curStep = state.currentStep || 'S1';
+  const isEarly = ['S1', 'S2', 'S3'].includes(curStep);
+  const roleContract = isEarly
+    ? '前半程守门员（S1–S3）：严守立项与剧本底本，不代编核心剧情与锁定台词，配音稿 ≤15 字且坚持白描。'
+    : '后半程资深执行导演（S4–S7）：在不改剧情、不删台词、不破坏已锁★采用资产的前提下，主动读懂本场戏剧功能，自主补齐人群动态、主从光色、环境声场与运镜；仅在消费额度或重大不可逆改动前停下等导演确认。';
+  const s7Proto = state.s7Protocol || 'doubao-five-part';
+  const s7ProtoDesc =
+    s7Proto === 'doubao-five-part'
+      ? '豆包五段式协议（兼容 doubao-creative-video，无 200 字硬限，参考 adapters/doubao-creative-video.md）'
+      : '通用精简双轨协议（单镜 ≤200 字 / 多镜 ≤400 字，参考 adapters/generic-compact.md）';
+
+  const starLines = Object.entries(state.stars || {}).map(
+    ([k, v]) => `- **${k}**（${v.stepId || '-'}）：\`${v.rel}\``,
+  );
+  const pendingTasks = (inbox.tasks || []).filter(
+    (t) => t.status === 'pending' && t.action !== 'import_recorded',
+  );
+  const taskLines = pendingTasks.map(
+    (t) =>
+      `- [${t.id}] **${t.step} · ${t.action}**（目标：\`${t.target?.file || '-'}\`）：${t.payload?.instruction || t.payload?.fix_request || t.payload?.reason || t.payload?.note || ''}`,
+  );
+  const lintLines: string[] = [];
+  for (const [sid, rep] of Object.entries(lintReports)) {
+    for (const iss of rep.issues || []) {
+      lintLines.push(`- [${sid} · ${iss.code}] ${iss.loc}：${iss.problem} → 改法：${iss.fix}`);
+    }
+  }
+  const linkageAlerts = (assetLinkage?.items || [])
+    .filter((it) => it.status !== 'synced')
+    .map(
+      (it) =>
+        `- [${it.status === 'unlocked' ? '未锁★' : '上游已改待复核'}] **${it.entityLabel}** → 波及：${it.downstreamFiles.map((d) => `\`${d.rel}\``).join('、')} — ${it.suggestion}`,
+    );
+  const recordedItems = (importManifest?.items || []).filter((it) => it.matchStatus === 'recorded');
+  const recordedLines = recordedItems.map(
+    (it) =>
+      `- [${it.step}] \`${it.destRel}\`（分类：${it.categoryLabel}）— 用途：${it.usageHint}`,
+  );
+
+  const brief = `# 导演台实时引导简报｜${dramaName}
+> 更新时间：${nowStr()}（由导演台自动合成，任何 Agent 每次执行前先读本文件）
+
+## 1. 当前定位与角色契约
+- **当前推进步骤**：${curStep}
+- **本步角色授权**：${roleContract}
+- **S7 视频生成协议**：${s7ProtoDesc}
+- **写盘铁律**：任何改动只增不改（递增 \`_v01 → _v02\`，接入 MCP 优先调用 \`director_save_version\` 与 \`director_run_lint\`），落盘后导演台自动机审并热更新，无需你手工同步多份台账。
+
+## 2. 人工在导演台提交的待处理指令（${pendingTasks.length} 条）
+${taskLines.length > 0 ? taskLines.join('\n') : '- 当前无待处理指令，可等待导演在工作台下发下一步任务。'}
+
+## 3. 已锁定的 ★采用 参考图清单（唯一视觉真相）
+${starLines.length > 0 ? starLines.join('\n') : '- 尚未在 S4/S6 画布标记 ★采用 参考图。'}
+
+## 4. 导演台机审拦截清单（${lintLines.length} 条）
+${lintLines.length > 0 ? lintLines.join('\n') : '- 全流程机审 0 拦截。'}
+
+## 5. 资产锁 → 下游分镜/提示词波及提醒（${linkageAlerts.length} 项）
+${linkageAlerts.length > 0 ? linkageAlerts.join('\n') : '- 当前下游分镜与提示词均与 S4 资产锁保持同步。'}
+
+## 6. 导入留档与未匹配内容清单（${recordedLines.length} 项）
+${recordedLines.length > 0 ? recordedLines.join('\n') : '- 无额外留档文件。'}
+`;
+
+  const briefPath = path.join(projectDir, '.pipeline/context_brief.md');
+  fs.mkdirSync(path.dirname(briefPath), { recursive: true });
+  // 仅内容变化时落盘，避免触发 chokidar 无效循环
+  const prev = fs.existsSync(briefPath) ? fs.readFileSync(briefPath, 'utf8') : '';
+  const stripTs = (s: string) => s.replace(/^> 更新时间：.*$/m, '');
+  if (stripTs(prev) !== stripTs(brief)) {
+    fs.writeFileSync(briefPath, brief, 'utf8');
+  }
+  return brief;
+}
+
+// ---------- Express App & SSE 热更新 ----------
+const app = express();
+app.use(express.json({ limit: '10mb' }));
+
+const sseClients = new Set<Response>();
+function broadcast(event: string, data: unknown) {
+  const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of sseClients) {
+    try {
+      res.write(payload);
+    } catch {
+      sseClients.delete(res);
+    }
+  }
+}
+
+let watcher: FSWatcher | null = null;
+function startWatcher() {
+  if (watcher) watcher.close();
+  if (!fs.existsSync(activeRoot)) return;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  watcher = chokidar.watch(activeRoot, {
+    ignoreInitial: true,
+    depth: 5,
+    ignored: /(^|[\/\\])(\.DS_Store|node_modules)/,
+  });
+  watcher.on('all', (evt, changedPath) => {
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(() => {
+      const rel = path.relative(activeRoot, changedPath).split(path.sep).join('/');
+      const project = rel.split('/')[0] || '';
+      broadcast('fs-change', { event: evt, project, rel, ts: Date.now() });
+    }, 200);
+  });
+}
+startWatcher();
+
+app.get('/api/events', (req: Request, res: Response) => {
+  res.setHeader('Content-Type', 'text/event-stream');
+  res.setHeader('Cache-Control', 'no-cache');
+  res.setHeader('Connection', 'keep-alive');
+  res.write(`event: connected\ndata: ${JSON.stringify({ ts: Date.now() })}\n\n`);
+  sseClients.add(res);
+  req.on('close', () => sseClients.delete(res));
+});
+
+app.get('/api/system', (_req: Request, res: Response) => {
+  res.json({
+    root: checkRoot(),
+    lanIp: getLanIp(),
+    port: PORT,
+    steps: STEPS,
+    s1Decisions: S1_DECISION_QUESTIONS,
+    mcpScriptPath: path.resolve(__dirname, 'server/mcp-server.mjs'),
+  });
+});
+
+// 分发内置的薄附加技能包（供任意 Agent 复制或挂载）
+app.get('/api/skills/bundle', (_req: Request, res: Response) => {
+  const skillRoot = path.resolve(__dirname, 'skills/short-drama-director');
+  const manifest = [
+    { rel: 'SKILL.md', title: 'SKILL.md（总纲 ≤100行）', role: '入口路由 · 两段角色契约 · 五条真红线' },
+    { rel: 'adapters/doubao-creative-video.md', title: 'adapters/doubao-creative-video.md', role: 'S7 豆包五段式协议适配器' },
+    { rel: 'adapters/generic-compact.md', title: 'adapters/generic-compact.md', role: 'S7 通用精简双轨适配器' },
+    { rel: 'references/protocol.md', title: 'references/protocol.md', role: '任意 Agent 通用文件/MCP 读写协议' },
+  ];
+  const files = manifest.map((item) => {
+    const full = path.resolve(skillRoot, item.rel);
+    const content = fs.existsSync(full) ? fs.readFileSync(full, 'utf8') : '';
+    return { ...item, content };
+  });
+  res.json({ skillRoot, files });
+});
+
+// 一键打包导出通用薄壳 Skill 包（ZIP：含 SKILL.md、adapters、references 与即用型 mcp_config.example.json）
+app.get('/api/skills/export', (_req: Request, res: Response) => {
+  try {
+    const skillRoot = path.resolve(__dirname, 'skills/short-drama-director');
+    if (!fs.existsSync(skillRoot)) return res.status(404).json({ error: '内置技能包目录不存在' });
+
+    const mcpConfigExample = JSON.stringify(
+      {
+        mcpServers: {
+          'short-drama-director': {
+            command: 'node',
+            args: [path.resolve(__dirname, 'server/mcp-server.mjs')],
+            env: {
+              DRAMA_ROOT: activeRoot,
+            },
+          },
+        },
+      },
+      null,
+      2,
+    );
+
+    const archive = createZipArchive({ zlib: { level: 6 } });
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader(
+      'Content-Disposition',
+      'attachment; filename="short-drama-director-skill.zip"',
+    );
+    archive.on('error', (err: Error) => {
+      if (!res.headersSent) {
+        res.status(500).json({ error: err.message || '技能包打包失败' });
+      } else {
+        res.end();
+      }
+    });
+    archive.pipe(res);
+    archive.directory(skillRoot, 'short-drama-director');
+    archive.append(mcpConfigExample, { name: 'short-drama-director/mcp_config.example.json' });
+    archive.finalize();
+  } catch (e) {
+    if (!res.headersSent) {
+      res.status(400).json({ error: e instanceof Error ? e.message : '技能包导出失败' });
+    }
+  }
+});
+
+app.get('/api/projects', (_req: Request, res: Response) => {
+  const status = checkRoot();
+  if (!status.exists) return res.json({ root: status, projects: [] });
+  const entries = fs
+    .readdirSync(activeRoot, { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !d.name.startsWith('.'))
+    .map((d) => {
+      const pDir = path.join(activeRoot, d.name);
+      const state = readJsonSafe<{ currentStep?: string; stepGates?: Record<string, string> }>(
+        path.join(pDir, '.pipeline/state.json'),
+        {},
+      );
+      const finalCuts = listFilesRecursive(path.join(pDir, '05_成片'), pDir).filter((f) =>
+        ['.mp4', '.mov', '.webm'].includes(f.ext),
+      );
+      return {
+        name: d.name,
+        currentStep: state.currentStep || 'S1',
+        gatesPassed: Object.values(state.stepGates || {}).filter((v) => v === 'PASS' || v === 'WAIVE').length,
+        finalCount: finalCuts.length,
+        updatedAt: fs.statSync(pDir).mtimeMs,
+      };
+    })
+    .sort((a, b) => b.updatedAt - a.updatedAt);
+  res.json({ root: status, projects: entries });
+});
+
+app.post('/api/projects', (req: Request, res: Response) => {
+  try {
+    let name = String(req.body?.name || '').trim();
+    const initialScript = String(req.body?.initialScript || '');
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    name = name.replace(/[\/\\:*?"<>|]/g, '') || `未命名_${today}`;
+    if (!name.startsWith('《')) name = `《${name}》`;
+
+    const pDir = safeProjectPath(name);
+    for (const sub of PROJECT_DIRS) {
+      fs.mkdirSync(path.join(pDir, sub), { recursive: true });
+    }
+    const tpl = initTemplates(name);
+    for (const [rel, body] of Object.entries(tpl)) {
+      const full = path.join(pDir, rel);
+      if (!fs.existsSync(full)) fs.writeFileSync(full, body, 'utf8');
+    }
+
+    let startStep = 'S1';
+    if (initialScript.trim()) {
+      fs.writeFileSync(path.join(pDir, '01_剧本/ep01_剧本_v01.md'), initialScript, 'utf8');
+      updateFlowStatus(pDir, 'S3', '进行中', 'ep01_剧本_v01');
+      updateProgressFile(pDir, name, 'S3', '进行中', 'ep01_剧本_v01');
+      appendChangeLog(pDir, 'ep01_剧本', 'v01', '导入已有剧本', '用户初始导入', 'S4/S5 待生成');
+      startStep = 'S3';
+    }
+
+    writeJson(path.join(pDir, '.pipeline/state.json'), {
+      dramaName: name,
+      currentStep: startStep,
+      stars: {},
+      stepGates: {},
+    });
+    writeJson(path.join(pDir, '.pipeline/inbox.json'), { tasks: [] });
+    writeJson(path.join(pDir, '.pipeline/outbox.json'), {
+      status: 'idle',
+      message: '等待任务派发',
+      updatedAt: nowStr(),
+    });
+
+    broadcast('project-created', { name });
+    res.json({ ok: true, name, currentStep: startStep });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '创建失败' });
+  }
+});
+
+// 整剧本地文件夹无损导入：支持一键全量导入、先导剧本后追加资产、以及导入前人工覆盖归属目录
+const uploadFolder = multer({
+  storage: multer.memoryStorage(),
+  limits: { files: 300, fileSize: 500 * 1024 * 1024 },
+});
+
+interface FileOverrideInput {
+  step?: ClassifiedItem['step'];
+  targetDir?: string;
+  disposition?: 'matched' | 'recorded';
+  entityName?: string;
+  note?: string;
+}
+
+function inferStepFromDir(dir: string): ClassifiedItem['step'] {
+  if (dir.startsWith('00_立项')) return 'S1';
+  if (dir === '01_剧本') return 'S3';
+  if (dir.startsWith('02_资产')) return 'S4';
+  if (dir === '03_分镜') return 'S5';
+  if (dir === '03_分镜/图') return 'S6';
+  if (dir.startsWith('04_视频')) return 'S7';
+  if (dir.startsWith('05_成片')) return 'S8';
+  return 'UNASSIGNED';
+}
+
+function labelFromTargetDir(dir: string): string {
+  const map: Record<string, string> = {
+    '00_立项': 'S1 立项文档',
+    '00_立项/授权': 'S1 授权资料',
+    '01_剧本': 'S2/S3 剧本与大纲',
+    '02_资产': 'S4 资产文档',
+    '02_资产/角色': 'S4 角色资产',
+    '02_资产/场景': 'S4 场景资产',
+    '02_资产/道具': 'S4 道具资产',
+    '02_资产/动物': 'S4 动物资产',
+    '02_资产/音色': 'S4 音色资产',
+    '03_分镜': 'S5 分镜表',
+    '03_分镜/图': 'S6 分镜关键帧',
+    '04_视频': 'S7 视频素材/提示词',
+    '05_成片': 'S8 成片',
+    '99_导入留档': '遗留资料（已留档）',
+  };
+  return map[dir] || '人工指定归档';
+}
+
+app.post('/api/projects/import-folder', uploadFolder.array('files', 300), (req: Request, res: Response) => {
+  try {
+    const uploadedFiles = (req.files as Express.Multer.File[]) || [];
+    if (uploadedFiles.length === 0) {
+      return res.status(400).json({ error: '未收到任何文件，请选择包含短剧资料的本地文件夹' });
+    }
+
+    let rawRelPaths: string[] = [];
+    if (typeof req.body?.relPaths === 'string' && req.body.relPaths.trim()) {
+      try {
+        const parsed = JSON.parse(req.body.relPaths);
+        if (Array.isArray(parsed)) rawRelPaths = parsed.map((v) => String(v || ''));
+      } catch {
+        rawRelPaths = [];
+      }
+    }
+
+    let rawOverrides: (FileOverrideInput | null)[] = [];
+    if (typeof req.body?.fileOverrides === 'string' && req.body.fileOverrides.trim()) {
+      try {
+        const parsed = JSON.parse(req.body.fileOverrides);
+        if (Array.isArray(parsed)) rawOverrides = parsed as (FileOverrideInput | null)[];
+      } catch {
+        rawOverrides = [];
+      }
+    }
+
+    const autoExtractPitch = String(req.body?.autoExtractPitch ?? 'true') !== 'false';
+    const appendToProject = String(req.body?.appendToProject || '').trim();
+    const importMode = String(req.body?.importMode || 'all');
+
+    let detectedRoot = '';
+    const validEntries: { file: Express.Multer.File; innerRel: string; override: FileOverrideInput | null }[] = [];
+
+    for (let i = 0; i < uploadedFiles.length; i += 1) {
+      const file = uploadedFiles[i];
+      const fallbackName = Buffer.from(file.originalname || `file_${i}`, 'latin1').toString('utf8');
+      const rawRel = rawRelPaths[i] || fallbackName;
+      if (shouldIgnoreRel(rawRel)) continue;
+
+      const { rootFolder, innerRel } = stripLeadingFolder(rawRel);
+      if (!detectedRoot && rootFolder) detectedRoot = rootFolder;
+      if (!innerRel || shouldIgnoreRel(innerRel)) continue;
+
+      validEntries.push({ file, innerRel, override: rawOverrides[i] || null });
+    }
+
+    if (validEntries.length === 0) {
+      return res.status(400).json({ error: '文件夹内没有可导入的有效内容（已自动跳过系统隐藏文件）' });
+    }
+
+    const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+    let name = appendToProject || String(req.body?.name || '').trim() || detectedRoot || `导入剧目_${today}`;
+    name = name.replace(/[\/\\:*?"<>|]/g, '').trim() || `导入剧目_${today}`;
+    if (!appendToProject && !name.startsWith('《')) name = `《${name}》`;
+
+    const pDir = safeProjectPath(name);
+    const isExistingAppend = Boolean(appendToProject && fs.existsSync(pDir));
+    for (const sub of PROJECT_DIRS) {
+      fs.mkdirSync(path.join(pDir, sub), { recursive: true });
+    }
+
+    const usedDest = new Set<string>();
+    const classifiedItems: ClassifiedItem[] = [];
+    const pitchCandidateTexts: string[] = [];
+    const newAssetMeta: Record<string, { targetDir: string; entityName: string; roleTag: string; note: string; updatedAt: string }> = {};
+    let importedExactPitchCard = false;
+
+    for (const { file, innerRel, override } of validEntries) {
+      const item = classifyImportedFile(innerRel, file.buffer);
+
+      // 尊重用户在「智能映射预览」阶段的手动归档或留档决定
+      if (override) {
+        if (override.disposition === 'recorded' || override.targetDir === '99_导入留档') {
+          item.matchStatus = 'recorded';
+          item.destRel = `99_导入留档/${item.originalRel}`;
+          item.step = override.step || item.step || 'UNASSIGNED';
+          item.categoryLabel = '遗留资料（人工确认留档）';
+          item.usageHint = override.note?.trim() || item.usageHint || '人工选择作为遗留资料留档，可在协作信箱中指派 Agent 吸收或挂载为资产';
+        } else if (override.targetDir && ALLOWED_UPLOAD_DIRS.has(override.targetDir)) {
+          const baseName = sanitizeFilename(path.basename(item.originalRel));
+          const cleanEntity = override.entityName?.trim().replace(/[\x00-\x1f<>:"/\\|?*]/g, '_') || '';
+          const finalFileName =
+            cleanEntity && !baseName.startsWith(cleanEntity) ? `${cleanEntity}_${baseName}` : baseName;
+          item.destRel = path.posix.join(override.targetDir, finalFileName);
+          item.step = override.step || inferStepFromDir(override.targetDir);
+          item.matchStatus = 'matched';
+          item.categoryLabel = labelFromTargetDir(override.targetDir);
+          item.usageHint = `人工手动归档至 ${override.targetDir}/`;
+        }
+      }
+
+      // 防止覆盖已有或本次导入的同名文件
+      let finalDestRel = item.destRel;
+      const shouldAvoidExisting = isExistingAppend && fs.existsSync(safeProjectPath(name, finalDestRel));
+      if (usedDest.has(finalDestRel) || shouldAvoidExisting) {
+        const parsed = path.posix.parse(finalDestRel);
+        let seq = 2;
+        while (
+          usedDest.has(path.posix.join(parsed.dir, `${parsed.name}_${seq}${parsed.ext}`)) ||
+          (isExistingAppend && fs.existsSync(safeProjectPath(name, path.posix.join(parsed.dir, `${parsed.name}_${seq}${parsed.ext}`))))
+        ) {
+          seq += 1;
+        }
+        finalDestRel = path.posix.join(parsed.dir, `${parsed.name}_${seq}${parsed.ext}`);
+      }
+      usedDest.add(finalDestRel);
+      item.destRel = finalDestRel;
+
+      const fullDest = safeProjectPath(name, finalDestRel);
+      fs.mkdirSync(path.dirname(fullDest), { recursive: true });
+      fs.writeFileSync(fullDest, file.buffer);
+      classifiedItems.push(item);
+
+      if (override?.entityName?.trim() || override?.note?.trim()) {
+        newAssetMeta[finalDestRel] = {
+          targetDir: path.posix.dirname(finalDestRel),
+          entityName: override.entityName?.trim() || '',
+          roleTag: item.categoryLabel,
+          note: override.note?.trim() || '',
+          updatedAt: nowStr(),
+        };
+      }
+
+      if (finalDestRel.startsWith('00_立项/立项卡_') && item.ext === '.md') {
+        importedExactPitchCard = true;
+      }
+      if (
+        autoExtractPitch &&
+        (item.ext === '.md' || item.ext === '.txt') &&
+        (item.step === 'S1' || item.step === 'S2' || item.step === 'S3')
+      ) {
+        pitchCandidateTexts.push(file.buffer.toString('utf8'));
+      }
+    }
+
+    // 仅补齐缺失的洁净基础台账与立项卡，绝不覆盖已有数据，绝不写入示例剧内容
+    const cleanLedgers = initCleanImportLedgers(name);
+    for (const [rel, body] of Object.entries(cleanLedgers)) {
+      const full = safeProjectPath(name, rel);
+      if (!fs.existsSync(full)) {
+        fs.mkdirSync(path.dirname(full), { recursive: true });
+        fs.writeFileSync(full, body, 'utf8');
+      }
+    }
+
+    // 自动抽取导入文本中的立项字段并回填至 00_立项/立项卡_v01.md（仅在尚未自带立项卡时）
+    let extractedPitchFields: string[] = [];
+    if (autoExtractPitch && !importedExactPitchCard && !isExistingAppend && pitchCandidateTexts.length > 0) {
+      const mergedFields: Record<string, string> = {};
+      for (const txt of pitchCandidateTexts) {
+        const fields = extractPitchFieldsFromText(txt);
+        for (const [k, v] of Object.entries(fields)) {
+          if (!mergedFields[k] && v) mergedFields[k] = v;
+        }
+      }
+      const cardPath = safeProjectPath(name, '00_立项/立项卡_v01.md');
+      if (fs.existsSync(cardPath) && Object.keys(mergedFields).length > 0) {
+        const currentCard = fs.readFileSync(cardPath, 'utf8');
+        const { md, filledKeys } = mergePitchFieldsIntoCard(currentCard, mergedFields);
+        if (filledKeys.length > 0) {
+          fs.writeFileSync(cardPath, md, 'utf8');
+          extractedPitchFields = filledKeys;
+        }
+      }
+    }
+
+    const matchedStepSet = new Set(
+      classifiedItems.filter((i) => i.matchStatus === 'matched' && i.step !== 'UNASSIGNED').map((i) => i.step),
+    );
+    for (const sid of matchedStepSet) {
+      const firstHit = classifiedItems.find((i) => i.matchStatus === 'matched' && i.step === sid);
+      updateFlowStatus(pDir, sid, '进行中', firstHit ? path.parse(firstHit.destRel).name : undefined);
+    }
+
+    const matchedCount = classifiedItems.filter((i) => i.matchStatus === 'matched').length;
+    const recordedItems = classifiedItems.filter((i) => i.matchStatus === 'recorded');
+    const recordedCount = recordedItems.length;
+
+    const manifestPath = path.join(pDir, '.pipeline/import_manifest.json');
+    const prevManifest = isExistingAppend ? readJsonSafe<ImportManifestData | null>(manifestPath, null) : null;
+    const mergedItems = prevManifest ? [...classifiedItems, ...(prevManifest.items || [])] : classifiedItems;
+    const manifest: ImportManifestData = {
+      importedAt: nowStr(),
+      sourceFolder: detectedRoot || prevManifest?.sourceFolder || name,
+      totalFiles: mergedItems.length,
+      matchedCount: mergedItems.filter((i) => i.matchStatus === 'matched').length,
+      recordedCount: mergedItems.filter((i) => i.matchStatus === 'recorded').length,
+      extractedPitchFields: extractedPitchFields.length ? extractedPitchFields : prevManifest?.extractedPitchFields || [],
+      items: mergedItems,
+    };
+    writeJson(manifestPath, manifest);
+
+    // 无法自动匹配或人工确认留档的「遗留资料」，统一标记 category: 'recorded' 写入 .pipeline/inbox.json
+    const inboxFile = path.join(pDir, '.pipeline/inbox.json');
+    const existingInbox = readJsonSafe<{ tasks: Record<string, unknown>[] }>(inboxFile, { tasks: [] });
+    const baseTs = Date.now();
+    const recordedTasks = recordedItems.map((it, idx) => ({
+      id: `imp_${baseTs}_${idx}`,
+      created_at: new Date().toISOString(),
+      step: it.step,
+      action: 'import_recorded',
+      category: 'recorded',
+      target: { file: it.destRel, originalRel: it.originalRel },
+      payload: {
+        category: it.categoryLabel,
+        legacy_type: '遗留资料',
+        usage_hint: it.usageHint,
+        status_label: '遗留资料 · 暂未导入主表（已完整留档）',
+        note: `${it.categoryLabel}｜${it.usageHint}`,
+      },
+      status: 'pending',
+    }));
+    existingInbox.tasks = [...recordedTasks, ...(existingInbox.tasks || [])];
+    writeJson(inboxFile, existingInbox);
+
+    const stateFile = path.join(pDir, '.pipeline/state.json');
+    const existingState = readJsonSafe<{
+      dramaName?: string;
+      currentStep?: string;
+      s7Protocol?: S7Protocol;
+      stars?: Record<string, unknown>;
+      stepGates?: Record<string, string>;
+      assetMeta?: Record<string, unknown>;
+    }>(stateFile, {});
+    const startStep = isExistingAppend
+      ? matchedStepSet.has('S4')
+        ? 'S4'
+        : matchedStepSet.has('S7')
+          ? 'S7'
+          : existingState.currentStep || 'S1'
+      : 'S1';
+
+    writeJson(stateFile, {
+      dramaName: name,
+      currentStep: startStep,
+      s7Protocol: existingState.s7Protocol || 'doubao-five-part',
+      stars: existingState.stars || {},
+      stepGates: existingState.stepGates || {},
+      assetMeta: { ...(existingState.assetMeta || {}), ...newAssetMeta },
+    });
+
+    const modeDesc = isExistingAppend
+      ? '追加资产/素材导入'
+      : importMode === 'script-only'
+        ? '分离导入（先导剧本）'
+        : '一键全量导入';
+
+    writeJson(path.join(pDir, '.pipeline/outbox.json'), {
+      status: 'idle',
+      message: `已完成${modeDesc}：自动匹配 ${matchedCount} 项，遗留资料留档 ${recordedCount} 项`,
+      updatedAt: nowStr(),
+    });
+
+    appendChangeLog(
+      pDir,
+      modeDesc,
+      'v01',
+      `无损导入 ${classifiedItems.length} 个文件（自动匹配 ${matchedCount} 项，遗留资料留档 ${recordedCount} 项${extractedPitchFields.length ? `，立项回填 ${extractedPitchFields.length} 项` : ''}）`,
+      `来源目录：${detectedRoot || name}`,
+      '右侧协作信箱已列出所有遗留资料，支持指派 Agent 吸收或挂载为独立资产',
+    );
+    updateProgressFile(pDir, name, startStep, '进行中', `${modeDesc} ${classifiedItems.length} 文件`);
+
+    broadcast(isExistingAppend ? 'fs-change' : 'project-created', { name, project: name, rel: '.pipeline/import_manifest.json', ts: Date.now() });
+    res.json({
+      ok: true,
+      name,
+      currentStep: startStep,
+      appended: isExistingAppend,
+      summary: {
+        totalFiles: classifiedItems.length,
+        matchedCount,
+        recordedCount,
+        extractedPitchFields,
+        recordedItems: recordedItems.map((it) => ({
+          destRel: it.destRel,
+          originalRel: it.originalRel,
+          step: it.step,
+          categoryLabel: it.categoryLabel,
+          usageHint: it.usageHint,
+        })),
+      },
+    });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '文件夹导入失败' });
+  }
+});
+
+// 整个剧目打包为 ZIP 下载（含剧本、立项、资产、分镜、视频与 .pipeline 台账，零遗漏）
+app.get('/api/projects/:name/export', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const pDir = safeProjectPath(name);
+    if (!fs.existsSync(pDir)) return res.status(404).json({ error: '剧目不存在' });
+
+    const safeZipName = `${name.replace(/[\/\\:*?"<>|]/g, '_')}.zip`;
+    const archive = createZipArchive({ zlib: { level: 6 } });
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="drama-export.zip"; filename*=UTF-8''${encodeURIComponent(safeZipName)}`,
+    );
+
+    archive.on('error', (err: Error) => {
+      if (!res.headersSent) {
+        res.status(500).json({ error: err.message || '打包失败' });
+      } else {
+        res.end();
+      }
+    });
+    archive.pipe(res);
+    archive.directory(pDir, name);
+    archive.finalize();
+  } catch (e) {
+    if (!res.headersSent) {
+      res.status(400).json({ error: e instanceof Error ? e.message : '打包下载失败' });
+    }
+  }
+});
+
+// 删除并清空指定剧目（严格限定在剧库根目录内，绝不越界）
+app.delete('/api/projects/:name', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const rootAbs = path.resolve(activeRoot);
+    const pDir = safeProjectPath(name);
+    if (!fs.existsSync(pDir)) return res.status(404).json({ error: '剧目不存在' });
+    if (pDir === rootAbs || !pDir.startsWith(rootAbs + path.sep)) {
+      return res.status(400).json({ error: '非法删除路径' });
+    }
+    fs.rmSync(pDir, { recursive: true, force: true });
+    broadcast('project-deleted', { name, ts: Date.now() });
+    res.json({ ok: true, deleted: name });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '删除失败' });
+  }
+});
+
+// 人工修改已导入资产/文件的归属目录、归属人物/编号、文件名或备注（也用于信箱遗留资料一键挂载为独立资产）
+app.post('/api/projects/:name/files/reclassify', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const {
+      rel,
+      targetDir,
+      newName,
+      entityName,
+      roleTag,
+      note,
+      applyEntityPrefix,
+      taskId,
+    } = req.body as {
+      rel: string;
+      targetDir: string;
+      newName?: string;
+      entityName?: string;
+      roleTag?: string;
+      note?: string;
+      applyEntityPrefix?: boolean;
+      taskId?: string;
+    };
+
+    if (!rel || typeof rel !== 'string') return res.status(400).json({ error: '缺少源文件路径 rel' });
+    if (!targetDir || !ALLOWED_UPLOAD_DIRS.has(targetDir)) {
+      return res.status(400).json({ error: '不允许移动到该目标目录' });
+    }
+
+    const pDir = safeProjectPath(name);
+    const srcFull = safeProjectPath(name, rel);
+    if (!fs.existsSync(srcFull)) return res.status(404).json({ error: '源文件不存在' });
+
+    const origExt = path.extname(rel);
+    let desiredBase = newName?.trim() ? sanitizeFilename(newName.trim()) : path.basename(rel);
+    if (origExt && !path.extname(desiredBase)) {
+      desiredBase = `${desiredBase}${origExt}`;
+    }
+
+    const cleanEntity = entityName?.trim().replace(/[\x00-\x1f<>:"/\\|?*]/g, '_') || '';
+    if (applyEntityPrefix && cleanEntity && !desiredBase.startsWith(cleanEntity)) {
+      desiredBase = `${cleanEntity}_${desiredBase}`;
+    }
+
+    let finalRel = path.posix.join(targetDir, desiredBase);
+    let destFull = safeProjectPath(name, finalRel);
+
+    if (path.resolve(destFull) !== path.resolve(srcFull)) {
+      if (fs.existsSync(destFull)) {
+        const parsed = path.posix.parse(finalRel);
+        let seq = 2;
+        while (fs.existsSync(safeProjectPath(name, path.posix.join(parsed.dir, `${parsed.name}_${seq}${parsed.ext}`)))) {
+          seq += 1;
+        }
+        finalRel = path.posix.join(parsed.dir, `${parsed.name}_${seq}${parsed.ext}`);
+        destFull = safeProjectPath(name, finalRel);
+      }
+      fs.mkdirSync(path.dirname(destFull), { recursive: true });
+      try {
+        fs.renameSync(srcFull, destFull);
+      } catch {
+        fs.copyFileSync(srcFull, destFull);
+        fs.unlinkSync(srcFull);
+      }
+    }
+
+    const stateFile = path.join(pDir, '.pipeline/state.json');
+    const state = readJsonSafe<{
+      dramaName: string;
+      currentStep: string;
+      s7Protocol?: S7Protocol;
+      stars: Record<string, { rel: string; adoptedAt: string; stepId: string }>;
+      stepGates: Record<string, string>;
+      assetMeta?: Record<string, { targetDir: string; entityName: string; roleTag: string; note: string; updatedAt: string }>;
+    }>(stateFile, { dramaName: name, currentStep: 'S4', stars: {}, stepGates: {}, assetMeta: {} });
+
+    // 同步更新已采用 ★ 引用路径
+    for (const [gKey, adoption] of Object.entries(state.stars || {})) {
+      if (adoption.rel === rel) {
+        state.stars[gKey] = { ...adoption, rel: finalRel };
+      }
+    }
+
+    state.assetMeta = state.assetMeta || {};
+    if (finalRel !== rel && state.assetMeta[rel]) {
+      delete state.assetMeta[rel];
+    }
+    const metaEntry = {
+      targetDir,
+      entityName: entityName?.trim() || '',
+      roleTag: roleTag?.trim() || labelFromTargetDir(targetDir),
+      note: note?.trim() || '',
+      updatedAt: nowStr(),
+    };
+    state.assetMeta[finalRel] = metaEntry;
+    writeJson(stateFile, state);
+
+    // 同步更新 import_manifest.json 中的记录状态
+    const manifestFile = path.join(pDir, '.pipeline/import_manifest.json');
+    if (fs.existsSync(manifestFile)) {
+      const mf = readJsonSafe<ImportManifestData | null>(manifestFile, null);
+      if (mf && Array.isArray(mf.items)) {
+        for (const it of mf.items) {
+          if (it.destRel === rel) {
+            it.destRel = finalRel;
+            it.step = inferStepFromDir(targetDir);
+            it.matchStatus = targetDir === '99_导入留档' ? 'recorded' : 'matched';
+            it.categoryLabel = labelFromTargetDir(targetDir);
+            it.usageHint = `人工调整归属至 ${targetDir}/${entityName?.trim() ? `（归属：${entityName.trim()}）` : ''}`;
+          }
+        }
+        mf.matchedCount = mf.items.filter((i) => i.matchStatus === 'matched').length;
+        mf.recordedCount = mf.items.filter((i) => i.matchStatus === 'recorded').length;
+        writeJson(manifestFile, mf);
+      }
+    }
+
+    // 若从信箱遗留资料直接挂载，顺带将该信箱条目置为已完成
+    if (taskId) {
+      const inboxFile = path.join(pDir, '.pipeline/inbox.json');
+      const inbox = readJsonSafe<{ tasks: { id: string; status: string; completed_at?: string; payload?: Record<string, string> }[] }>(
+        inboxFile,
+        { tasks: [] },
+      );
+      const found = inbox.tasks.find((t) => t.id === taskId);
+      if (found) {
+        found.status = 'done';
+        found.completed_at = nowStr();
+        found.payload = {
+          ...(found.payload || {}),
+          mounted_to: finalRel,
+          status_label: `已作为独立资产挂载至 ${finalRel}`,
+        };
+        writeJson(inboxFile, inbox);
+      }
+    }
+
+    appendChangeLog(
+      pDir,
+      path.basename(finalRel),
+      '归属调整',
+      `${rel} → ${finalRel}${entityName?.trim() ? `（归属：${entityName.trim()}）` : ''}`,
+      note?.trim() || '人工修正资产分类/归属信息',
+      '已热更新画布与 Agent 实时简报',
+    );
+
+    broadcast('fs-change', { event: 'change', project: name, rel: finalRel, ts: Date.now() });
+    res.json({ ok: true, oldRel: rel, newRel: finalRel, assetMeta: metaEntry });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '修改资产归属失败' });
+  }
+});
+
+app.get('/api/projects/:name/state', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const pDir = safeProjectPath(name);
+    if (!fs.existsSync(pDir)) return res.status(404).json({ error: '剧目不存在' });
+
+    const rootInfo = checkRoot();
+    const files = listFilesRecursive(pDir, pDir);
+    const state = readJsonSafe<{
+      dramaName: string;
+      currentStep: string;
+      s7Protocol?: S7Protocol;
+      stars: Record<string, { rel: string; adoptedAt: string; stepId: string }>;
+      stepGates: Record<string, string>;
+      assetMeta?: Record<string, { targetDir: string; entityName: string; roleTag: string; note: string; updatedAt: string }>;
+    }>(path.join(pDir, '.pipeline/state.json'), {
+      dramaName: name,
+      currentStep: 'S1',
+      s7Protocol: 'doubao-five-part',
+      stars: {},
+      stepGates: {},
+      assetMeta: {},
+    });
+    const s7Protocol: S7Protocol = state.s7Protocol === 'compact' ? 'compact' : 'doubao-five-part';
+    state.s7Protocol = s7Protocol;
+    state.assetMeta = state.assetMeta || {};
+
+    const inbox = readJsonSafe<{
+      tasks: {
+        id: string;
+        step: string;
+        action: string;
+        category?: string;
+        target?: { file?: string; originalRel?: string };
+        payload?: Record<string, string>;
+        status: string;
+      }[];
+    }>(path.join(pDir, '.pipeline/inbox.json'), { tasks: [] });
+    const outbox = readJsonSafe(path.join(pDir, '.pipeline/outbox.json'), {
+      status: 'idle',
+      message: '就绪',
+      updatedAt: '',
+    });
+    const importManifest = readJsonSafe<ImportManifestData | null>(
+      path.join(pDir, '.pipeline/import_manifest.json'),
+      null,
+    );
+
+    const byDir: Record<string, FileEntry[]> = {};
+    for (const f of files) {
+      const top = f.rel.split('/')[0];
+      byDir[top] = byDir[top] || [];
+      byDir[top].push(f);
+    }
+
+    const readDoc = (rel: string) => {
+      const f = path.join(pDir, rel);
+      return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
+    };
+
+    const stepFilePick: Record<string, FileEntry | undefined> = {
+      S1:
+        files.find((f) => f.rel.startsWith('00_立项/立项卡_') && f.ext === '.md') ||
+        files.find((f) => f.rel.startsWith('00_立项/') && f.name.includes('立项') && f.ext === '.md'),
+      S2: files.find(
+        (f) => f.rel.startsWith('01_剧本/') && (f.name.includes('骨架') || f.name.includes('大纲')) && (f.ext === '.md' || f.ext === '.txt'),
+      ),
+      S3:
+        files.find((f) => f.rel.startsWith('01_剧本/') && f.name.includes('剧本') && (f.ext === '.md' || f.ext === '.txt')) ||
+        files.find(
+          (f) =>
+            f.rel.startsWith('01_剧本/') &&
+            !f.name.includes('骨架') &&
+            !f.name.includes('大纲') &&
+            (f.ext === '.md' || f.ext === '.txt'),
+        ),
+      S4:
+        files.find((f) => f.rel.startsWith('02_资产/资产清单_') && f.ext === '.md') ||
+        files.find((f) => f.rel.startsWith('02_资产/') && f.name.includes('资产') && f.ext === '.md'),
+      S5:
+        files.find((f) => f.rel.startsWith('03_分镜/') && f.name.includes('分镜') && f.ext === '.csv') ||
+        files.find((f) => f.rel.startsWith('03_分镜/') && f.ext === '.csv'),
+      S7:
+        files.find((f) => f.rel.startsWith('04_视频/') && f.name.includes('提示词') && f.ext === '.md') ||
+        files.find((f) => f.rel.startsWith('04_视频/') && f.ext === '.md'),
+    };
+
+    const lintReports: Record<string, LintReport> = {};
+    for (const [stepId, fileObj] of Object.entries(stepFilePick)) {
+      const content = fileObj ? fs.readFileSync(path.join(pDir, fileObj.rel), 'utf8') : '';
+      lintReports[stepId] = runStepLint({
+        step: stepId,
+        filePath: fileObj?.rel || '',
+        content,
+        rootOk: rootInfo.ok,
+        strictPrimary: false,
+        s7Protocol,
+      });
+    }
+
+    const episodes = detectEpisodes(files);
+    const assetLinkage = computeAssetLinkage(pDir, files, state);
+    const contextBrief = buildAndWriteContextBrief(
+      pDir,
+      name,
+      state,
+      inbox,
+      lintReports,
+      importManifest,
+      assetLinkage,
+    );
+
+    res.json({
+      name,
+      root: rootInfo,
+      state,
+      files,
+      byDir,
+      episodes,
+      assetLinkage,
+      inbox,
+      outbox,
+      importManifest,
+      lintReports,
+      contextBrief,
+      ledgers: {
+        flowStatus: readDoc('00_立项/流程状态.md'),
+        progress: readDoc('00_立项/进度.md'),
+        changeLog: readDoc('00_立项/变更记录.md'),
+        auditLog: readDoc('00_立项/审核记录.md'),
+        canvasBoard: readDoc('00_立项/画布板.md'),
+      },
+    });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '读取状态失败' });
+  }
+});
+
+// 切换 S7 视频生成协议（豆包五段式 / 通用精简双轨）
+app.post('/api/projects/:name/protocol', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const protocol = req.body?.protocol;
+    if (protocol !== 'doubao-five-part' && protocol !== 'compact') {
+      return res.status(400).json({ error: '无效的 S7 生成协议' });
+    }
+    const pDir = safeProjectPath(name);
+    const stateFile = path.join(pDir, '.pipeline/state.json');
+    const state = readJsonSafe<Record<string, unknown>>(stateFile, { dramaName: name, currentStep: 'S7' });
+    state.s7Protocol = protocol;
+    writeJson(stateFile, state);
+    broadcast('fs-change', { event: 'change', project: name, rel: '.pipeline/state.json', ts: Date.now() });
+    res.json({ ok: true, s7Protocol: protocol });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '协议切换失败' });
+  }
+});
+
+app.get('/api/projects/:name/file', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const rel = String(req.query.rel || '');
+    const full = safeProjectPath(name, rel);
+    if (!fs.existsSync(full)) return res.status(404).json({ error: '文件不存在' });
+    res.json({ rel, content: fs.readFileSync(full, 'utf8') });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '读取失败' });
+  }
+});
+
+app.post('/api/projects/:name/file/save-version', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const { rel, content, stepId, reason } = req.body as {
+      rel: string;
+      content: string;
+      stepId?: string;
+      reason?: string;
+    };
+    if (typeof rel !== 'string' || typeof content !== 'string') {
+      return res.status(400).json({ error: '缺少 rel 或 content' });
+    }
+    const pDir = safeProjectPath(name);
+    // 验证原路径合法
+    safeProjectPath(name, rel);
+    const newRel = nextVersionPath(rel, pDir);
+    const fullNew = safeProjectPath(name, newRel);
+    fs.mkdirSync(path.dirname(fullNew), { recursive: true });
+    fs.writeFileSync(fullNew, content, 'utf8');
+
+    const baseName = path.parse(newRel).name;
+    if (stepId) {
+      updateFlowStatus(pDir, stepId, '进行中', baseName);
+      updateProgressFile(pDir, name, stepId, '进行中', baseName);
+    }
+    appendChangeLog(
+      pDir,
+      path.basename(rel),
+      baseName,
+      reason?.trim() || 'Web 端微调内容/提示词',
+      '人工修订',
+      `${stepId || ''} 下游待复核`,
+    );
+
+    broadcast('fs-change', { event: 'add', project: name, rel: newRel, ts: Date.now() });
+    res.json({ ok: true, newRel });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '保存失败' });
+  }
+});
+
+app.post('/api/projects/:name/star', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const { groupKey, rel, stepId } = req.body as { groupKey: string; rel: string; stepId: string };
+    const pDir = safeProjectPath(name);
+    safeProjectPath(name, rel);
+
+    const stateFile = path.join(pDir, '.pipeline/state.json');
+    const state = readJsonSafe<{
+      dramaName: string;
+      currentStep: string;
+      stars: Record<string, { rel: string; adoptedAt: string; stepId: string }>;
+      stepGates: Record<string, string>;
+    }>(stateFile, { dramaName: name, currentStep: stepId || 'S4', stars: {}, stepGates: {} });
+    state.stars = state.stars || {};
+    state.stars[groupKey] = { rel, adoptedAt: nowStr(), stepId };
+    writeJson(stateFile, state);
+
+    const boardFile = path.join(pDir, '00_立项/画布板.md');
+    const downstream = stepId === 'S4' ? 'S5/S6 引用镜待复审' : 'S7 对应生成组待复审';
+    fs.appendFileSync(boardFile, `| ${nowStr()} | ${groupKey} ★ | ${rel} | 已同步 | ${downstream} |\n`, 'utf8');
+    appendChangeLog(pDir, groupKey, path.basename(rel), `画布选定 ★采用：${rel}`, '人工审图定版', downstream);
+
+    broadcast('fs-change', { event: 'change', project: name, rel: '00_立项/画布板.md', ts: Date.now() });
+    res.json({ ok: true, stars: state.stars });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '标记采用失败' });
+  }
+});
+
+app.post('/api/projects/:name/inbox', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const { step, action, category, target, payload } = req.body as {
+      step: string;
+      action: string;
+      category?: string;
+      target?: { file?: string; originalRel?: string };
+      payload?: Record<string, string>;
+    };
+    const pDir = safeProjectPath(name);
+    const inboxFile = path.join(pDir, '.pipeline/inbox.json');
+    const stateFile = path.join(pDir, '.pipeline/state.json');
+    const auditFile = path.join(pDir, '00_立项/审核记录.md');
+
+    const inbox = readJsonSafe<{ tasks: Record<string, unknown>[] }>(inboxFile, { tasks: [] });
+    const state = readJsonSafe<{
+      dramaName: string;
+      currentStep: string;
+      stars: Record<string, unknown>;
+      stepGates: Record<string, string>;
+      assetMeta?: Record<string, unknown>;
+    }>(stateFile, { dramaName: name, currentStep: step || 'S1', stars: {}, stepGates: {}, assetMeta: {} });
+
+    if (action === 'waive_step' && (!payload?.reason?.trim() || !payload?.risk?.trim())) {
+      return res.status(400).json({ error: 'WAIVE 必须由人工写明豁免原因与接受的风险' });
+    }
+
+    const task = {
+      id: `task_${Date.now()}`,
+      created_at: new Date().toISOString(),
+      step,
+      action,
+      ...(category ? { category } : {}),
+      target: target || {},
+      payload: payload || {},
+      status: ['approve_step', 'waive_step'].includes(action) ? 'done' : 'pending',
+    };
+    inbox.tasks.unshift(task);
+    writeJson(inboxFile, inbox);
+
+    const safeCell = (s?: string) => (s || '-').replace(/\|/g, '｜').replace(/\r?\n/g, ' ');
+    state.stepGates = state.stepGates || {};
+    if (action === 'approve_step') {
+      state.stepGates[step] = 'PASS';
+      updateFlowStatus(pDir, step, '已锁定');
+      const idx = STEPS.findIndex((s) => s.id === step);
+      const nextStep = idx >= 0 && idx < STEPS.length - 1 ? STEPS[idx + 1].id : step;
+      state.currentStep = nextStep;
+      updateProgressFile(pDir, name, nextStep, '进行中');
+      fs.appendFileSync(
+        auditFile,
+        `| ${nowStr()} | ${step} | 全项 | PASS | ${safeCell(target?.file)} | - | - | - | 人工终审放行 | 已放行 |\n`,
+        'utf8',
+      );
+    } else if (action === 'waive_step') {
+      state.stepGates[step] = 'WAIVE';
+      const idx = STEPS.findIndex((s) => s.id === step);
+      const nextStep = idx >= 0 && idx < STEPS.length - 1 ? STEPS[idx + 1].id : step;
+      state.currentStep = nextStep;
+      updateProgressFile(pDir, name, nextStep, '带问题放行进入');
+      fs.appendFileSync(
+        auditFile,
+        `| ${nowStr()} | ${step} | ${safeCell(payload?.reason)} | 人工(Web端确认) | ${safeCell(payload?.reason)} | ${safeCell(payload?.risk)} | ${safeCell(payload?.fixBy || '下版补')} |\n`,
+        'utf8',
+      );
+    } else if (action === 'reject_and_revise') {
+      state.stepGates[step] = 'FAIL';
+      fs.appendFileSync(
+        auditFile,
+        `| ${nowStr()} | ${step} | 人工审校 | FAIL | ${safeCell(target?.file)} | - | 人工退回 | ${safeCell(payload?.reason)} | ${safeCell(payload?.fix_request)} | 待改 |\n`,
+        'utf8',
+      );
+    }
+
+    writeJson(stateFile, state);
+    broadcast('fs-change', { event: 'change', project: name, rel: '.pipeline/inbox.json', ts: Date.now() });
+    res.json({ ok: true, task, state });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '提交指令失败' });
+  }
+});
+
+app.post('/api/projects/:name/inbox/:taskId/complete', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const { taskId } = req.params;
+    const pDir = safeProjectPath(name);
+    const inboxFile = path.join(pDir, '.pipeline/inbox.json');
+    const inbox = readJsonSafe<{ tasks: { id: string; status: string; completed_at?: string }[] }>(inboxFile, {
+      tasks: [],
+    });
+    const found = inbox.tasks.find((t) => t.id === taskId);
+    if (!found) return res.status(404).json({ error: '任务不存在' });
+    found.status = 'done';
+    found.completed_at = nowStr();
+    writeJson(inboxFile, inbox);
+    writeJson(path.join(pDir, '.pipeline/outbox.json'), {
+      status: 'done',
+      message: `任务 ${taskId} 已标记完成`,
+      updatedAt: nowStr(),
+    });
+    broadcast('fs-change', { event: 'change', project: name, rel: '.pipeline/inbox.json', ts: Date.now() });
+    res.json({ ok: true });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '操作失败' });
+  }
+});
+
+// 可选：服务端 Gemini 试跑（改稿出新版或语义审稿），直接落盘触发热更新
+app.post('/api/projects/:name/ai-assist', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        error: '服务端尚未配置 GEMINI_API_KEY，请改用「派发反重力信箱」由本地 Agent 执行。',
+      });
+    }
+    const name = decodeURIComponent(req.params.name);
+    const { stepId, rel, instruction, mode } = req.body as {
+      stepId: string;
+      rel: string;
+      instruction: string;
+      mode: 'revise' | 'audit';
+    };
+    const pDir = safeProjectPath(name);
+    const full = safeProjectPath(name, rel);
+    if (!fs.existsSync(full)) return res.status(404).json({ error: '目标文件不存在' });
+    const original = fs.readFileSync(full, 'utf8');
+
+    writeJson(path.join(pDir, '.pipeline/outbox.json'), {
+      status: 'running',
+      message: `正在执行 ${stepId} ${mode === 'audit' ? '语义审稿' : '智能改版'}...`,
+      updatedAt: nowStr(),
+    });
+
+    const ai = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+
+    if (mode === 'audit') {
+      const response = await ai.models.generateContent({
+        model: 'gemini-4-hydrogen',
+        contents: `请按短剧工业化审稿标准，对以下 ${stepId} 文档（${rel}）做语义级审稿，重点排查故事三门槛、白描动作（不命名情绪）、空间锚点连贯性、潜台词或视觉可执行性。请输出简洁的 Markdown 问题单（位置｜问题｜具体改法），如果没有硬伤则给出 2 条打磨建议：\n\n${original}`,
+        config: {
+          systemInstruction: '你是资深短剧制片审稿导演，语言克制精准、直指画面与可执行改法，不写客套话。',
+        },
+      });
+      const report = response.text || '未返回审稿结果';
+      writeJson(path.join(pDir, '.pipeline/outbox.json'), {
+        status: 'done',
+        message: `${stepId} 语义审稿已完成`,
+        updatedAt: nowStr(),
+      });
+      return res.json({ ok: true, mode: 'audit', report });
+    }
+
+    const response = await ai.models.generateContent({
+      model: 'gemini-4-hydrogen',
+      contents: `当前步骤：${stepId}\n文件路径：${rel}\n导演修改要求：${instruction}\n\n请严格保持原文件结构与格式（如果是 Markdown 表格保持 17 字段或原表格结构；如果是 CSV 严格保持 16 列逗号分隔且不加代码块包裹；严禁使用情绪词、相对方位词、#色号与空词），直接输出修改后的完整新版本全文：\n\n${original}`,
+      config: {
+        systemInstruction:
+          '你是短剧流程执行编剧与分镜师。只输出可直接落盘的完整文件正文，不要在前后添加任何解释性文字或 markdown 代码围栏。',
+      },
+    });
+
+    let revised = (response.text || '').trim();
+    revised = revised.replace(/^```[a-z]*\r?\n/i, '').replace(/\r?\n```$/, '');
+    if (!revised) throw new Error('模型未返回有效内容');
+
+    const newRel = nextVersionPath(rel, pDir);
+    const fullNew = safeProjectPath(name, newRel);
+    fs.writeFileSync(fullNew, revised, 'utf8');
+
+    const baseName = path.parse(newRel).name;
+    updateFlowStatus(pDir, stepId, '进行中', baseName);
+    updateProgressFile(pDir, name, stepId, '进行中', baseName);
+    appendChangeLog(pDir, path.basename(rel), baseName, `AI 试跑改版：${instruction.slice(0, 40)}`, 'Web 端试跑', `${stepId} 待人工复审`);
+    writeJson(path.join(pDir, '.pipeline/outbox.json'), {
+      status: 'done',
+      message: `已生成新版本 ${newRel}`,
+      updatedAt: nowStr(),
+    });
+    broadcast('fs-change', { event: 'add', project: name, rel: newRel, ts: Date.now() });
+    res.json({ ok: true, mode: 'revise', newRel });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : 'AI 执行失败' });
+  }
+});
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 1024 * 1024 * 500 } });
+app.post('/api/projects/:name/upload', upload.single('file'), (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const targetDir = String(req.body?.targetDir || '05_成片');
+    if (!ALLOWED_UPLOAD_DIRS.has(targetDir)) {
+      return res.status(400).json({ error: '不允许上传到该目录' });
+    }
+    if (!req.file) return res.status(400).json({ error: '未收到文件' });
+    const decodedName = sanitizeFilename(Buffer.from(req.file.originalname, 'latin1').toString('utf8'));
+    const dest = safeProjectPath(name, targetDir, decodedName);
+    fs.mkdirSync(path.dirname(dest), { recursive: true });
+    fs.writeFileSync(dest, req.file.buffer);
+    appendChangeLog(
+      safeProjectPath(name),
+      decodedName,
+      '上传',
+      `文件放入 ${targetDir}/`,
+      'Web 端上传同步',
+      '已热更新至预览',
+    );
+    const rel = path.posix.join(targetDir, decodedName);
+    broadcast('fs-change', { event: 'add', project: name, rel, ts: Date.now() });
+    res.json({ ok: true, rel });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '上传失败' });
+  }
+});
+
+app.get('/api/media/:name/*', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const wildcard = (req.params as Record<string, string>)['0'] || '';
+    const rel = decodeURIComponent(wildcard);
+    const full = safeProjectPath(name, rel);
+    if (!fs.existsSync(full)) return res.status(404).end();
+    const stat = fs.statSync(full);
+    const ext = path.extname(full).toLowerCase();
+    const mimeMap: Record<string, string> = {
+      '.mp4': 'video/mp4',
+      '.mov': 'video/quicktime',
+      '.webm': 'video/webm',
+      '.png': 'image/png',
+      '.jpg': 'image/jpeg',
+      '.jpeg': 'image/jpeg',
+      '.webp': 'image/webp',
+      '.wav': 'audio/wav',
+      '.mp3': 'audio/mpeg',
+    };
+    const mime = mimeMap[ext] || 'application/octet-stream';
+    const range = req.headers.range;
+    if (range && mime.startsWith('video/')) {
+      const [startStr, endStr] = range.replace(/bytes=/, '').split('-');
+      const start = parseInt(startStr, 10);
+      const end = endStr ? parseInt(endStr, 10) : stat.size - 1;
+      res.writeHead(206, {
+        'Content-Range': `bytes ${start}-${end}/${stat.size}`,
+        'Accept-Ranges': 'bytes',
+        'Content-Length': end - start + 1,
+        'Content-Type': mime,
+      });
+      fs.createReadStream(full, { start, end }).pipe(res);
+    } else {
+      res.writeHead(200, { 'Content-Length': stat.size, 'Content-Type': mime });
+      fs.createReadStream(full).pipe(res);
+    }
+  } catch {
+    res.status(400).end();
+  }
+});
+
+// 挂载 Vite dev 中间件或生产 dist 静态目录
+async function startServer() {
+  if (process.env.NODE_ENV !== 'production') {
+    const { createServer: createViteServer } = await import('vite');
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  } else {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req, res) => res.sendFile(path.join(distDir, 'index.html')));
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`AI 短剧引导式导演台已启动: http://localhost:${PORT} (剧库: ${activeRoot})`);
+  });
+}
+
+startServer();

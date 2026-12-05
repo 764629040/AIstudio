@@ -1,0 +1,8 @@
+{
+  "name": "AI 短剧引导式导演台",
+  "description": "墨川式 S1–S8 短剧制片引导工作台，集成 S4/S6 轻量对比画布、16 项机械审核闸门、版本防覆盖落盘、谷歌反重力 MCP 双向协作信箱与全员只读审片预览。",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

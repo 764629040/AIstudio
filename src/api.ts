@@ -1,0 +1,138 @@
+export async function apiGet<T>(url: string): Promise<T> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || res.statusText);
+  }
+  return res.json() as Promise<T>;
+}
+
+export async function apiPost<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || res.statusText);
+  }
+  return res.json() as Promise<T>;
+}
+
+export async function apiUpload(project: string, targetDir: string, file: File): Promise<{ ok: boolean; rel: string }> {
+  const fd = new FormData();
+  fd.append('targetDir', targetDir);
+  fd.append('file', file);
+  const res = await fetch(`/api/projects/${encodeURIComponent(project)}/upload`, {
+    method: 'POST',
+    body: fd,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || '上传失败');
+  }
+  return res.json();
+}
+
+export interface FolderImportResponse {
+  ok: boolean;
+  name: string;
+  currentStep: string;
+  appended?: boolean;
+  summary: {
+    totalFiles: number;
+    matchedCount: number;
+    recordedCount: number;
+    extractedPitchFields: string[];
+    recordedItems?: {
+      destRel: string;
+      originalRel: string;
+      step: string;
+      categoryLabel: string;
+      usageHint: string;
+    }[];
+  };
+}
+
+export async function apiImportFolder(formData: FormData): Promise<FolderImportResponse> {
+  const res = await fetch('/api/projects/import-folder', {
+    method: 'POST',
+    body: formData,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || '文件夹导入失败');
+  }
+  return res.json() as Promise<FolderImportResponse>;
+}
+
+export async function apiDeleteProject(project: string): Promise<{ ok: boolean; deleted: string }> {
+  const res = await fetch(`/api/projects/${encodeURIComponent(project)}`, {
+    method: 'DELETE',
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || '删除剧目失败');
+  }
+  return res.json() as Promise<{ ok: boolean; deleted: string }>;
+}
+
+export function exportProjectUrl(project: string): string {
+  return `/api/projects/${encodeURIComponent(project)}/export`;
+}
+
+export function exportSkillBundleUrl(): string {
+  return '/api/skills/export';
+}
+
+export interface ReclassifyPayload {
+  rel: string;
+  targetDir: string;
+  newName?: string;
+  entityName?: string;
+  roleTag?: string;
+  note?: string;
+  applyEntityPrefix?: boolean;
+  taskId?: string;
+}
+
+export async function apiReclassifyFile(
+  project: string,
+  payload: ReclassifyPayload,
+): Promise<{ ok: boolean; oldRel: string; newRel: string }> {
+  return apiPost<{ ok: boolean; oldRel: string; newRel: string }>(
+    `/api/projects/${encodeURIComponent(project)}/files/reclassify`,
+    payload,
+  );
+}
+
+export function mediaUrl(project: string, rel: string): string {
+  return `/api/media/${encodeURIComponent(project)}/${rel
+    .split('/')
+    .map(encodeURIComponent)
+    .join('/')}`;
+}
+
+export interface FsChangeEvent {
+  event?: string;
+  project?: string;
+  name?: string;
+  rel?: string;
+  ts?: number;
+}
+
+export function subscribeEvents(onChange: (evt: FsChangeEvent) => void): () => void {
+  const es = new EventSource('/api/events');
+  const handler = (e: MessageEvent) => {
+    try {
+      onChange(JSON.parse(e.data) as FsChangeEvent);
+    } catch {
+      onChange({});
+    }
+  };
+  es.addEventListener('fs-change', handler);
+  es.addEventListener('project-created', handler);
+  es.addEventListener('project-deleted', handler);
+  return () => es.close();
+}
