@@ -64,6 +64,7 @@ export interface LintReport {
   step: string;
   passed: boolean;
   issues: LintIssue[];
+  checkedFiles?: string[];
 }
 
 export interface InboxTask {
@@ -154,6 +155,8 @@ export interface ProjectDetail {
   files: FileEntry[];
   byDir: Record<string, FileEntry[]>;
   episodes?: string[];
+  aspectRatio?: '16:9' | '9:16' | 'auto';
+  aspectLabel?: string;
   assetLinkage?: AssetLinkageSummary;
   inbox: { tasks: InboxTask[] };
   outbox: { status: string; message: string; updatedAt?: string };

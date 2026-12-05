@@ -13,7 +13,7 @@ description: >
 
 1. **优先读取导演台实时上下文简报**：
    - 若已接入 MCP：调用 `director_get_brief(project)` 与 `director_get_inbox(project)`；
-   - 若为纯本地文件 Agent（无 MCP）：直接读取剧目录下的 `.pipeline/context_brief.md` 与 `.pipeline/inbox.json`。
+   - 若为纯本地文件 Agent（无 MCP，如豆包）：默认剧库根目录为 `/Volumes/SD/VSCode/豆包/AI 短剧/`，直接读取剧目录下的 `.pipeline/context_brief.md` 与 `.pipeline/inbox.json`，完成后务必把 `.pipeline/inbox.json` 对应任务标为 `done` 并更新 `.pipeline/outbox.json`。
 2. **双入口分流**：
    - **白纸起盘**：若目录尚无剧本，按 S1 立项 → S2 骨架 → S3 剧本推进；
    - **自带台本**：若用户直接贴来剧本或大纲，直接落盘至 `01_剧本/ep01_剧本_v01.md`，由导演台接管 S3 审校与后续流程。

@@ -18,7 +18,12 @@ import {
   initCleanImportLedgers,
   nowStr,
 } from './server/templates.ts';
-import { runStepLint, type LintReport, type S7Protocol } from './server/linter.ts';
+import {
+  runStepLint,
+  pickLatestLogicalUnitFiles,
+  type LintReport,
+  type S7Protocol,
+} from './server/linter.ts';
 import {
   classifyImportedFile,
   extractPitchFieldsFromText,
@@ -517,19 +522,20 @@ function computeAssetLinkage(
     rec.starUpdatedAt = meta?.updatedAt || adoption.adoptedAt || (fileMs ? nowStr() : null);
   }
 
-  // 3. 扫描下游 S5 分镜 CSV 与 S7 提示词 MD，找出所有资产引用
+  // 3. 扫描下游 S5 分镜（同时支持 .csv 与 .md，按逻辑单元取最新版）与 S7 提示词最新版，找出所有资产引用
   const downstreamDocs: { rel: string; step: 'S5' | 'S7'; mtime: number; content: string }[] = [];
-  for (const f of files) {
-    if (f.rel.startsWith('03_分镜/') && f.ext === '.csv') {
-      const abs = path.join(projectDir, f.rel);
-      if (fs.existsSync(abs)) {
-        downstreamDocs.push({ rel: f.rel, step: 'S5', mtime: f.mtime, content: fs.readFileSync(abs, 'utf8') });
-      }
-    } else if (f.rel.startsWith('04_视频/') && (f.ext === '.md' || f.ext === '.txt')) {
-      const abs = path.join(projectDir, f.rel);
-      if (fs.existsSync(abs)) {
-        downstreamDocs.push({ rel: f.rel, step: 'S7', mtime: f.mtime, content: fs.readFileSync(abs, 'utf8') });
-      }
+  const latestS5 = pickLatestLogicalUnitFiles(files, 'S5');
+  const latestS7 = pickLatestLogicalUnitFiles(files, 'S7');
+  for (const f of latestS5) {
+    const abs = path.join(projectDir, f.rel);
+    if (fs.existsSync(abs)) {
+      downstreamDocs.push({ rel: f.rel, step: 'S5', mtime: f.mtime, content: fs.readFileSync(abs, 'utf8') });
+    }
+  }
+  for (const f of latestS7) {
+    const abs = path.join(projectDir, f.rel);
+    if (fs.existsSync(abs)) {
+      downstreamDocs.push({ rel: f.rel, step: 'S7', mtime: f.mtime, content: fs.readFileSync(abs, 'utf8') });
     }
   }
 
@@ -991,9 +997,24 @@ app.post('/api/projects/import-folder', uploadFolder.array('files', 300), (req: 
     let detectedRoot = '';
     const validEntries: { file: Express.Multer.File; innerRel: string; override: FileOverrideInput | null }[] = [];
 
+    const decodeUploadedName = (rawName: string, explicitUtf8?: string): string => {
+      if (explicitUtf8 && explicitUtf8.trim()) return explicitUtf8.trim();
+      if (!rawName) return '';
+      // 若已包含 >0xFF 的 Unicode 字符（如标准 UTF-8 中文），直接保留，避免 latin1 强转毁成乱码
+      if (/[^\x00-\xff]/.test(rawName)) return rawName;
+      // 仅当存在 0x80-0xFF 高字节（经典 Multer/busboy latin1 编码 UTF-8 字节流）且可无损解为合法 UTF-8 时转换
+      if (/[\x80-\xff]/.test(rawName)) {
+        const candidate = Buffer.from(rawName, 'latin1').toString('utf8');
+        if (!candidate.includes('\uFFFD') && /[^\x00-\xff]/.test(candidate)) {
+          return candidate;
+        }
+      }
+      return rawName;
+    };
+
     for (let i = 0; i < uploadedFiles.length; i += 1) {
       const file = uploadedFiles[i];
-      const fallbackName = Buffer.from(file.originalname || `file_${i}`, 'latin1').toString('utf8');
+      const fallbackName = decodeUploadedName(file.originalname || `file_${i}`);
       const rawRel = rawRelPaths[i] || fallbackName;
       if (shouldIgnoreRel(rawRel)) continue;
 
@@ -1182,13 +1203,17 @@ app.post('/api/projects/import-folder', uploadFolder.array('files', 300), (req: 
       stepGates?: Record<string, string>;
       assetMeta?: Record<string, unknown>;
     }>(stateFile, {});
+    const stepOrderDesc = ['S8', 'S7', 'S6', 'S5', 'S4', 'S3', 'S2', 'S1'] as const;
+    const inferredHighestStep = stepOrderDesc.find((sid) => matchedStepSet.has(sid)) || 'S1';
     const startStep = isExistingAppend
       ? matchedStepSet.has('S4')
         ? 'S4'
         : matchedStepSet.has('S7')
           ? 'S7'
-          : existingState.currentStep || 'S1'
-      : 'S1';
+          : inferredHighestStep !== 'S1'
+            ? inferredHighestStep
+            : existingState.currentStep || 'S1'
+      : inferredHighestStep;
 
     writeJson(stateFile, {
       dramaName: name,
@@ -1509,44 +1534,45 @@ app.get('/api/projects/:name/state', (req: Request, res: Response) => {
       return fs.existsSync(f) ? fs.readFileSync(f, 'utf8') : '';
     };
 
-    const stepFilePick: Record<string, FileEntry | undefined> = {
-      S1:
-        files.find((f) => f.rel.startsWith('00_立项/立项卡_') && f.ext === '.md') ||
-        files.find((f) => f.rel.startsWith('00_立项/') && f.name.includes('立项') && f.ext === '.md'),
-      S2: files.find(
-        (f) => f.rel.startsWith('01_剧本/') && (f.name.includes('骨架') || f.name.includes('大纲')) && (f.ext === '.md' || f.ext === '.txt'),
-      ),
-      S3:
-        files.find((f) => f.rel.startsWith('01_剧本/') && f.name.includes('剧本') && (f.ext === '.md' || f.ext === '.txt')) ||
-        files.find(
-          (f) =>
-            f.rel.startsWith('01_剧本/') &&
-            !f.name.includes('骨架') &&
-            !f.name.includes('大纲') &&
-            (f.ext === '.md' || f.ext === '.txt'),
-        ),
-      S4:
-        files.find((f) => f.rel.startsWith('02_资产/资产清单_') && f.ext === '.md') ||
-        files.find((f) => f.rel.startsWith('02_资产/') && f.name.includes('资产') && f.ext === '.md'),
-      S5:
-        files.find((f) => f.rel.startsWith('03_分镜/') && f.name.includes('分镜') && f.ext === '.csv') ||
-        files.find((f) => f.rel.startsWith('03_分镜/') && f.ext === '.csv'),
-      S7:
-        files.find((f) => f.rel.startsWith('04_视频/') && f.name.includes('提示词') && f.ext === '.md') ||
-        files.find((f) => f.rel.startsWith('04_视频/') && f.ext === '.md'),
-    };
-
     const lintReports: Record<string, LintReport> = {};
-    for (const [stepId, fileObj] of Object.entries(stepFilePick)) {
-      const content = fileObj ? fs.readFileSync(path.join(pDir, fileObj.rel), 'utf8') : '';
-      lintReports[stepId] = runStepLint({
+    for (const stepId of ['S1', 'S2', 'S3', 'S4', 'S5', 'S7']) {
+      const unitFiles = pickLatestLogicalUnitFiles(files, stepId);
+      const mergedIssues: LintReport['issues'] = [];
+      for (const fileObj of unitFiles) {
+        const abs = path.join(pDir, fileObj.rel);
+        const content = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
+        const rep = runStepLint({
+          step: stepId,
+          filePath: fileObj.rel,
+          content,
+          rootOk: rootInfo.ok,
+          strictPrimary: false,
+          s7Protocol,
+        });
+        mergedIssues.push(...rep.issues);
+      }
+      lintReports[stepId] = {
         step: stepId,
-        filePath: fileObj?.rel || '',
-        content,
-        rootOk: rootInfo.ok,
-        strictPrimary: false,
-        s7Protocol,
-      });
+        passed: mergedIssues.length === 0,
+        issues: mergedIssues,
+        checkedFiles: unitFiles.map((f) => f.rel),
+      };
+    }
+
+    // 从 S1 最新立项卡读取「画幅 / 平台」，供 S6/S4 画布自适应横竖屏比例
+    let aspectRatio: '16:9' | '9:16' | 'auto' = 'auto';
+    let aspectLabel = '';
+    const latestS1 = pickLatestLogicalUnitFiles(files, 'S1')[0];
+    if (latestS1) {
+      const s1Text = readDoc(latestS1.rel);
+      const pitchFields = extractPitchFieldsFromText(s1Text);
+      const rawAspect = pitchFields['画幅 / 平台'] || '';
+      aspectLabel = rawAspect;
+      if (/16\s*[:：]\s*9|横屏|横版|宽屏|16x9/i.test(rawAspect)) {
+        aspectRatio = '16:9';
+      } else if (/9\s*[:：]\s*16|竖屏|竖版|9x16/i.test(rawAspect)) {
+        aspectRatio = '9:16';
+      }
     }
 
     const episodes = detectEpisodes(files);
@@ -1568,6 +1594,8 @@ app.get('/api/projects/:name/state', (req: Request, res: Response) => {
       files,
       byDir,
       episodes,
+      aspectRatio,
+      aspectLabel,
       assetLinkage,
       inbox,
       outbox,
@@ -1834,9 +1862,11 @@ app.post('/api/projects/:name/ai-assist', async (req: Request, res: Response) =>
       },
     });
 
+    const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+
     if (mode === 'audit') {
       const response = await ai.models.generateContent({
-        model: 'gemini-4-hydrogen',
+        model: geminiModel,
         contents: `请按短剧工业化审稿标准，对以下 ${stepId} 文档（${rel}）做语义级审稿，重点排查故事三门槛、白描动作（不命名情绪）、空间锚点连贯性、潜台词或视觉可执行性。请输出简洁的 Markdown 问题单（位置｜问题｜具体改法），如果没有硬伤则给出 2 条打磨建议：\n\n${original}`,
         config: {
           systemInstruction: '你是资深短剧制片审稿导演，语言克制精准、直指画面与可执行改法，不写客套话。',
@@ -1852,7 +1882,7 @@ app.post('/api/projects/:name/ai-assist', async (req: Request, res: Response) =>
     }
 
     const response = await ai.models.generateContent({
-      model: 'gemini-4-hydrogen',
+      model: geminiModel,
       contents: `当前步骤：${stepId}\n文件路径：${rel}\n导演修改要求：${instruction}\n\n请严格保持原文件结构与格式（如果是 Markdown 表格保持 17 字段或原表格结构；如果是 CSV 严格保持 16 列逗号分隔且不加代码块包裹；严禁使用情绪词、相对方位词、#色号与空词），直接输出修改后的完整新版本全文：\n\n${original}`,
       config: {
         systemInstruction:
@@ -1893,7 +1923,16 @@ app.post('/api/projects/:name/upload', upload.single('file'), (req: Request, res
       return res.status(400).json({ error: '不允许上传到该目录' });
     }
     if (!req.file) return res.status(400).json({ error: '未收到文件' });
-    const decodedName = sanitizeFilename(Buffer.from(req.file.originalname, 'latin1').toString('utf8'));
+    const explicitFileName = typeof req.body?.fileName === 'string' ? req.body.fileName.trim() : '';
+    const rawOriginal = req.file.originalname || 'upload.bin';
+    let safeRawName = explicitFileName || rawOriginal;
+    if (!explicitFileName && !/[^\x00-\xff]/.test(rawOriginal) && /[\x80-\xff]/.test(rawOriginal)) {
+      const candidate = Buffer.from(rawOriginal, 'latin1').toString('utf8');
+      if (!candidate.includes('\uFFFD') && /[^\x00-\xff]/.test(candidate)) {
+        safeRawName = candidate;
+      }
+    }
+    const decodedName = sanitizeFilename(safeRawName);
     const dest = safeProjectPath(name, targetDir, decodedName);
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.writeFileSync(dest, req.file.buffer);

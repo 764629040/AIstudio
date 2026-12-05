@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Save,
   Send,
@@ -14,15 +14,18 @@ import {
   Check,
   Image as ImageIcon,
   Pencil,
+  RefreshCw,
 } from 'lucide-react';
 import { apiGet, apiPost, mediaUrl, type ReclassifyPayload } from '../api.ts';
 import AssetReclassifyModal from './AssetReclassifyModal.tsx';
-import type { AssetMetaEntry, DecisionQuestion, FileEntry, S7Protocol } from '../types.ts';
+import type { AssetMetaEntry, DecisionQuestion, FileEntry, S7Protocol, StarAdoption } from '../types.ts';
 
 interface DocWorkspaceProps {
   project: string;
   stepId: string;
   files: FileEntry[];
+  allProjectFiles?: FileEntry[];
+  stars?: Record<string, StarAdoption>;
   viewerMode: boolean;
   s1Decisions?: DecisionQuestion[];
   s7Protocol?: S7Protocol;
@@ -95,10 +98,217 @@ function MappingThumb({ src, alt }: { src: string; alt: string }) {
   );
 }
 
+function splitMdCells(line: string): string[] {
+  return line
+    .trim()
+    .replace(/^\|/, '')
+    .replace(/\|$/, '')
+    .split('|')
+    .map((c) => c.trim());
+}
+
+function isMdSepLine(line: string): boolean {
+  const t = line.trim();
+  if (!t.includes('|')) return false;
+  const cells = splitMdCells(t);
+  return cells.length >= 2 && cells.every((c) => /^:?-{2,}:?$/.test(c));
+}
+
+function extractFirstStoryboardMdTable(md: string): {
+  headers: string[];
+  rows: string[][];
+  startLine: number;
+  endLine: number;
+} | null {
+  const lines = md.split(/\r?\n/);
+  const keywords = ['镜号', '镜头', '画面动作', '画面', '景别', '生成组', '组号', '时长'];
+  let fallback: { headers: string[]; rows: string[][]; startLine: number; endLine: number } | null = null;
+  let i = 0;
+  while (i < lines.length - 1) {
+    const cur = lines[i].trim();
+    const next = lines[i + 1]?.trim() || '';
+    if (cur.includes('|') && isMdSepLine(next)) {
+      const headers = splitMdCells(cur);
+      const rows: string[][] = [];
+      let j = i + 2;
+      while (j < lines.length) {
+        const rl = lines[j].trim();
+        if (!rl || !rl.includes('|') || isMdSepLine(rl)) break;
+        const cells = splitMdCells(rl);
+        rows.push(headers.map((_, idx) => cells[idx] ?? ''));
+        j += 1;
+      }
+      if (headers.length >= 2 && rows.length > 0) {
+        const candidate = { headers, rows, startLine: i, endLine: j - 1 };
+        if (headers.some((h) => keywords.some((kw) => h.includes(kw)))) {
+          return candidate;
+        }
+        if (!fallback) fallback = candidate;
+      }
+      i = j;
+    } else {
+      i += 1;
+    }
+  }
+  return fallback;
+}
+
+function replaceMdTableInRaw(
+  raw: string,
+  table: { headers: string[]; startLine: number; endLine: number },
+  nextBodyRows: string[][],
+): string {
+  const lines = raw.split(/\r?\n/);
+  const sep = `| ${table.headers.map(() => '---').join(' | ')} |`;
+  const headerLine = `| ${table.headers.join(' | ')} |`;
+  const bodyLines = nextBodyRows.map(
+    (r) => `| ${table.headers.map((_, ci) => (r[ci] ?? '').replace(/\|/g, '｜').replace(/\r?\n/g, ' ')).join(' | ')} |`,
+  );
+  const before = lines.slice(0, table.startLine);
+  const after = lines.slice(table.endLine + 1);
+  return [...before, headerLine, sep, ...bodyLines, ...after].join('\n');
+}
+
+interface ResolvedRefSlot {
+  slot: string;
+  rel: string | null;
+  fileName: string;
+  role: string;
+  hint?: string;
+}
+
+function resolveLocalImageForToken(
+  rawCell: string,
+  allImageFiles: FileEntry[],
+  stars: Record<string, StarAdoption>,
+): FileEntry | null {
+  const clean = rawCell.replace(/[`*]/g, '').trim();
+  if (!clean) return null;
+
+  // 1. 直接路径或文件名命中
+  const exactPath = allImageFiles.find((f) => clean.includes(f.rel) || clean.includes(f.name));
+  if (exactPath) return exactPath;
+
+  const starredRels = new Set(Object.values(stars).map((s) => s.rel));
+  const pickBest = (candidates: FileEntry[]) => {
+    if (candidates.length === 0) return null;
+    const starHit = candidates.find((c) => starredRels.has(c.rel));
+    if (starHit) return starHit;
+    return [...candidates].sort((a, b) => b.mtime - a.mtime)[0];
+  };
+
+  // 2. 资产编号命中（CH001 / SCN001 / SC001 / PR001 / AN001）
+  const assetMatch = clean.match(/\b((?:CH|SCN|SC|PR|AN)\d{2,4})\b/i);
+  if (assetMatch) {
+    const code = assetMatch[1].toLowerCase();
+    const hits = allImageFiles.filter((f) => f.name.toLowerCase().includes(code) || f.rel.toLowerCase().includes(code));
+    const best = pickBest(hits);
+    if (best) return best;
+  }
+
+  // 3. 分镜号命中（s01_k01 或 k01）
+  const shotFullMatch = clean.match(/\b(s\d+_k\d+)\b/i);
+  if (shotFullMatch) {
+    const token = shotFullMatch[1].toLowerCase();
+    const hits = allImageFiles.filter((f) => f.name.toLowerCase().includes(token));
+    const best = pickBest(hits);
+    if (best) return best;
+  }
+  const shotShortMatch = clean.match(/(?:^|[\s|/_-])(k\d{2,3})(?=$|[\s|/_.-])/i);
+  if (shotShortMatch) {
+    const token = shotShortMatch[1].toLowerCase();
+    const hits = allImageFiles.filter(
+      (f) =>
+        f.rel.startsWith('03_分镜/') &&
+        new RegExp(`(?:^|[_-])${token}(?=$|[_.-])`, 'i').test(f.name),
+    );
+    const best = pickBest(hits);
+    if (best) return best;
+  }
+
+  return null;
+}
+
+function extractRefsFromS7Block(
+  block: string,
+  allImageFiles: FileEntry[],
+  stars: Record<string, StarAdoption>,
+): ResolvedRefSlot[] {
+  const results: ResolvedRefSlot[] = [];
+  const seenSlots = new Set<string>();
+
+  // 1. 优先识别反引号包裹的本地图片路径
+  const backtickMatches = Array.from(block.matchAll(/`([^`]+\.(?:jpg|jpeg|png|webp))`/gi));
+  backtickMatches.forEach((m, idx) => {
+    const rel = m[1];
+    const slot = `<图片${idx + 1}>`;
+    seenSlots.add(slot);
+    results.push({
+      slot,
+      rel,
+      fileName: rel.split('/').pop() || rel,
+      role: inferRefRole(rel),
+    });
+  });
+
+  if (results.length > 0) return results;
+
+  // 2. 解析 Markdown 参考图映射表格（适配《云南续集》独立提示词文件：图片 1 / k01 / CH002 / 短链）
+  const lines = block.split(/\r?\n/);
+  let i = 0;
+  while (i < lines.length - 1) {
+    const cur = lines[i].trim();
+    const next = lines[i + 1]?.trim() || '';
+    if (cur.includes('|') && isMdSepLine(next)) {
+      const headers = splitMdCells(cur);
+      const looksLikeRefTable = headers.some((h) =>
+        ['图片', '参考', '槽位', '图号', '素材', '短链', '资产', '贴图', '编号'].some((kw) => h.includes(kw)),
+      );
+      let j = i + 2;
+      while (j < lines.length) {
+        const rl = lines[j].trim();
+        if (!rl || !rl.includes('|') || isMdSepLine(rl)) break;
+        const cells = splitMdCells(rl);
+        const joined = cells.join(' ');
+        const slotMatch = joined.match(/<图片\s*(\d+)>|@图片\s*(\d+)|图片\s*(\d+)/i);
+        if (looksLikeRefTable || slotMatch) {
+          const num = slotMatch ? slotMatch[1] || slotMatch[2] || slotMatch[3] : String(results.length + 1);
+          const slot = `<图片${num}>`;
+          if (!seenSlots.has(slot)) {
+            const matchedImg = resolveLocalImageForToken(joined, allImageFiles, stars);
+            const urlMatch = joined.match(/https?:\/\/\S+/i);
+            const nonSlotCells = cells.filter((c) => c && !/^(?:<|@)?图片\s*\d+>?$/i.test(c) && !/^\d+$/.test(c));
+            const labelCell = nonSlotCells[0] || joined.slice(0, 32);
+            const roleCell = nonSlotCells[1] || (matchedImg ? inferRefRole(matchedImg.rel) : '表格/短链绑定参考图');
+            if (matchedImg || urlMatch || /(?:CH|SCN|SC|PR|AN)\d+|\bk\d{2,3}\b|\.(?:jpg|jpeg|png|webp)/i.test(joined)) {
+              seenSlots.add(slot);
+              results.push({
+                slot,
+                rel: matchedImg ? matchedImg.rel : null,
+                fileName: matchedImg ? matchedImg.name : labelCell,
+                role: roleCell,
+                hint: !matchedImg && urlMatch ? urlMatch[0] : undefined,
+              });
+            }
+          }
+        }
+        j += 1;
+      }
+      i = j;
+    } else {
+      i += 1;
+    }
+  }
+
+  return results;
+}
+
 export function DocWorkspace({
   project,
   stepId,
   files,
+  allProjectFiles = [],
+  stars = {},
   viewerMode,
   s1Decisions = [],
   s7Protocol = 'doubao-five-part',
@@ -123,11 +333,21 @@ export function DocWorkspace({
       const scripts = all.filter((f) => !f.name.includes('骨架') && !f.name.includes('大纲') && !f.name.includes('梗概'));
       return scripts.sort((a, b) => Number(b.name.includes('剧本')) - Number(a.name.includes('剧本')));
     }
+    if (stepId === 'S7') {
+      return [...all].sort((a, b) => a.rel.localeCompare(b.rel, 'zh-CN'));
+    }
     return all;
   }, [files, stepId]);
 
+  const allImageFiles = useMemo(
+    () => (allProjectFiles.length ? allProjectFiles : files).filter((f) => ['.png', '.jpg', '.jpeg', '.webp'].includes(f.ext)),
+    [allProjectFiles, files],
+  );
+
   const [selectedRel, setSelectedRel] = useState(textFiles[0]?.rel || '');
   const [content, setContent] = useState('');
+  const [dirty, setDirty] = useState(false);
+  const [externalChanged, setExternalChanged] = useState(false);
   const [reason, setReason] = useState('');
   const [aiCmd, setAiCmd] = useState('');
   const [s1ViewMode, setS1ViewMode] = useState<'form' | 'raw'>(stepId === 'S1' ? 'form' : 'raw');
@@ -135,6 +355,15 @@ export function DocWorkspace({
   const [decisionPicks, setDecisionPicks] = useState<Record<string, string>>({});
   const [aiBusy, setAiBusy] = useState(false);
   const [semanticAudit, setSemanticAudit] = useState<string>('');
+
+  const loadedKeyRef = useRef('');
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+
+  const selectedMtime = useMemo(
+    () => textFiles.find((f) => f.rel === selectedRel)?.mtime ?? 0,
+    [textFiles, selectedRel],
+  );
 
   useEffect(() => {
     setS1ViewMode(stepId === 'S1' ? 'form' : 'raw');
@@ -149,60 +378,104 @@ export function DocWorkspace({
     }
   }, [textFiles, selectedRel]);
 
-  useEffect(() => {
+  async function pullSelectedFile(force = false) {
     if (!selectedRel) {
       setContent('');
+      setDirty(false);
+      setExternalChanged(false);
+      loadedKeyRef.current = '';
       return;
     }
-    let cancelled = false;
-    apiGet<{ rel: string; content: string }>(
-      `/api/projects/${encodeURIComponent(project)}/file?rel=${encodeURIComponent(selectedRel)}`,
-    )
-      .then((d) => {
-        if (!cancelled) setContent(d.content);
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [project, selectedRel, files]);
+    const key = `${project}::${selectedRel}`;
+    const isSameFile = loadedKeyRef.current === key;
+    if (!force && isSameFile && dirtyRef.current) {
+      // 未保存草稿保护：绝不因为后台 SSE 热更新冲刷用户正在输入的文字
+      setExternalChanged(true);
+      return;
+    }
+    try {
+      const d = await apiGet<{ rel: string; content: string }>(
+        `/api/projects/${encodeURIComponent(project)}/file?rel=${encodeURIComponent(selectedRel)}`,
+      );
+      setContent(d.content);
+      setDirty(false);
+      setExternalChanged(false);
+      loadedKeyRef.current = key;
+    } catch {
+      // ignore transient read failure
+    }
+  }
+
+  useEffect(() => {
+    pullSelectedFile(false);
+    // 仅在切换剧目、切换文件、或当前文件磁盘 mtime 真正变化时触发，避免无关 SSE 冲刷编辑框
+  }, [project, selectedRel, selectedMtime]);
 
   const s1Rows = useMemo(() => (stepId === 'S1' ? parseS1Table(content) : []), [stepId, content]);
 
   const [copiedGrp, setCopiedGrp] = useState('');
 
-  // S7 提示词单解析：每组字数 + 绑定参考图清单（生成《贴图对位卡》）
+  // S7 提示词单解析：同时兼容「单文件多组 ## GRP/## G01」与「每组独立 .md 文件」＋ 表格/短链贴图对位卡
   const promptGroups = useMemo(() => {
-    if (stepId !== 'S7') return [];
-    const blocks = content.split(/(?=^##\s+GRP)/m).filter((b) => b.trim().startsWith('## GRP'));
-    return blocks.map((block, idx) => {
-      const title = (block.split('\n')[0] || `GRP0${idx + 1}`).replace(/^##\s*/, '').trim();
-      const isMulti = block.includes('多镜') || /\d+-\d+s/.test(block);
+    if (stepId !== 'S7' || !content.trim()) return [];
+    const multiBlocks = content
+      .split(/(?=^#{2,3}\s+(?:GRP|G)\d+\b)/im)
+      .filter((b) => /^#{2,3}\s+(?:GRP|G)\d+\b/im.test(b.trim()));
+
+    const rawEntries: { title: string; fullBlock: string; bodyOnly: string }[] = [];
+    if (multiBlocks.length > 0) {
+      multiBlocks.forEach((block, idx) => {
+        const title = (block.split('\n')[0] || `GRP0${idx + 1}`).replace(/^#+\s*/, '').trim();
+        const bodyOnly = block
+          .split('\n')
+          .filter((l) => !l.startsWith('#') && !l.startsWith('- **') && !l.startsWith('---'))
+          .join('\n')
+          .trim();
+        rawEntries.push({ title, fullBlock: block, bodyOnly });
+      });
+    } else {
+      const baseName = selectedRel.split('/').pop() || '提示词单';
+      const h1 = content.match(/^#\s+(.+)$/m);
+      const title = h1 ? h1[1].trim() : baseName.replace(/\.[^.]+$/, '');
+      const promptSec = content.match(
+        /^#{2,3}\s+[^\n]*(?:提交模型|Prompt\s*原文|提示词正文|五段式)[^\n]*\r?\n([\s\S]*?)(?=\r?\n^##\s+|\s*$)/im,
+      );
+      if (promptSec) {
+        const bodyOnly = promptSec[1]
+          .replace(/```[a-z]*\r?\n?/gi, '')
+          .replace(/```/g, '')
+          .trim();
+        rawEntries.push({ title, fullBlock: content, bodyOnly });
+      } else if (
+        /【全局基因|【主体|【时间|【表演|【声音|0-0\.5s|0-1s|<图片\d+>|图片\s*1/i.test(content) ||
+        /(?:^|[_-])(?:GRP|G)\d+/i.test(baseName)
+      ) {
+        const bodyOnly = content
+          .split('\n')
+          .filter((l) => !l.startsWith('#') && !l.trim().startsWith('|') && !l.startsWith('---'))
+          .join('\n')
+          .trim();
+        rawEntries.push({ title, fullBlock: content, bodyOnly });
+      }
+    }
+
+    return rawEntries.map((entry, idx) => {
+      const isMulti = entry.fullBlock.includes('多镜') || /\d+(?:\.\d+)?-\d+(?:\.\d+)?s/i.test(entry.fullBlock);
       const limit = isMulti ? 400 : 200;
-      const bodyOnly = block
-        .split('\n')
-        .filter((l) => !l.startsWith('##') && !l.startsWith('- **') && !l.startsWith('---'))
-        .join('\n')
-        .trim();
-      const len = bodyOnly.replace(/[#>*`|\-\s]/g, '').length;
-      const refs = Array.from(block.matchAll(/`([^`]+\.(?:jpg|jpeg|png|webp))`/gi)).map((m, rIdx) => ({
-        slot: `<图片${rIdx + 1}>`,
-        rel: m[1],
-        fileName: m[1].split('/').pop() || m[1],
-        role: inferRefRole(m[1]),
-      }));
+      const len = entry.bodyOnly.replace(/[#>*`|\-\s]/g, '').length;
+      const refs = extractRefsFromS7Block(entry.fullBlock, allImageFiles, stars);
       return {
         key: `grp_${idx}`,
-        title,
+        title: entry.title,
         isMulti,
         limit,
         len,
         over: s7Protocol === 'compact' && len > limit,
-        bodyOnly,
+        bodyOnly: entry.bodyOnly,
         refs,
       };
     });
-  }, [stepId, content, s7Protocol]);
+  }, [stepId, content, selectedRel, s7Protocol, allImageFiles, stars]);
 
   async function runGeminiAssist(mode: 'revise' | 'audit') {
     if (!selectedRel) return;
@@ -223,6 +496,8 @@ export function DocWorkspace({
         onNotify('AI 语义审稿已完成');
       } else if (res.newRel) {
         setAiCmd('');
+        setDirty(false);
+        setExternalChanged(false);
         setSelectedRel(res.newRel);
         await onRefresh();
         onNotify(`AI 试跑改版已落盘：${res.newRel}`);
@@ -243,6 +518,8 @@ export function DocWorkspace({
     const updatedMd = applyS1TableToMarkdown(content, nextRows);
     setContent(updatedMd);
     await onSaveVersion(selectedRel, updatedMd, 'S1', '立项引导选项卡拍板更新');
+    setDirty(false);
+    setExternalChanged(false);
     setShowDecisionModal(false);
   }
 
@@ -314,15 +591,43 @@ export function DocWorkspace({
               onClick={async () => {
                 await onSaveVersion(selectedRel, content, stepId, reason);
                 setReason('');
+                setDirty(false);
+                setExternalChanged(false);
               }}
               className="h-8 px-3.5 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold whitespace-nowrap transition-colors"
             >
               <Save className="w-3.5 h-3.5" />
-              存为新版本
+              {dirty ? '存为新版本 *' : '存为新版本'}
             </button>
           </div>
         )}
       </div>
+
+      {/* 外部热更新防丢字提醒条 */}
+      {externalChanged && (
+        <div className="px-3.5 py-2.5 rounded-md border border-amber-700/70 bg-amber-950/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-amber-200">
+            本地磁盘上的 <span className="font-mono">{selectedRel}</span> 已有外部更新，已自动保留你未保存的草稿以防丢字。
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => pullSelectedFile(true)}
+              className="h-7 px-2.5 inline-flex items-center gap-1 rounded bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold whitespace-nowrap"
+            >
+              <RefreshCw className="w-3 h-3" />
+              拉取最新覆盖草稿
+            </button>
+            <button
+              type="button"
+              onClick={() => setExternalChanged(false)}
+              className="h-7 px-2.5 rounded border border-zinc-700 text-zinc-300 hover:bg-zinc-800 whitespace-nowrap"
+            >
+              继续编辑草稿
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* S7 模型协议切换 + 原生《贴图对位卡》 */}
       {stepId === 'S7' && (
@@ -435,18 +740,27 @@ export function DocWorkspace({
                     {g.refs.length > 0 ? (
                       <div className="pt-2 border-t border-zinc-800/80 space-y-2">
                         <div className="text-[11px] font-medium text-zinc-400">
-                          贴图对位卡（手工贴入画布时按序上传，杜绝找错缩略图）
+                          贴图对位卡（自动关联本剧本地资产/分镜图与表格短链，手工贴入画布按序上传）
                         </div>
                         <div className="flex flex-wrap gap-3">
                           {g.refs.map((r) => (
-                            <div key={r.slot} className="flex items-center gap-2.5 min-w-[200px]">
-                              <MappingThumb src={mediaUrl(project, r.rel)} alt={r.fileName} />
+                            <div key={r.slot} className="flex items-center gap-2.5 min-w-[210px]">
+                              {r.rel ? (
+                                <MappingThumb src={mediaUrl(project, r.rel)} alt={r.fileName} />
+                              ) : (
+                                <div className="w-16 h-20 rounded bg-zinc-900 border border-zinc-800 flex flex-col items-center justify-center text-zinc-500 px-1 text-center shrink-0">
+                                  <ImageIcon className="w-4 h-4 mb-1" />
+                                  <span className="text-[10px] leading-tight">外链/待落盘</span>
+                                </div>
+                              )}
                               <div className="min-w-0 space-y-0.5">
                                 <div className="text-xs font-mono font-semibold text-amber-400">{r.slot}</div>
-                                <div className="text-xs font-mono text-zinc-200 truncate max-w-[160px]" title={r.fileName}>
+                                <div className="text-xs font-mono text-zinc-200 truncate max-w-[170px]" title={r.rel || r.fileName}>
                                   {r.fileName}
                                 </div>
-                                <div className="text-[11px] text-zinc-500">{r.role}</div>
+                                <div className="text-[11px] text-zinc-500 truncate max-w-[170px]" title={r.hint || r.role}>
+                                  {r.role}
+                                </div>
                               </div>
                             </div>
                           ))}
@@ -454,7 +768,7 @@ export function DocWorkspace({
                       </div>
                     ) : (
                       <div className="pt-2 border-t border-zinc-800/80 text-[11px] text-rose-400">
-                        未检测到绑定的参考图路径，请在下方提示词组头补充反引号图片路径。
+                        未检测到绑定的参考图路径或表格映射，请补充反引号路径或在参考图表中写明 图片 1 与资产/镜号（如 k01 / CH002）。
                       </div>
                     )}
                   </div>
@@ -486,6 +800,7 @@ export function DocWorkspace({
                   onChange={(e) => {
                     const next = s1Rows.map((r, i) => (i === idx ? { ...r, value: e.target.value } : r));
                     setContent(applyS1TableToMarkdown(content, next));
+                    setDirty(true);
                   }}
                   className="w-full h-8 bg-[#09090B] border border-zinc-800 rounded px-2.5 text-sm text-zinc-100 focus:outline-none focus:border-amber-500"
                 />
@@ -497,7 +812,10 @@ export function DocWorkspace({
         <textarea
           value={content}
           readOnly={viewerMode}
-          onChange={(e) => setContent(e.target.value)}
+          onChange={(e) => {
+            setContent(e.target.value);
+            setDirty(true);
+          }}
           rows={18}
           spellCheck={false}
           className="w-full rounded-lg bg-[#111114] border border-zinc-800 p-4 font-mono text-[13px] leading-relaxed text-zinc-100 focus:outline-none focus:border-amber-500"
@@ -616,47 +934,95 @@ interface StoryboardCsvViewProps {
 }
 
 export function StoryboardCsvView({ project, files, viewerMode, onSaveVersion }: StoryboardCsvViewProps) {
-  const csvFiles = useMemo(() => files.filter((f) => f.ext === '.csv'), [files]);
-  const [selectedRel, setSelectedRel] = useState(csvFiles[0]?.rel || '');
+  const boardFiles = useMemo(
+    () =>
+      files
+        .filter((f) => !f.rel.startsWith('03_分镜/图/') && (f.ext === '.csv' || f.ext === '.md'))
+        .sort((a, b) => Number(b.name.includes('分镜')) - Number(a.name.includes('分镜')) || b.mtime - a.mtime),
+    [files],
+  );
+  const [selectedRel, setSelectedRel] = useState(boardFiles[0]?.rel || '');
   const [raw, setRaw] = useState('');
   const [viewMode, setViewMode] = useState<'table' | 'raw'>('table');
   const [dirty, setDirty] = useState(false);
+  const [externalChanged, setExternalChanged] = useState(false);
+
+  const loadedKeyRef = useRef('');
+  const dirtyRef = useRef(false);
+  dirtyRef.current = dirty;
+
+  const selectedMtime = useMemo(
+    () => boardFiles.find((f) => f.rel === selectedRel)?.mtime ?? 0,
+    [boardFiles, selectedRel],
+  );
+  const isMd = selectedRel.toLowerCase().endsWith('.md');
 
   useEffect(() => {
-    if (csvFiles.length && !csvFiles.some((f) => f.rel === selectedRel)) {
-      setSelectedRel(csvFiles[0].rel);
+    if (boardFiles.length && !boardFiles.some((f) => f.rel === selectedRel)) {
+      setSelectedRel(boardFiles[0].rel);
+    } else if (!boardFiles.length) {
+      setSelectedRel('');
     }
-  }, [csvFiles, selectedRel]);
+  }, [boardFiles, selectedRel]);
+
+  async function pullBoardFile(force = false) {
+    if (!selectedRel) {
+      setRaw('');
+      setDirty(false);
+      setExternalChanged(false);
+      loadedKeyRef.current = '';
+      return;
+    }
+    const key = `${project}::${selectedRel}`;
+    const isSame = loadedKeyRef.current === key;
+    if (!force && isSame && dirtyRef.current) {
+      setExternalChanged(true);
+      return;
+    }
+    try {
+      const d = await apiGet<{ rel: string; content: string }>(
+        `/api/projects/${encodeURIComponent(project)}/file?rel=${encodeURIComponent(selectedRel)}`,
+      );
+      setRaw(d.content);
+      setDirty(false);
+      setExternalChanged(false);
+      loadedKeyRef.current = key;
+    } catch {
+      // ignore transient error
+    }
+  }
 
   useEffect(() => {
-    if (!selectedRel) return;
-    let cancelled = false;
-    apiGet<{ rel: string; content: string }>(
-      `/api/projects/${encodeURIComponent(project)}/file?rel=${encodeURIComponent(selectedRel)}`,
-    )
-      .then((d) => {
-        if (!cancelled) {
-          setRaw(d.content);
-          setDirty(false);
-        }
-      })
-      .catch(() => {});
-    return () => {
-      cancelled = true;
-    };
-  }, [project, selectedRel, files]);
+    pullBoardFile(false);
+  }, [project, selectedRel, selectedMtime]);
 
-  const rows = useMemo(() => raw.split(/\r?\n/).filter((l) => l.trim().length > 0).map((l) => l.split(',')), [raw]);
-  const headers = rows[0] || [];
-  const bodyRows = rows.slice(1);
+  const mdTable = useMemo(() => (isMd ? extractFirstStoryboardMdTable(raw) : null), [isMd, raw]);
+  const csvRows = useMemo(
+    () => (!isMd ? raw.split(/\r?\n/).filter((l) => l.trim().length > 0).map((l) => l.split(',')) : []),
+    [isMd, raw],
+  );
+  const headers = isMd ? mdTable?.headers || [] : csvRows[0] || [];
+  const bodyRows = isMd ? mdTable?.rows || [] : csvRows.slice(1);
 
   const totalSec = useMemo(() => {
-    const durIdx = headers.indexOf('时长(秒)');
+    const durIdx = headers.findIndex((h) => h.includes('时长') || h.includes('秒数'));
     if (durIdx < 0) return null;
-    return bodyRows.reduce((sum, r) => sum + (Number(r[durIdx]) || 0), 0);
+    return bodyRows.reduce((sum, r) => {
+      const m = String(r[durIdx] || '').match(/(\d+(?:\.\d+)?)/);
+      return sum + (m ? Number(m[1]) : 0);
+    }, 0);
   }, [headers, bodyRows]);
 
   function updateCell(rowIdx: number, colIdx: number, val: string) {
+    if (isMd && mdTable) {
+      const cleanVal = val.replace(/\|/g, '｜').replace(/\r?\n/g, ' ');
+      const nextBody = bodyRows.map((r, ri) =>
+        ri === rowIdx ? headers.map((_, ci) => (ci === colIdx ? cleanVal : r[ci] ?? '')) : r,
+      );
+      setRaw(replaceMdTableInRaw(raw, mdTable, nextBody));
+      setDirty(true);
+      return;
+    }
     const cleanVal = val.replace(/,/g, '，').replace(/\r?\n/g, ' ');
     const nextBody = bodyRows.map((r, ri) =>
       ri === rowIdx ? headers.map((_, ci) => (ci === colIdx ? cleanVal : r[ci] ?? '')) : r,
@@ -669,15 +1035,19 @@ export function StoryboardCsvView({ project, files, viewerMode, onSaveVersion }:
   function addEmptyRow() {
     if (!headers.length) return;
     const newRow = headers.map((h) => {
-      if (h === '段号') return 'SEG01';
-      if (h === '生成组号') return 'GRP02';
-      if (h === '镜号') return `s01_k0${bodyRows.length + 1}`;
-      if (h === '时长(秒)') return '4';
-      if (h === '景别') return '中景';
-      if (h === '机位运镜') return '摇';
+      if (h.includes('段号') || h.includes('场号')) return 'SEG01';
+      if (h.includes('生成组') || h.includes('组号')) return 'GRP02';
+      if (h.includes('镜号') || h.includes('镜头')) return `s01_k${String(bodyRows.length + 1).padStart(2, '0')}`;
+      if (h.includes('时长')) return '4';
+      if (h.includes('景别')) return '中景';
+      if (h.includes('运镜') || h.includes('机位')) return '摇';
       return '';
     });
-    setRaw([raw.trim(), newRow.join(',')].join('\n'));
+    if (isMd && mdTable) {
+      setRaw(replaceMdTableInRaw(raw, mdTable, [...bodyRows, newRow]));
+    } else {
+      setRaw([raw.trim(), newRow.join(',')].join('\n'));
+    }
     setDirty(true);
   }
 
@@ -685,7 +1055,7 @@ export function StoryboardCsvView({ project, files, viewerMode, onSaveVersion }:
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
-          {csvFiles.map((f) => (
+          {boardFiles.map((f) => (
             <button
               key={f.rel}
               onClick={() => setSelectedRel(f.rel)}
@@ -700,7 +1070,7 @@ export function StoryboardCsvView({ project, files, viewerMode, onSaveVersion }:
           ))}
           {totalSec !== null && (
             <span className="text-xs text-zinc-400 font-mono tabular-nums ml-2">
-              {bodyRows.length} 镜 · 累计 {totalSec}s
+              {bodyRows.length} 镜 · 累计 {Number.isInteger(totalSec) ? totalSec : totalSec.toFixed(1)}s
             </span>
           )}
         </div>
@@ -709,7 +1079,7 @@ export function StoryboardCsvView({ project, files, viewerMode, onSaveVersion }:
           <div className="inline-flex p-0.5 rounded-md bg-[#111114] border border-zinc-800">
             <button
               onClick={() => setViewMode('table')}
-              className={`px-2.5 py-1 rounded text-xs ${
+              className={`px-2.5 py-1 rounded text-xs whitespace-nowrap ${
                 viewMode === 'table' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400'
               }`}
             >
@@ -717,26 +1087,29 @@ export function StoryboardCsvView({ project, files, viewerMode, onSaveVersion }:
             </button>
             <button
               onClick={() => setViewMode('raw')}
-              className={`px-2.5 py-1 rounded text-xs ${
+              className={`px-2.5 py-1 rounded text-xs whitespace-nowrap ${
                 viewMode === 'raw' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400'
               }`}
             >
-              CSV 原文
+              {isMd ? 'Markdown 原文' : 'CSV 原文'}
             </button>
           </div>
 
-          {!viewerMode && (
+          {!viewerMode && selectedRel && (
             <>
-              <button
-                onClick={addEmptyRow}
-                className="h-8 px-3 inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-[#111114] hover:bg-zinc-800 text-xs text-zinc-200 whitespace-nowrap"
-              >
-                <Plus className="w-3.5 h-3.5" /> 加一镜
-              </button>
+              {headers.length > 0 && (
+                <button
+                  onClick={addEmptyRow}
+                  className="h-8 px-3 inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-[#111114] hover:bg-zinc-800 text-xs text-zinc-200 whitespace-nowrap"
+                >
+                  <Plus className="w-3.5 h-3.5" /> 加一镜
+                </button>
+              )}
               <button
                 onClick={async () => {
                   await onSaveVersion(selectedRel, raw, 'S5', '分镜/生成组表行内修订');
                   setDirty(false);
+                  setExternalChanged(false);
                 }}
                 className={`h-8 px-3.5 inline-flex items-center gap-1.5 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
                   dirty
@@ -752,7 +1125,36 @@ export function StoryboardCsvView({ project, files, viewerMode, onSaveVersion }:
         </div>
       </div>
 
-      {viewMode === 'raw' ? (
+      {externalChanged && (
+        <div className="px-3.5 py-2.5 rounded-md border border-amber-700/70 bg-amber-950/30 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-amber-200">
+            磁盘上的 <span className="font-mono">{selectedRel}</span> 已有外部更新，已锁定当前未保存分镜草稿以防丢字。
+          </span>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => pullBoardFile(true)}
+              className="h-7 px-2.5 inline-flex items-center gap-1 rounded bg-amber-500 hover:bg-amber-400 text-zinc-950 font-semibold whitespace-nowrap"
+            >
+              <RefreshCw className="w-3 h-3" />
+              拉取最新覆盖草稿
+            </button>
+            <button
+              type="button"
+              onClick={() => setExternalChanged(false)}
+              className="h-7 px-2.5 rounded border border-zinc-700 text-zinc-300 hover:bg-zinc-800 whitespace-nowrap"
+            >
+              继续编辑草稿
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!selectedRel ? (
+        <div className="py-12 text-center rounded-lg border border-dashed border-zinc-800 text-xs text-zinc-500">
+          03_分镜/ 尚无 .csv 或 .md 分镜表文件，请先导入剧目或派发 Agent 生成。
+        </div>
+      ) : viewMode === 'raw' || headers.length === 0 ? (
         <textarea
           value={raw}
           readOnly={viewerMode}
@@ -760,7 +1162,8 @@ export function StoryboardCsvView({ project, files, viewerMode, onSaveVersion }:
             setRaw(e.target.value);
             setDirty(true);
           }}
-          rows={16}
+          rows={18}
+          spellCheck={false}
           className="w-full rounded-lg bg-[#111114] border border-zinc-800 p-4 font-mono text-xs leading-relaxed text-zinc-100 focus:outline-none focus:border-amber-500"
         />
       ) : (
@@ -779,8 +1182,8 @@ export function StoryboardCsvView({ project, files, viewerMode, onSaveVersion }:
               {bodyRows.map((r, ri) => (
                 <tr key={ri} className="hover:bg-zinc-900/40">
                   {headers.map((h, ci) => {
-                    const isNum = h.includes('时长') || h.includes('字数');
-                    const isWide = h.includes('画面动作') || h.includes('台词') || h.includes('时间落点');
+                    const isNum = h.includes('时长') || h.includes('字数') || h.includes('秒数');
+                    const isWide = h.includes('画面') || h.includes('动作') || h.includes('台词') || h.includes('时间落点');
                     return (
                       <td key={ci} className="p-1.5 align-top">
                         <input

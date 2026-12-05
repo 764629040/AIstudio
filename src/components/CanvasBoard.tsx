@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Star, RotateCcw, Upload, Send, Maximize2, X, Image as ImageIcon, Pencil, FolderPlus } from 'lucide-react';
 import { mediaUrl, type ReclassifyPayload } from '../api.ts';
 import AssetReclassifyModal from './AssetReclassifyModal.tsx';
@@ -10,6 +10,8 @@ interface CanvasBoardProps {
   files: FileEntry[];
   stars: Record<string, StarAdoption>;
   assetMeta?: Record<string, AssetMetaEntry>;
+  aspectRatio?: '16:9' | '9:16' | 'auto';
+  aspectLabel?: string;
   viewerMode: boolean;
   onStar: (groupKey: string, rel: string) => void;
   onReject: (rel: string, fixRequest: string) => void;
@@ -23,10 +25,12 @@ function StudioImage({
   src,
   alt,
   aspectClass,
+  autoFit = false,
 }: {
   src: string;
   alt: string;
   aspectClass: string;
+  autoFit?: boolean;
 }) {
   const [failed, setFailed] = useState(false);
 
@@ -40,13 +44,13 @@ function StudioImage({
   }
 
   return (
-    <div className={`${aspectClass} w-full bg-black overflow-hidden`}>
+    <div className={`${aspectClass} w-full bg-black overflow-hidden flex items-center justify-center`}>
       <img
         src={src}
         alt={alt}
         referrerPolicy="no-referrer"
         onError={() => setFailed(true)}
-        className="w-full h-full object-cover"
+        className={autoFit ? 'w-full max-h-[320px] object-contain' : 'w-full h-full object-contain'}
       />
     </div>
   );
@@ -58,6 +62,8 @@ export default function CanvasBoard({
   files,
   stars,
   assetMeta = {},
+  aspectRatio = 'auto',
+  aspectLabel = '',
   viewerMode,
   onStar,
   onReject,
@@ -72,6 +78,11 @@ export default function CanvasBoard({
   const [rejectNote, setRejectNote] = useState('');
   const [genPrompt, setGenPrompt] = useState('');
   const [uploadSubDir, setUploadSubDir] = useState(stepId === 'S4' ? '02_资产/角色' : '03_分镜/图');
+  const [ratioMode, setRatioMode] = useState<'auto' | '16:9' | '9:16'>(aspectRatio);
+
+  useEffect(() => {
+    setRatioMode(aspectRatio);
+  }, [aspectRatio, project]);
 
   const imgFiles = files.filter((f) => ['.png', '.jpg', '.jpeg', '.webp'].includes(f.ext));
 
@@ -94,12 +105,36 @@ export default function CanvasBoard({
             {stepId === 'S4' ? '资产参考图并排对比画布' : '分镜关键帧并排对比画布'}
           </h3>
           <p className="text-xs text-zinc-400 mt-1">
-            同组多版直接并排审图，点击「采用」自动回写画布台账并标出下游待复审，点击「退回」派发给本地反重力重画。
+            同组多版并排审图（原比例完整呈现不裁剪），点击「采用」自动回写画布台账，点击「退回」派发给本地 Agent 重画。
+            {stepId === 'S6' && aspectLabel ? ` · 立项画幅：${aspectLabel}` : ''}
           </p>
         </div>
 
-        {!viewerMode && (
-          <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {stepId === 'S6' && (
+            <div className="inline-flex p-0.5 rounded-md bg-[#111114] border border-zinc-800">
+              {(
+                [
+                  ['auto', '原比例'],
+                  ['16:9', '16:9 横屏'],
+                  ['9:16', '9:16 竖屏'],
+                ] as const
+              ).map(([m, label]) => (
+                <button
+                  key={m}
+                  type="button"
+                  onClick={() => setRatioMode(m)}
+                  className={`px-2.5 py-1 rounded text-[11px] transition-colors whitespace-nowrap ${
+                    ratioMode === m ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+          {!viewerMode && (
+            <>
             {stepId === 'S4' && onOpenAppendImport && (
               <button
                 type="button"
@@ -137,8 +172,9 @@ export default function CanvasBoard({
                 }}
               />
             </label>
-          </div>
-        )}
+            </>
+          )}
+        </div>
       </div>
 
       {!viewerMode && (
@@ -186,8 +222,26 @@ export default function CanvasBoard({
         <div className="space-y-8">
           {Object.entries(groups).map(([groupKey, list]) => {
             const adopted = stars?.[groupKey]?.rel;
-            const isLandscapeGroup = groupKey.startsWith('SCN');
-            const aspectClass = stepId === 'S6' ? 'aspect-[9/16]' : isLandscapeGroup ? 'aspect-video' : 'aspect-[3/4]';
+            const isLandscapeGroup = groupKey.startsWith('SCN') || groupKey.startsWith('SC');
+            const isS6Landscape = stepId === 'S6' && ratioMode !== '9:16';
+            const aspectClass =
+              stepId === 'S6'
+                ? ratioMode === '16:9'
+                  ? 'aspect-video'
+                  : ratioMode === '9:16'
+                    ? 'aspect-[9/16]'
+                    : 'min-h-[180px]'
+                : isLandscapeGroup
+                  ? 'aspect-video'
+                  : 'aspect-[3/4]';
+            const gridColsClass =
+              stepId === 'S6'
+                ? isS6Landscape
+                  ? 'grid-cols-1 md:grid-cols-2 lg:grid-cols-3'
+                  : 'grid-cols-2 lg:grid-cols-4'
+                : isLandscapeGroup
+                  ? 'grid-cols-1 md:grid-cols-2'
+                  : 'grid-cols-2 lg:grid-cols-4';
 
             return (
               <div key={groupKey} className="space-y-3">
@@ -212,7 +266,7 @@ export default function CanvasBoard({
                   </div>
                 </div>
 
-                <div className={`grid gap-4 ${isLandscapeGroup ? 'grid-cols-1 md:grid-cols-2' : 'grid-cols-2 lg:grid-cols-4'}`}>
+                <div className={`grid gap-4 ${gridColsClass}`}>
                   {list.map((img) => {
                     const isStar = adopted === img.rel;
                     const src = `${mediaUrl(project, img.rel)}?t=${img.mtime}`;
@@ -226,7 +280,12 @@ export default function CanvasBoard({
                         }`}
                       >
                         <div className="relative group">
-                          <StudioImage src={src} alt={img.name} aspectClass={aspectClass} />
+                          <StudioImage
+                            src={src}
+                            alt={img.name}
+                            aspectClass={aspectClass}
+                            autoFit={stepId === 'S6' && ratioMode === 'auto'}
+                          />
                           <div className="absolute inset-x-0 bottom-0 h-16 bg-gradient-to-t from-black/80 via-black/35 to-transparent pointer-events-none" />
                           <button
                             onClick={() => setZoomImg({ src, name: img.name })}

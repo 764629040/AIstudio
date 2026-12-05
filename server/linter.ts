@@ -1,7 +1,7 @@
 /**
  * 16-审核.md 代码级机械校验器（TypeScript 类型包装，底层共享 server/linter-core.mjs）
  */
-import { runStepLintCore } from './linter-core.mjs';
+import { runStepLintCore, selectLatestFilesByLogicalUnit, parseMarkdownTables } from './linter-core.mjs';
 
 export interface LintIssue {
   code: string;
@@ -16,6 +16,7 @@ export interface LintReport {
   step: string;
   passed: boolean;
   issues: LintIssue[];
+  checkedFiles?: string[];
 }
 
 export type S7Protocol = 'doubao-five-part' | 'compact';
@@ -30,3 +31,12 @@ export function runStepLint(params: {
 }): LintReport {
   return runStepLintCore(params) as LintReport;
 }
+
+export function pickLatestLogicalUnitFiles<T extends { name: string; rel: string; ext: string; mtime?: number }>(
+  files: T[],
+  step: string,
+): T[] {
+  return selectLatestFilesByLogicalUnit(files, step) as T[];
+}
+
+export { parseMarkdownTables };

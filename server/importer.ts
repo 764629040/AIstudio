@@ -161,14 +161,23 @@ export function classifyImportedFile(innerRel: string, buffer: Buffer): Classifi
       return make(dest, 'S6', 'matched', 'S6 分镜关键帧', '已自动载入 S6 分镜图对比画布');
     }
     if (ext === '.csv') {
-      return make(cleanRel, 'S5', 'matched', 'S5 分镜表/生成组表', '已自动载入 S5 16 列分镜表格并运行机审');
+      return make(cleanRel, 'S5', 'matched', 'S5 分镜表/生成组表', '已自动载入 S5 分镜表格并运行机审');
+    }
+    if (
+      ext === '.md' &&
+      (baseName.includes('分镜') ||
+        baseName.includes('镜表') ||
+        baseName.includes('生成组') ||
+        (sampleText.includes('|') && (sampleText.includes('镜号') || sampleText.includes('景别') || sampleText.includes('画面'))))
+    ) {
+      return make(cleanRel, 'S5', 'matched', 'S5 分镜表 (Markdown)', '已自动载入 S5 Markdown 分镜表格并运行机审');
     }
     return make(
       cleanRel,
       'S5',
       'recorded',
       'S5/S6 分镜辅助说明',
-      '位于 03_分镜/ 的辅助文稿，暂未直接映射进 CSV 表格，已原位留档',
+      '位于 03_分镜/ 的辅助文稿，暂未直接映射进表格，已原位留档',
     );
   }
 
@@ -289,15 +298,23 @@ export function classifyImportedFile(innerRel: string, buffer: Buffer): Classifi
       return make(`01_剧本/${destName}`, 'S2', 'matched', 'S2 故事骨架', '识别为故事大纲/骨架，已自动归入 S2');
     }
 
-    const looksLikeScript =
-      baseName.includes('剧本') ||
-      baseName.includes('台本') ||
-      baseName.includes('正文') ||
-      /ep0?\d+|第[一二三四五六七八九十\d]+集/i.test(baseName) ||
-      /第[一二三四五六七八九十\d]+场|配音稿[：:]|阅读稿[：:]/.test(sampleText);
-    if (looksLikeScript) {
-      const destName = baseName.includes('剧本') ? baseName : `ep01_剧本_${baseName.replace(/\.txt$/i, '.md')}`;
-      return make(`01_剧本/${destName}`, 'S3', 'matched', 'S3 短剧剧本', '识别为短剧剧情/台本，已自动归入 S3 剧本工作区');
+    const looksLikePrompt =
+      baseName.includes('提示词') ||
+      baseName.includes('prompt') ||
+      sampleText.includes('## GRP') ||
+      sampleText.includes('提交模型的 Prompt') ||
+      sampleText.includes('【全局基因】');
+    if (looksLikePrompt && !baseName.includes('资产提示词')) {
+      return make(`04_视频/${baseName}`, 'S7', 'matched', 'S7 视频提示词单', '识别为视频生成提示词，已自动归入 S7');
+    }
+
+    const looksLikeStoryboardMd =
+      baseName.includes('分镜') ||
+      baseName.includes('镜表') ||
+      baseName.includes('生成组') ||
+      (sampleText.includes('|') && (sampleText.includes('镜号') || sampleText.includes('生成组号')));
+    if (looksLikeStoryboardMd) {
+      return make(`03_分镜/${baseName}`, 'S5', 'matched', 'S5 分镜表 (Markdown)', '识别为 Markdown 分镜表，已自动归入 S5');
     }
 
     const looksLikeAsset =
@@ -312,13 +329,15 @@ export function classifyImportedFile(innerRel: string, buffer: Buffer): Classifi
       return make(`02_资产/${destName}`, 'S4', 'matched', 'S4 资产/人设文档', '识别为角色/场景资产设定，已自动归入 S4');
     }
 
-    const looksLikePrompt =
-      baseName.includes('提示词') ||
-      baseName.includes('prompt') ||
-      sampleText.includes('## GRP') ||
-      sampleText.includes('【全局基因】');
-    if (looksLikePrompt) {
-      return make(`04_视频/${baseName}`, 'S7', 'matched', 'S7 视频提示词单', '识别为视频生成提示词，已自动归入 S7');
+    const looksLikeScript =
+      baseName.includes('剧本') ||
+      baseName.includes('台本') ||
+      baseName.includes('正文') ||
+      /ep0?\d+|第[一二三四五六七八九十\d]+集/i.test(baseName) ||
+      /第[一二三四五六七八九十\d]+场|配音稿[：:]|阅读稿[：:]/.test(sampleText);
+    if (looksLikeScript) {
+      const destName = baseName.includes('剧本') ? baseName : `ep01_剧本_${baseName.replace(/\.txt$/i, '.md')}`;
+      return make(`01_剧本/${destName}`, 'S3', 'matched', 'S3 短剧剧本', '识别为短剧剧情/台本，已自动归入 S3 剧本工作区');
     }
 
     return make(

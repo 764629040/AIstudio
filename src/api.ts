@@ -23,6 +23,7 @@ export async function apiPost<T>(url: string, body: unknown): Promise<T> {
 export async function apiUpload(project: string, targetDir: string, file: File): Promise<{ ok: boolean; rel: string }> {
   const fd = new FormData();
   fd.append('targetDir', targetDir);
+  fd.append('fileName', file.name);
   fd.append('file', file);
   const res = await fetch(`/api/projects/${encodeURIComponent(project)}/upload`, {
     method: 'POST',

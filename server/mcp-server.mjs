@@ -6,7 +6,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import readline from 'node:readline';
-import { runStepLintCore } from './linter-core.mjs';
+import { runStepLintCore, selectLatestFilesByLogicalUnit } from './linter-core.mjs';
 
 const PRIMARY_ROOT = '/Volumes/SD/VSCode/豆包/AI 短剧';
 const ROOT =
@@ -74,7 +74,7 @@ function inferStepFromDir(targetDir, ext) {
   if (targetDir.startsWith('00_立项')) return 'S1';
   if (targetDir.startsWith('01_剧本')) return 'S3';
   if (targetDir.startsWith('02_资产')) return 'S4';
-  if (targetDir.startsWith('03_分镜')) return ext === '.csv' ? 'S5' : 'S6';
+  if (targetDir.startsWith('03_分镜')) return ext === '.csv' || ext === '.md' ? 'S5' : 'S6';
   if (targetDir.startsWith('04_视频')) return 'S7';
   if (targetDir.startsWith('05_成片')) return 'S8';
   return '';
@@ -201,44 +201,9 @@ function readStateJson(pDir) {
   }
 }
 
-function pickLatestFileForStep(pDir, step) {
+function pickLatestFilesForStep(pDir, step) {
   const files = listFilesRecursive(pDir, pDir);
-  if (step === 'S1') {
-    return (
-      files.find((f) => f.rel.startsWith('00_立项/立项卡_') && f.ext === '.md') ||
-      files.find((f) => f.rel.startsWith('00_立项/') && f.name.includes('立项') && f.ext === '.md')
-    );
-  }
-  if (step === 'S2') {
-    return files.find(
-      (f) => f.rel.startsWith('01_剧本/') && (f.name.includes('骨架') || f.name.includes('大纲')) && ['.md', '.txt'].includes(f.ext),
-    );
-  }
-  if (step === 'S3') {
-    return (
-      files.find((f) => f.rel.startsWith('01_剧本/') && f.name.includes('剧本') && ['.md', '.txt'].includes(f.ext)) ||
-      files.find((f) => f.rel.startsWith('01_剧本/') && !f.name.includes('骨架') && ['.md', '.txt'].includes(f.ext))
-    );
-  }
-  if (step === 'S4') {
-    return (
-      files.find((f) => f.rel.startsWith('02_资产/资产清单_') && f.ext === '.md') ||
-      files.find((f) => f.rel.startsWith('02_资产/') && f.name.includes('资产') && f.ext === '.md')
-    );
-  }
-  if (step === 'S5') {
-    return (
-      files.find((f) => f.rel.startsWith('03_分镜/') && f.name.includes('分镜') && f.ext === '.csv') ||
-      files.find((f) => f.rel.startsWith('03_分镜/') && f.ext === '.csv')
-    );
-  }
-  if (step === 'S7') {
-    return (
-      files.find((f) => f.rel.startsWith('04_视频/') && f.name.includes('提示词') && f.ext === '.md') ||
-      files.find((f) => f.rel.startsWith('04_视频/') && f.ext === '.md')
-    );
-  }
-  return undefined;
+  return selectLatestFilesByLogicalUnit(files, step);
 }
 
 function handleToolCall(name, args = {}) {
@@ -283,35 +248,43 @@ function handleToolCall(name, args = {}) {
     const step = String(args.step || '').toUpperCase();
     const state = readStateJson(pDir);
     const s7Protocol = state.s7Protocol === 'compact' ? 'compact' : 'doubao-five-part';
-    let rel = '';
+    const rootOk = path.resolve(ROOT) === path.resolve(PRIMARY_ROOT);
+    let targetRels = [];
     if (args.file_rel) {
       try {
         const abs = safeResolve(pDir, String(args.file_rel));
         if (!fs.existsSync(abs)) return { error: `找不到文件：${args.file_rel}` };
-        rel = path.relative(pDir, abs).replace(/\\/g, '/');
+        targetRels = [path.relative(pDir, abs).replace(/\\/g, '/')];
       } catch (e) {
         return { error: e.message };
       }
     } else {
-      const picked = pickLatestFileForStep(pDir, step);
-      rel = picked?.rel || '';
+      targetRels = pickLatestFilesForStep(pDir, step).map((f) => f.rel);
     }
-    const content = rel ? fs.readFileSync(path.join(pDir, rel), 'utf8') : '';
-    const report = runStepLintCore({
-      step,
-      filePath: rel,
-      content,
-      rootOk: path.resolve(ROOT) === path.resolve(PRIMARY_ROOT),
-      strictPrimary: false,
-      s7Protocol,
-    });
+
+    const mergedIssues = [];
+    for (const rel of targetRels) {
+      const content = fs.readFileSync(path.join(pDir, rel), 'utf8');
+      const rep = runStepLintCore({
+        step,
+        filePath: rel,
+        content,
+        rootOk,
+        strictPrimary: false,
+        s7Protocol,
+      });
+      mergedIssues.push(...rep.issues);
+    }
+
     return {
       ok: true,
       project: args.project,
       step,
-      file: rel || '(该步骤尚未产出文件)',
+      file: targetRels.length === 1 ? targetRels[0] : targetRels.length > 1 ? `已批量审核 ${targetRels.length} 个最新版本` : '(该步骤尚未产出文件)',
+      checkedFiles: targetRels,
       s7Protocol,
-      ...report,
+      passed: mergedIssues.length === 0,
+      issues: mergedIssues,
     };
   }
 

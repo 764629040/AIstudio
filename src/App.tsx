@@ -678,7 +678,10 @@ export default function App() {
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex items-center gap-2 text-xs font-semibold text-rose-300">
                         <ShieldAlert className="w-4 h-4" />
-                        机审闸门拦截：{stepLint.issues.length} 条硬规则未过（不过审不放行）
+                        机审闸门拦截：{stepLint.issues.length} 条硬规则未过
+                        {stepLint.checkedFiles && stepLint.checkedFiles.length > 1
+                          ? `（已批量核查 ${stepLint.checkedFiles.length} 个最新版本）`
+                          : '（不过审不放行）'}
                       </div>
                       {!viewerMode && (
                         <button
@@ -809,6 +812,8 @@ export default function App() {
                       files={stepFiles}
                       stars={projData.state.stars || {}}
                       assetMeta={projData.state.assetMeta || {}}
+                      aspectRatio={projData.aspectRatio}
+                      aspectLabel={projData.aspectLabel}
                       viewerMode={viewerMode}
                       onStar={handleStar}
                       onReject={(rel, fix) =>
@@ -858,6 +863,8 @@ export default function App() {
                     files={stepFiles.filter((f) => f.rel.startsWith('03_分镜/图/'))}
                     stars={projData.state.stars || {}}
                     assetMeta={projData.state.assetMeta || {}}
+                    aspectRatio={projData.aspectRatio}
+                    aspectLabel={projData.aspectLabel}
                     viewerMode={viewerMode}
                     onStar={handleStar}
                     onReject={(rel, fix) =>
@@ -877,6 +884,8 @@ export default function App() {
                       project={activeProject}
                       stepId="S7"
                       files={stepFiles}
+                      allProjectFiles={projData.files}
+                      stars={projData.state.stars || {}}
                       viewerMode={viewerMode}
                       s7Protocol={projData.state.s7Protocol || 'doubao-five-part'}
                       onSwitchS7Protocol={handleSwitchS7Protocol}
