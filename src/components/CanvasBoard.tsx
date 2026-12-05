@@ -1,7 +1,20 @@
-import { useEffect, useState } from 'react';
-import { Star, RotateCcw, Upload, Send, Maximize2, X, Image as ImageIcon, Pencil, FolderPlus } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import {
+  Star,
+  RotateCcw,
+  Upload,
+  Send,
+  Maximize2,
+  X,
+  Image as ImageIcon,
+  Pencil,
+  FolderPlus,
+  MoreHorizontal,
+  Sparkles,
+} from 'lucide-react';
 import { mediaUrl, type ReclassifyPayload } from '../api.ts';
 import AssetReclassifyModal from './AssetReclassifyModal.tsx';
+import InfoHint from './InfoHint.tsx';
 import type { AssetMetaEntry, FileEntry, StarAdoption } from '../types.ts';
 
 interface CanvasBoardProps {
@@ -81,6 +94,19 @@ export default function CanvasBoard({
   const [editAssetTarget, setEditAssetTarget] = useState<FileEntry | null>(null);
   const [rejectNote, setRejectNote] = useState('');
   const [genPrompt, setGenPrompt] = useState('');
+  const [genBarOpen, setGenBarOpen] = useState(false);
+  const [canvasMoreOpen, setCanvasMoreOpen] = useState(false);
+  const canvasMoreRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!canvasMoreOpen) return;
+    const onDown = (e: PointerEvent) => {
+      if (canvasMoreRef.current?.contains(e.target as Node)) return;
+      setCanvasMoreOpen(false);
+    };
+    document.addEventListener('pointerdown', onDown, true);
+    return () => document.removeEventListener('pointerdown', onDown, true);
+  }, [canvasMoreOpen]);
   const [uploadSubDir, setUploadSubDir] = useState(stepId === 'S4' ? '02_资产/角色' : '03_分镜/图');
   const [ratioMode, setRatioMode] = useState<'auto' | '16:9' | '9:16'>(aspectRatio);
 
@@ -101,17 +127,180 @@ export default function CanvasBoard({
     groups[k].sort((a, b) => a.name.localeCompare(b.name));
   }
 
+  const hasImages = Object.keys(groups).length > 0;
+
+  const renderMoreMenu = () => {
+    if (viewerMode || stepId !== 'S4') return null;
+    return (
+      <div ref={canvasMoreRef} className="relative group/canvasmore">
+        <button
+          type="button"
+          onClick={() => setCanvasMoreOpen((v) => !v)}
+          aria-label="更多上传选项（批量追加资产文件夹、上传分类目录）"
+          className="h-8 px-2.5 inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-[#111116] hover:bg-zinc-900 text-xs text-zinc-400 hover:text-zinc-200 whitespace-nowrap transition-colors"
+        >
+          <MoreHorizontal className="w-3.5 h-3.5" />
+          更多
+        </button>
+        {!canvasMoreOpen && (
+          <div
+            role="tooltip"
+            className="pointer-events-none opacity-0 group-hover/canvasmore:opacity-100 transition-opacity duration-150 absolute right-0 bottom-full mb-1.5 z-40 px-2.5 py-1.5 rounded-md border border-zinc-700 bg-[#0B0C11] text-[11px] text-zinc-300 shadow-xl whitespace-nowrap"
+          >
+            内含：上传分类目录 · 批量追加资产文件夹
+          </div>
+        )}
+        {canvasMoreOpen && (
+          <div className="absolute right-0 mt-1.5 z-50 w-60 rounded-lg border border-zinc-700 bg-[#111116] shadow-2xl p-2.5 space-y-2.5 text-xs">
+              <div className="space-y-1">
+                <label className="block text-[11px] text-zinc-400">上传存放分类目录</label>
+                <select
+                  value={uploadSubDir}
+                  onChange={(e) => setUploadSubDir(e.target.value)}
+                  aria-label="选择上传分类目录"
+                  className="w-full h-8 bg-[#0B0C11] border border-zinc-700 rounded-md px-2 text-xs text-zinc-200 focus:outline-none focus:border-amber-500"
+                >
+                  <option value="02_资产/角色">放入 02_资产/角色</option>
+                  <option value="02_资产/场景">放入 02_资产/场景</option>
+                  <option value="02_资产/道具">放入 02_资产/道具</option>
+                  <option value="02_资产/动物">放入 02_资产/动物</option>
+                </select>
+              </div>
+              {onOpenAppendImport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setCanvasMoreOpen(false);
+                    onOpenAppendImport();
+                  }}
+                  className="w-full h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-medium text-amber-300 transition-colors"
+                >
+                  <FolderPlus className="w-3.5 h-3.5" />
+                  批量追加资产文件夹
+                </button>
+              )}
+            </div>
+        )}
+      </div>
+    );
+  };
+
+  // S4 无参考图时折叠成单行轻提示条，绝不渲染大空框霸占首屏
+  if (stepId === 'S4' && !hasImages) {
+    return (
+      <section className="space-y-2.5">
+        <div className="px-4 py-2.5 rounded-lg border border-zinc-800/90 bg-[#111218] flex flex-wrap items-center justify-between gap-3 select-none">
+          <div className="flex items-center gap-2 min-w-0">
+            <ImageIcon className="w-4 h-4 text-zinc-500 shrink-0" />
+            <span className="text-xs font-medium text-zinc-200">参考图对比</span>
+            <InfoHint
+              title="资产参考图并排对比"
+              lines={[
+                '同组多版参考图上传或生成后会在此自动展开并排对比。',
+                '点击「采用此版」自动锁定为定稿图，点击「退回」派发给助手重画。',
+              ]}
+            />
+            <span className="text-xs text-zinc-500">· 还没有参考图</span>
+          </div>
+
+          {!viewerMode && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <label className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer whitespace-nowrap transition-colors">
+                <Upload className="w-3.5 h-3.5" />
+                导入本地图
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) onUpload(uploadSubDir, file);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+              <button
+                type="button"
+                onClick={() => setGenBarOpen((v) => !v)}
+                className={`h-8 inline-flex items-center gap-1.5 px-3 rounded-md text-xs font-medium whitespace-nowrap transition-colors ${
+                  genBarOpen
+                    ? 'bg-amber-500 text-zinc-950 font-semibold'
+                    : 'border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300'
+                }`}
+              >
+                <Sparkles className="w-3.5 h-3.5" />
+                交给 AI 生成
+              </button>
+              {renderMoreMenu()}
+            </div>
+          )}
+        </div>
+
+        {!viewerMode && genBarOpen && (
+          <div className="px-4 py-3 rounded-lg border border-zinc-800 bg-[#0E1017] flex flex-wrap items-center gap-2">
+            <input
+              value={genPrompt}
+              onChange={(e) => setGenPrompt(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && genPrompt.trim()) {
+                  onRequestGen(genPrompt.trim());
+                  setGenPrompt('');
+                  setGenBarOpen(false);
+                }
+              }}
+              placeholder="描述想生成的角色或场景参考图（例：CH001 陈九半身照，冷暖对比，出 2 张）"
+              className="flex-1 min-w-[200px] h-9 rounded-md px-3 text-xs spotlight-input"
+            />
+            <button
+              type="button"
+              disabled={!genPrompt.trim()}
+              onClick={() => {
+                if (genPrompt.trim()) {
+                  onRequestGen(genPrompt.trim());
+                  setGenPrompt('');
+                  setGenBarOpen(false);
+                }
+              }}
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold whitespace-nowrap"
+            >
+              <Send className="w-3.5 h-3.5" />
+              发送生图
+            </button>
+            {agentStatus === 'idle' && onOpenMcpGuide && (
+              <button
+                type="button"
+                onClick={onOpenMcpGuide}
+                className="text-[11px] text-amber-400 hover:text-amber-300 underline underline-offset-2 whitespace-nowrap"
+              >
+                接入本地助手 →
+              </button>
+            )}
+          </div>
+        )}
+      </section>
+    );
+  }
+
   return (
-    <section className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-zinc-800/80 select-none">
-        <div className="min-w-0">
+    <section className="space-y-5">
+      <div className="flex flex-wrap items-center justify-between gap-4 pb-3 border-b border-zinc-800/80 select-none">
+        <div className="flex items-center gap-2 min-w-0 flex-wrap">
           <h3 className="text-base font-semibold text-zinc-100">
-            {stepId === 'S4' ? '资产参考图并排对比画布' : '分镜关键帧并排对比画布'}
+            {stepId === 'S4' ? '资产参考图并排对比' : '分镜关键帧并排对比'}
           </h3>
-          <p className="text-xs text-zinc-400 mt-1">
-            同组多版并排审图（原比例完整呈现不裁剪），点击「采用」自动回写画布台账，点击「退回」派发给本地 Agent 重画。
-            {stepId === 'S6' && aspectLabel ? ` · 立项画幅：${aspectLabel}` : ''}
-          </p>
+          <InfoHint
+            title={stepId === 'S4' ? '资产参考图对比' : '分镜关键帧对比'}
+            lines={[
+              '同组多版原比例并排审图，不裁剪构图。',
+              '点击「采用此版」自动回写定稿台账，点击「退回」可写明修改点重画。',
+            ]}
+          />
+          <span className="text-xs font-mono tabular-nums text-zinc-400">
+            {imgFiles.length} 张 · {Object.keys(groups).length} 组
+          </span>
+          {stepId === 'S6' && aspectLabel && (
+            <span className="text-xs font-mono text-zinc-500">· {aspectLabel}</span>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -139,107 +328,83 @@ export default function CanvasBoard({
           )}
           {!viewerMode && (
             <>
-            {stepId === 'S4' && onOpenAppendImport && (
+              <label className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer whitespace-nowrap shrink-0 transition-colors">
+                <Upload className="w-3.5 h-3.5" />
+                导入本地图
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0];
+                    if (file) onUpload(stepId === 'S4' ? uploadSubDir : '03_分镜/图', file);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
               <button
                 type="button"
-                onClick={onOpenAppendImport}
-                className="h-9 inline-flex items-center gap-1.5 px-3 rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-medium text-amber-300 whitespace-nowrap shrink-0 transition-colors"
+                onClick={() => setGenBarOpen((v) => !v)}
+                className="h-8 inline-flex items-center gap-1.5 px-3 rounded-md border border-amber-500/40 bg-amber-500/10 hover:bg-amber-500/20 text-xs font-medium text-amber-300 whitespace-nowrap shrink-0 transition-colors"
               >
-                <FolderPlus className="w-3.5 h-3.5" />
-                批量追加资产文件夹
+                <Sparkles className="w-3.5 h-3.5" />
+                交给 AI 生成
               </button>
-            )}
-            {stepId === 'S4' && (
-              <select
-                value={uploadSubDir}
-                onChange={(e) => setUploadSubDir(e.target.value)}
-                aria-label="选择上传分类目录"
-                className="h-9 bg-[#111114] border border-zinc-800 rounded-md px-2.5 text-xs text-zinc-200 focus:outline-none focus:border-amber-500"
-              >
-                <option value="02_资产/角色">放入 02_资产/角色</option>
-                <option value="02_资产/场景">放入 02_资产/场景</option>
-                <option value="02_资产/道具">放入 02_资产/道具</option>
-                <option value="02_资产/动物">放入 02_资产/动物</option>
-              </select>
-            )}
-            <label className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer whitespace-nowrap shrink-0 transition-colors">
-              <Upload className="w-3.5 h-3.5" />
-              导入本地图
-              <input
-                type="file"
-                accept="image/*"
-                className="hidden"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (file) onUpload(stepId === 'S4' ? uploadSubDir : '03_分镜/图', file);
-                  e.target.value = '';
-                }}
-              />
-            </label>
+              {renderMoreMenu()}
             </>
           )}
         </div>
       </div>
 
-      {!viewerMode && (
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-center gap-2.5">
-            <input
-              value={genPrompt}
-              onChange={(e) => setGenPrompt(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === 'Enter' && genPrompt.trim()) {
-                  onRequestGen(genPrompt.trim());
-                  setGenPrompt('');
-                }
-              }}
-              placeholder={
-                stepId === 'S4'
-                  ? '描述你想生成的角色或场景参考图（例：主角侧面半身照，自然光影，出 2 张对比）'
-                  : '描述需要生成的分镜画面（例：按分镜表生成第 2 镜关键帧，出 2 版对比）'
+      {!viewerMode && genBarOpen && (
+        <div className="flex flex-wrap items-center gap-2">
+          <input
+            value={genPrompt}
+            onChange={(e) => setGenPrompt(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && genPrompt.trim()) {
+                onRequestGen(genPrompt.trim());
+                setGenPrompt('');
+                setGenBarOpen(false);
               }
-              className="flex-1 min-w-[200px] h-10 rounded-md px-3.5 text-sm spotlight-input"
-            />
+            }}
+            placeholder={
+              stepId === 'S4'
+                ? '描述你想生成的角色或场景参考图（例：主角侧面半身照，自然光影，出 2 张对比）'
+                : '描述需要生成的分镜画面（例：按分镜表生成第 2 镜关键帧，出 2 版对比）'
+            }
+            className="flex-1 min-w-[200px] h-9 rounded-md px-3 text-xs spotlight-input"
+          />
+          <button
+            type="button"
+            onClick={() => {
+              if (genPrompt.trim()) {
+                onRequestGen(genPrompt.trim());
+                setGenPrompt('');
+                setGenBarOpen(false);
+              }
+            }}
+            disabled={!genPrompt.trim()}
+            className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold whitespace-nowrap shrink-0"
+          >
+            <Send className="w-3.5 h-3.5" />
+            发送生图
+          </button>
+          {agentStatus === 'idle' && onOpenMcpGuide && (
             <button
-              onClick={() => {
-                if (genPrompt.trim()) {
-                  onRequestGen(genPrompt.trim());
-                  setGenPrompt('');
-                }
-              }}
-              disabled={!genPrompt.trim()}
-              title={!genPrompt.trim() ? '请先在左侧输入想生成的画面描述' : '将生图需求发送给已接入的本地助手'}
-              className="h-10 inline-flex items-center gap-1.5 px-4 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-400 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold whitespace-nowrap shrink-0 transition-colors"
+              type="button"
+              onClick={onOpenMcpGuide}
+              className="text-[11px] text-amber-400 hover:text-amber-300 underline underline-offset-2 whitespace-nowrap shrink-0"
             >
-              <Send className="w-3.5 h-3.5" />
-              交给本地助手生图
+              接入本地助手 →
             </button>
-          </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 select-none">
-            <span>
-              {!genPrompt.trim()
-                ? '按钮未启用：请先在上方输入框写一句想要生成的画面描述。'
-                : '已准备好：点击后将发给本地助手生图，完成后画布会自动刷新。'}
-            </span>
-            {agentStatus === 'idle' && onOpenMcpGuide && (
-              <button
-                type="button"
-                onClick={onOpenMcpGuide}
-                className="text-amber-400 hover:text-amber-300 underline underline-offset-2 whitespace-nowrap shrink-0"
-              >
-                本地助手未连接 · 点此接入我的电脑 →
-              </button>
-            )}
-          </div>
+          )}
         </div>
       )}
 
-      {Object.keys(groups).length === 0 ? (
-        <div className="py-14 px-6 text-center rounded-lg border border-dashed border-zinc-800 bg-[#111114]/60 select-none">
-          <p className="text-sm text-zinc-300">当前还没有参考图</p>
-          <p className="text-xs text-zinc-500 mt-1.5">
-            点击右上角「导入本地图」上传图片，或在上方写下要求交给本地助手生成。
-          </p>
+      {!hasImages ? (
+        <div className="px-4 py-3 rounded-lg border border-zinc-800 bg-[#111114]/60 text-xs text-zinc-400 select-none">
+          还没有图片，点击右上角「导入本地图」或「交给 AI 生成」。
         </div>
       ) : (
         <div className="space-y-8">

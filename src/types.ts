@@ -155,6 +155,7 @@ export interface ProjectDetail {
     stars: Record<string, StarAdoption>;
     stepGates: Record<string, string>;
     exampleFields?: string[];
+    manualFields?: string[];
     assetMeta?: Record<string, AssetMetaEntry>;
   };
   stepStatuses?: Record<string, StepStatus4>;

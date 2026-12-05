@@ -7,7 +7,7 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import chokidar, { type FSWatcher } from 'chokidar';
 import multer from 'multer';
-import { GoogleGenAI } from '@google/genai';
+import { GoogleGenAI, Type } from '@google/genai';
 
 import {
   STEPS,
@@ -1798,7 +1798,11 @@ app.get('/api/projects/:name/state', (req: Request, res: Response) => {
     if (latestS1) {
       const s1Text = readDoc(latestS1.rel);
       const pitchFields = extractPitchFieldsFromText(s1Text);
-      const rawAspect = pitchFields['画幅 / 平台'] || '';
+      const rawAspect = String(pitchFields['画幅 / 平台'] || '')
+        .replace(/[·・]\s*自动保存验证[A-Za-z0-9_-]*/gi, '')
+        .replace(/[^\u4e00-\u9fa5A-Za-z0-9\s:：/×\-（）()·.+]/g, '')
+        .replace(/\s+/g, ' ')
+        .trim();
       aspectLabel = rawAspect;
       if (/16\s*[:：]\s*9|横屏|横版|宽屏|16x9/i.test(rawAspect)) {
         aspectRatio = '16:9';
@@ -1905,8 +1909,10 @@ app.post('/api/projects/:name/file/autosave', (req: Request, res: Response) => {
     if (Array.isArray(confirmedFields) && confirmedFields.length > 0) {
       const stateFile = path.join(pDir, '.pipeline/state.json');
       const state = readJsonSafe<Record<string, unknown>>(stateFile, { dramaName: name, currentStep: 'S1' });
-      const prev = Array.isArray(state.exampleFields) ? (state.exampleFields as string[]) : [];
-      state.exampleFields = prev.filter((f) => !confirmedFields.includes(f));
+      const prevExamples = Array.isArray(state.exampleFields) ? (state.exampleFields as string[]) : [];
+      const prevManual = Array.isArray(state.manualFields) ? (state.manualFields as string[]) : [];
+      state.exampleFields = prevExamples.filter((f) => !confirmedFields.includes(f));
+      state.manualFields = Array.from(new Set([...prevManual, ...confirmedFields]));
       writeJson(stateFile, state);
     }
 
@@ -1918,11 +1924,15 @@ app.post('/api/projects/:name/file/autosave', (req: Request, res: Response) => {
   }
 });
 
-// 一键根据一句话想法补全 S1 立项其余空字段（优先 Gemini，无 Key 时智能生成可确认示例草稿）
+// 一键根据已填核心 4 项交 AI 起草其余 13 项立项设定（绝不覆盖人工已改字段）
 app.post('/api/projects/:name/auto-fill-pitch', async (req: Request, res: Response) => {
   try {
     const name = decodeURIComponent(req.params.name);
-    const { idea = '', rel = '00_立项/立项卡_v01.md' } = req.body as { idea?: string; rel?: string };
+    const { idea = '', rel = '00_立项/立项卡_v01.md', overwriteAiDrafts = false } = req.body as {
+      idea?: string;
+      rel?: string;
+      overwriteAiDrafts?: boolean;
+    };
     const pDir = safeProjectPath(name);
     const full = safeProjectPath(name, rel);
     if (!fs.existsSync(full)) return res.status(404).json({ error: '未找到立项卡文件' });
@@ -1930,6 +1940,22 @@ app.post('/api/projects/:name/auto-fill-pitch', async (req: Request, res: Respon
     const original = fs.readFileSync(full, 'utf8');
     const existingFields = extractPitchFieldsFromText(original);
     const effectiveIdea = idea.trim() || existingFields['组合逻辑（一句）'] || '';
+
+    const stateFile = path.join(pDir, '.pipeline/state.json');
+    const state = readJsonSafe<Record<string, unknown>>(stateFile, { dramaName: name, currentStep: 'S1' });
+    const prevExamples = Array.isArray(state.exampleFields) ? (state.exampleFields as string[]) : [];
+    const prevManual = Array.isArray(state.manualFields) ? (state.manualFields as string[]) : [];
+    const exampleSet = new Set(prevExamples);
+    const manualSet = new Set(prevManual);
+
+    // 已有非空值且不在 exampleFields 里的字段一律视作人工填写，绝不覆盖
+    const CORE_KEYS = new Set(['暂定片名', '组合逻辑（一句）', '集数 × 单集时长', '画幅 / 平台']);
+    for (const [k, rawVal] of Object.entries(existingFields)) {
+      const clean = (rawVal || '').replace(/^\*\*|\*\*$/g, '').trim();
+      if (clean && !exampleSet.has(k)) {
+        manualSet.add(k);
+      }
+    }
 
     let suggested: Record<string, string> = buildStarterPitchFromIdea(name, effectiveIdea);
 
@@ -1939,47 +1965,56 @@ app.post('/api/projects/:name/auto-fill-pitch', async (req: Request, res: Respon
           apiKey: process.env.GEMINI_API_KEY,
           httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
         });
-        const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
-        const prompt = `根据以下短剧片名和一句话想法，补全 17 项短剧立项卡字段，以纯 JSON 对象返回（键名必须严格一致，不要 markdown 代码块，值简洁明了且无星号）：
-片名：${name}
-一句话想法：${effectiveIdea}
-字段键列表：${JSON.stringify(Object.keys(suggested))}`;
+        const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
+        const coreContext = Array.from(CORE_KEYS)
+          .map((k) => `${k}：${existingFields[k] || (k === '暂定片名' ? name : '未填')}`)
+          .join('\n');
+        const prompt = `根据以下短剧核心立项信息，补全其余短剧立项卡字段，以纯 JSON 对象返回（键名必须严格一致，不要 markdown 代码块，值简洁明了且无星号）：\n${coreContext}\n字段键列表：${JSON.stringify(Object.keys(suggested))}`;
         const resp = await ai.models.generateContent({ model: geminiModel, contents: prompt });
         const raw = (resp.text || '').trim().replace(/^```[a-z]*\r?\n?/i, '').replace(/\r?\n?```$/, '');
         const parsed = JSON.parse(raw) as Record<string, string>;
         if (parsed && typeof parsed === 'object') {
-          suggested = { ...suggested, ...parsed, 暂定片名: name };
+          suggested = { ...suggested, ...parsed, 暂定片名: existingFields['暂定片名'] || name };
         }
       } catch {
         // Fallback smoothly to deterministic starter fill
       }
     }
 
-    // 只填补目前为空的字段，保留用户已经写好的内容
+    // 只起草空字段（或明确允许刷新且未被人工改过的 AI 起草字段），绝不覆盖人工已改项与核心 4 项已有值
     const toMerge: Record<string, string> = {};
     const newlyFilled: string[] = [];
     for (const [k, v] of Object.entries(suggested)) {
+      if (manualSet.has(k)) continue;
       const cur = (existingFields[k] || '').replace(/^\*\*|\*\*$/g, '').trim();
-      if (!cur && v) {
+      if (CORE_KEYS.has(k) && cur) continue;
+      const canFill = !cur || (overwriteAiDrafts && exampleSet.has(k));
+      if (canFill && v) {
         toMerge[k] = String(v).replace(/^\*\*|\*\*$/g, '').trim();
-        if (k !== '暂定片名' && k !== '组合逻辑（一句）') newlyFilled.push(k);
+        if (!CORE_KEYS.has(k)) newlyFilled.push(k);
       }
     }
 
     const updated = mergePitchFieldsIntoCard(original, toMerge);
     fs.writeFileSync(full, updated.md, 'utf8');
 
-    const stateFile = path.join(pDir, '.pipeline/state.json');
-    const state = readJsonSafe<Record<string, unknown>>(stateFile, { dramaName: name, currentStep: 'S1' });
-    const prevExamples = Array.isArray(state.exampleFields) ? (state.exampleFields as string[]) : [];
-    const nextExamples = Array.from(new Set([...prevExamples, ...newlyFilled]));
+    const nextExamples = Array.from(new Set([...prevExamples.filter((f) => !manualSet.has(f)), ...newlyFilled]));
+    const nextManual = Array.from(manualSet);
     state.exampleFields = nextExamples;
+    state.manualFields = nextManual;
     writeJson(stateFile, state);
 
     broadcast('fs-change', { event: 'change', project: name, rel, autosave: true, ts: Date.now() });
-    res.json({ ok: true, rel, content: updated.md, filledFields: newlyFilled, exampleFields: nextExamples });
+    res.json({
+      ok: true,
+      rel,
+      content: updated.md,
+      filledFields: newlyFilled,
+      exampleFields: nextExamples,
+      manualFields: nextManual,
+    });
   } catch (e) {
-    res.status(400).json({ error: e instanceof Error ? e.message : '自动补全失败' });
+    res.status(400).json({ error: e instanceof Error ? e.message : '自动起草失败' });
   }
 });
 
@@ -2265,7 +2300,7 @@ app.post('/api/projects/:name/ai-assist', async (req: Request, res: Response) =>
       },
     });
 
-    const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
+    const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
 
     if (mode === 'audit') {
       const response = await ai.models.generateContent({
@@ -2352,6 +2387,151 @@ app.post('/api/projects/:name/upload', upload.single('file'), (req: Request, res
     res.json({ ok: true, rel });
   } catch (e) {
     res.status(400).json({ error: e instanceof Error ? e.message : '上传失败' });
+  }
+});
+
+// S2 多轮故事共创对话：AI 主动追问（想要什么/卡在哪/怎么反转）并实时更新骨架草稿预览（用户点「写回文档」才落盘）
+app.post('/api/projects/:name/s2-brainstorm', async (req: Request, res: Response) => {
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      return res.status(503).json({
+        error: '服务端尚未配置 GEMINI_API_KEY，暂无法连接云端 AI 对话；请在 Settings > Secrets 配置 API Key 后重试。',
+      });
+    }
+    const name = decodeURIComponent(req.params.name);
+    const { messages = [], currentDoc = '' } = req.body as {
+      messages?: { role: 'user' | 'assistant'; text: string }[];
+      currentDoc?: string;
+    };
+    const pDir = safeProjectPath(name);
+    const pitchDir = path.join(pDir, '00_立项');
+    let pitchSummary = '';
+    if (fs.existsSync(pitchDir)) {
+      const pitchFiles = fs.readdirSync(pitchDir).filter((f) => f.endsWith('.md')).sort().reverse();
+      if (pitchFiles[0]) {
+        pitchSummary = fs.readFileSync(path.join(pitchDir, pitchFiles[0]), 'utf8').slice(0, 1500);
+      }
+    }
+
+    const ai = new GoogleGenAI({
+      apiKey: process.env.GEMINI_API_KEY,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+    const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
+
+    const historyText = messages
+      .slice(-12)
+      .map((m) => `${m.role === 'user' ? '导演（用户）' : 'AI 编剧搭档'}：${m.text}`)
+      .join('\n');
+
+    const prompt = `你正在和一位短剧创作者一起打磨《${name}》的 S2 故事骨架。
+【立项卡背景】
+${pitchSummary || '（暂无立项卡详情）'}
+
+【当前 S2 故事骨架文档】
+${currentDoc.slice(0, 2000) || '（尚未定稿）'}
+
+【对话记录】
+${historyText || '（用户刚点开对话，还没说话）'}
+
+请完成两件事并返回严格 JSON：
+1. reply：用口语、轻松、像编剧搭档一样的语气回应用户刚说的想法（2–4 句），并**主动追问 1 个具体问题**帮他破冰（聚焦：想要什么人物反差 / 卡在哪一幕 / 结尾怎么反转）。不要用行业黑话。
+2. followUps：给出 2–3 个用户可以直接点选回答的短句选项（每条 ≤18 字）。
+3. draft：结合立项卡和刚才聊的内容，实时整理出最新的故事骨架草稿（7 个字段全部用自然中文白话填实，不要留占位词或 markdown 符号）：
+   - oneLine（一句话故事）
+   - gate1（门槛1：主角是谁、想要什么、卡在哪）
+   - gate2（门槛2：障碍与冲突升级）
+   - gate3（门槛3：结局怎么反转或收束）
+   - act1（第一段：0–15秒强钩子开场）
+   - act2（第二段：15–60秒冲突升级与拉扯）
+   - act3（第三段：60–90秒高潮反转与留钩）`;
+
+    const response = await ai.models.generateContent({
+      model: geminiModel,
+      contents: prompt,
+      config: {
+        systemInstruction:
+          '你是懂短视频爆款节奏的编剧搭档。善用追问帮新手把模糊念头聊成具体、有反转的短剧故事骨架。',
+        responseMimeType: 'application/json',
+        responseSchema: {
+          type: Type.OBJECT,
+          properties: {
+            reply: { type: Type.STRING },
+            followUps: { type: Type.ARRAY, items: { type: Type.STRING } },
+            draft: {
+              type: Type.OBJECT,
+              properties: {
+                oneLine: { type: Type.STRING },
+                gate1: { type: Type.STRING },
+                gate2: { type: Type.STRING },
+                gate3: { type: Type.STRING },
+                act1: { type: Type.STRING },
+                act2: { type: Type.STRING },
+                act3: { type: Type.STRING },
+              },
+              required: ['oneLine', 'gate1', 'gate2', 'gate3', 'act1', 'act2', 'act3'],
+            },
+          },
+          required: ['reply', 'followUps', 'draft'],
+        },
+      },
+    });
+
+    const raw = (response.text || '{}').trim().replace(/^```[a-z]*\r?\n?/i, '').replace(/\r?\n?```$/, '');
+    const parsed = JSON.parse(raw);
+    res.json({ ok: true, ...parsed });
+  } catch (e) {
+    res.status(500).json({
+      error: e instanceof Error ? e.message : '云端 AI 对话暂时不可用，请稍后重试。',
+    });
+  }
+});
+
+// S8 成片自动汇入：将 04_视频/ 下已生成的视频片段一键汇入 05_成片/
+app.post('/api/projects/:name/import-s7-clips', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const pDir = safeProjectPath(name);
+    const allFiles = listFilesRecursive(pDir, pDir);
+    const s7Clips = allFiles.filter(
+      (f) => f.rel.startsWith('04_视频/') && ['.mp4', '.mov', '.webm'].includes(f.ext),
+    );
+    if (s7Clips.length === 0) {
+      return res.json({ ok: true, imported: [], skipped: 0, message: 'S7 暂无可汇入的视频片段' });
+    }
+    const targetRoot = safeProjectPath(name, '05_成片');
+    fs.mkdirSync(targetRoot, { recursive: true });
+    const imported: string[] = [];
+    let skipped = 0;
+    for (const clip of s7Clips) {
+      const src = safeProjectPath(name, clip.rel);
+      const destName = sanitizeFilename(path.basename(clip.rel));
+      const dest = safeProjectPath(name, '05_成片', destName);
+      if (fs.existsSync(dest)) {
+        skipped += 1;
+        continue;
+      }
+      fs.copyFileSync(src, dest);
+      imported.push(path.posix.join('05_成片', destName));
+    }
+    if (imported.length > 0) {
+      appendChangeLog(
+        pDir,
+        `汇入 ${imported.length} 个 S7 片段`,
+        '汇入成片区',
+        imported.join('、'),
+        'S8 一键汇入 S7 已生成片段',
+        '已同步至 05_成片/',
+      );
+      broadcast('fs-change', { event: 'add', project: name, rel: imported[0], ts: Date.now() });
+    }
+    const message =
+      imported.length > 0
+        ? `已从 S7 汇入 ${imported.length} 段视频到成片区${skipped > 0 ? `（跳过 ${skipped} 段已有文件）` : ''}`
+        : `S7 的 ${skipped} 段视频均已在成片区中`;
+    res.json({ ok: true, imported, skipped, message });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '汇入失败' });
   }
 });
 

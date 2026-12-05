@@ -24,10 +24,21 @@ import {
   ChevronUp,
   History,
   Info,
+  LayoutGrid,
+  List,
+  Layers,
+  Table2,
+  Clapperboard,
+  ArrowRight,
+  FolderInput,
 } from 'lucide-react';
 import { apiGet, apiPost, mediaUrl, type ReclassifyPayload } from '../api.ts';
 import AssetReclassifyModal from './AssetReclassifyModal.tsx';
+import InfoHint from './InfoHint.tsx';
 import MarkdownRenderer from './MarkdownRenderer.tsx';
+import S2BrainstormDrawer from './S2BrainstormDrawer.tsx';
+import S4AssetCardsView from './S4AssetCardsView.tsx';
+import S5StoryboardStudio from './S5StoryboardStudio.tsx';
 import type { AssetMetaEntry, DecisionQuestion, FileEntry, S7Protocol, StarAdoption } from '../types.ts';
 
 function isReferenceOrSpecDoc(rel: string): boolean {
@@ -74,6 +85,7 @@ interface DocWorkspaceProps {
   allProjectFiles?: FileEntry[];
   stars?: Record<string, StarAdoption>;
   exampleFields?: string[];
+  manualFields?: string[];
   focusFieldKey?: string;
   focusFieldNonce?: number;
   agentStatus?: string;
@@ -81,6 +93,7 @@ interface DocWorkspaceProps {
   s1Decisions?: DecisionQuestion[];
   s7Protocol?: S7Protocol;
   onSwitchS7Protocol?: (protocol: S7Protocol) => Promise<void>;
+  onS1ExtrasExpandedChange?: (expanded: boolean) => void;
   onSaveVersion: (rel: string, content: string, stepId: string, reason: string) => Promise<void>;
   onRequestRevise: (file: string, fixRequest: string) => Promise<void>;
   onOpenMcpGuide?: () => void;
@@ -99,6 +112,10 @@ function stripMdFormatting(val: string): string {
     .replace(/^__|__$/g, '')
     .replace(/^`|`$/g, '')
     .trim();
+}
+
+function sanitizePitchMarkdown(md: string): string {
+  return md.replace(/\s*[·・•\-–—]?\s*自动保存验证[A-Za-z0-9_-]*/g, '');
 }
 
 const SPOTLIGHT_CARD_CLASS = 'rounded-xl spotlight-card overflow-hidden';
@@ -649,6 +666,7 @@ export function DocWorkspace({
   allProjectFiles = [],
   stars = {},
   exampleFields = [],
+  manualFields = [],
   focusFieldKey = '',
   focusFieldNonce = 0,
   agentStatus = 'idle',
@@ -656,6 +674,7 @@ export function DocWorkspace({
   s1Decisions = [],
   s7Protocol = 'doubao-five-part',
   onSwitchS7Protocol,
+  onS1ExtrasExpandedChange,
   onSaveVersion,
   onRequestRevise,
   onOpenMcpGuide,
@@ -723,14 +742,25 @@ export function DocWorkspace({
   const [showTechInfoModal, setShowTechInfoModal] = useState(false);
   const [autoFilling, setAutoFilling] = useState(false);
   const [creatingStarter, setCreatingStarter] = useState(false);
+  const [reviseEngine, setReviseEngine] = useState<'cloud' | 'local'>('cloud');
 
   // S1 默认表单，其余步骤默认渲染阅读视图（绝不默认裸奔 Markdown 源码）
   const [docMode, setDocMode] = useState<'form' | 'rendered' | 'edit'>(stepId === 'S1' ? 'form' : 'rendered');
+  // S4 资产卡片默认九宫格卡片视图，可一键切列表视图
+  const [s4ViewMode, setS4ViewMode] = useState<'cards' | 'list'>('cards');
+  // S7 提示词卡片内嵌展开全文状态
+  const [expandedS7Groups, setExpandedS7Groups] = useState<Record<string, boolean>>({});
   const [showDecisionModal, setShowDecisionModal] = useState(false);
   const [decisionPicks, setDecisionPicks] = useState<Record<string, string>>({});
   const [aiBusy, setAiBusy] = useState(false);
   const [semanticAudit, setSemanticAudit] = useState<string>('');
   const isSpecReadOnly = Boolean(selectedRel && isReferenceOrSpecDoc(selectedRel));
+
+  useEffect(() => {
+    if (stepId === 'S1') {
+      onS1ExtrasExpandedChange?.(showAllS1Fields);
+    }
+  }, [stepId, showAllS1Fields, onS1ExtrasExpandedChange]);
 
   const fieldNotesStorageKey = `director_field_notes::${project}::${stepId}`;
   useEffect(() => {
@@ -778,6 +808,7 @@ export function DocWorkspace({
   }
 
   const loadedKeyRef = useRef('');
+  const pullSeqRef = useRef(0);
   const dirtyRef = useRef(false);
   const contentRef = useRef('');
   const selectedRelRef = useRef('');
@@ -796,7 +827,8 @@ export function DocWorkspace({
   const flushAutoSave = useCallback(
     async (explicitContent?: string, confirmedFields?: string[]) => {
       const targetRel = selectedRelRef.current;
-      const body = explicitContent ?? contentRef.current;
+      const rawBody = explicitContent ?? contentRef.current;
+      const body = stepId === 'S1' ? sanitizePitchMarkdown(rawBody) : rawBody;
       if (!targetRel || viewerMode || isReferenceOrSpecDoc(targetRel)) return;
       if (!explicitContent && !dirtyRef.current) return;
       if (saveTimerRef.current) {
@@ -822,13 +854,14 @@ export function DocWorkspace({
     [project, stepId, viewerMode, onRefresh],
   );
 
-  // 切步骤时先自动落盘当前改动，再重置为本步专属视图
+  // 切步骤时重置为本步专属视图并立即切到本步主交付文件
   useEffect(() => {
     setDocMode(stepId === 'S1' ? 'form' : 'rendered');
+    setS4ViewMode('cards');
+    setExpandedS7Groups({});
     setSemanticAudit('');
     setMoreMenuOpen(false);
     setLastSavedAt('');
-    // 立即切到本步的第一个主交付文件，绝不残留上一步（如 S1 立项卡）的路径
     const first = textFiles[0]?.rel || '';
     setSelectedRel(first);
   }, [stepId, project]);
@@ -847,10 +880,11 @@ export function DocWorkspace({
     return () => {
       if (saveTimerRef.current) clearTimeout(saveTimerRef.current);
       if (dirtyRef.current && selectedRelRef.current && !isReferenceOrSpecDoc(selectedRelRef.current)) {
+        const finalBody = stepId === 'S1' ? sanitizePitchMarkdown(contentRef.current) : contentRef.current;
         void fetch(`/api/projects/${encodeURIComponent(project)}/file/autosave`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ rel: selectedRelRef.current, content: contentRef.current, stepId }),
+          body: JSON.stringify({ rel: selectedRelRef.current, content: finalBody, stepId }),
           keepalive: true,
         });
       }
@@ -868,6 +902,7 @@ export function DocWorkspace({
   );
 
   async function pullSelectedFile(force = false) {
+    const seq = ++pullSeqRef.current;
     if (!selectedRel) {
       setContent('');
       setDirty(false);
@@ -881,10 +916,18 @@ export function DocWorkspace({
       setExternalChanged(true);
       return;
     }
+    if (!isSameFile) {
+      // 切换文件瞬间立刻清掉旧文件内容，避免慢请求返回前错显上一步内容
+      setContent('');
+      setDirty(false);
+      setExternalChanged(false);
+    }
     try {
       const d = await apiGet<{ rel: string; content: string }>(
         `/api/projects/${encodeURIComponent(project)}/file?rel=${encodeURIComponent(selectedRel)}`,
       );
+      // 请求序号校验：丢弃过期响应，彻底杜绝 S1→S2 / S2→S3 竞态串页
+      if (seq !== pullSeqRef.current) return;
       setContent(d.content);
       setDirty(false);
       setExternalChanged(false);
@@ -916,9 +959,12 @@ export function DocWorkspace({
 
   const s1Rows = useMemo(() => (stepId === 'S1' ? parseS1Table(content) : []), [stepId, content]);
   const s1ExampleSet = useMemo(() => new Set(exampleFields), [exampleFields]);
-  const s1EmptyCount = useMemo(() => s1Rows.filter((r) => !r.value.trim()).length, [s1Rows]);
+  const s1ManualSet = useMemo(() => new Set(manualFields), [manualFields]);
   const s1CoreRows = useMemo(() => s1Rows.filter((r) => CORE_S1_FIELDS.has(r.key)), [s1Rows]);
   const s1ExtraRows = useMemo(() => s1Rows.filter((r) => !CORE_S1_FIELDS.has(r.key)), [s1Rows]);
+  const s1CoreEmptyCount = useMemo(() => s1CoreRows.filter((r) => !r.value.trim()).length, [s1CoreRows]);
+  const s1ExtraEmptyCount = useMemo(() => s1ExtraRows.filter((r) => !r.value.trim()).length, [s1ExtraRows]);
+  const s1EmptyCount = useMemo(() => s1Rows.filter((r) => !r.value.trim()).length, [s1Rows]);
   const ideaValue = useMemo(() => s1Rows.find((r) => r.key === '组合逻辑（一句）')?.value || '', [s1Rows]);
 
   const [copiedGrp, setCopiedGrp] = useState('');
@@ -989,25 +1035,27 @@ export function DocWorkspace({
     if (!selectedRel) return;
     setAutoFilling(true);
     try {
-      // 先确保当前已输入的一句话想法落盘
+      // 先确保当前已输入的核心 4 项落盘
       if (dirtyRef.current) {
         await flushAutoSave(contentRef.current);
       }
+      const overwriteAiDrafts = s1ExtraEmptyCount === 0 && s1ExampleSet.size > 0;
       const res = await apiPost<{ ok: boolean; content: string; filledFields: string[] }>(
         `/api/projects/${encodeURIComponent(project)}/auto-fill-pitch`,
-        { idea: ideaValue, rel: selectedRel },
+        { idea: ideaValue, rel: selectedRel, overwriteAiDrafts },
       );
       setContent(res.content);
       setDirty(false);
       setShowAllS1Fields(true);
+      onS1ExtrasExpandedChange?.(true);
       await onRefresh();
       onNotify(
         res.filledFields.length > 0
-          ? `已根据想法补全 ${res.filledFields.length} 项草稿（标有「示例」，可随时修改）`
-          : '所有立项信息均已填写完整',
+          ? `AI 已起草 ${res.filledFields.length} 项设定（标有「AI 起草」，人工改过的项不会被覆盖）`
+          : '其余设定均已为人工填写，未覆盖任何手动内容',
       );
     } catch (e) {
-      onNotify(e instanceof Error ? e.message : '自动补全失败');
+      onNotify(e instanceof Error ? e.message : 'AI 起草失败');
     } finally {
       setAutoFilling(false);
     }
@@ -1095,7 +1143,10 @@ export function DocWorkspace({
   }
 
   const renderS1FieldRow = (row: ParsedFieldRow, displayIndex: number) => {
+    const isCore = CORE_S1_FIELDS.has(row.key);
     const isExample = s1ExampleSet.has(row.key);
+    const isManual = s1ManualSet.has(row.key) || (!isExample && !isCore && Boolean(row.value.trim()));
+    const showOriginBadge = !isCore && (isExample || isManual);
     const noteOpen = Boolean(openNoteFields[row.key]);
     const savedNote = savedFieldNotes[row.key] || '';
     const noteVal = fieldNotes[row.key] ?? savedNote;
@@ -1110,14 +1161,29 @@ export function DocWorkspace({
             : 'border-l-transparent focus-within:border-l-amber-400 focus-within:bg-[#2d334a]/75'
         }`}
       >
+        {showOriginBadge && (
+          <div className="flex justify-end -mb-1 select-none">
+            <span
+              className={`px-1.5 py-0.5 rounded text-[10px] font-medium border ${
+                isExample
+                  ? 'border-amber-500/40 bg-amber-500/10 text-amber-300'
+                  : 'border-emerald-500/35 bg-emerald-500/10 text-emerald-300'
+              }`}
+            >
+              {isExample ? 'AI 起草' : '人工已改'}
+            </span>
+          </div>
+        )}
         <div className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-center">
           <div className="md:col-span-4 flex items-center gap-2 select-none min-w-0">
             <span className="font-mono text-[11px] text-zinc-400 tabular-nums w-5 shrink-0">
               {String(displayIndex).padStart(2, '0')}
             </span>
             <label className="text-xs font-medium text-zinc-100 truncate">{row.key}</label>
-            {isExample && (
-              <span className="text-[10px] font-medium text-amber-400 shrink-0">示例</span>
+            {isCore && isExample && (
+              <span className="px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-[10px] font-medium text-amber-300 shrink-0">
+                AI 起草
+              </span>
             )}
             {savedNote && (
               <span className="relative group inline-flex items-center shrink-0">
@@ -1160,11 +1226,11 @@ export function DocWorkspace({
                   const nextMd = applyS1TableToMarkdown(content, next);
                   setContent(nextMd);
                   setDirty(true);
-                  scheduleAutoSave(nextMd, isExample ? [row.key] : undefined);
+                  scheduleAutoSave(nextMd, [row.key]);
                 }}
                 onBlur={() => {
-                  if (dirtyRef.current || isExample) {
-                    void flushAutoSave(contentRef.current, isExample ? [row.key] : undefined);
+                  if (dirtyRef.current) {
+                    void flushAutoSave(contentRef.current, [row.key]);
                   }
                 }}
                 className={`w-full h-9 rounded-md px-3 text-sm ${
@@ -1268,8 +1334,61 @@ export function DocWorkspace({
               </button>
             )}
 
-            {/* 非 S1 可编辑文档：默认渲染阅读，按需切编辑 */}
-            {stepId !== 'S1' && !isSpecReadOnly && !viewerMode && (
+            {/* S4 资产清单：清晰标注「视图」分组，与下方「筛选」胶囊区分 */}
+            {stepId === 'S4' && !isSpecReadOnly && (
+              <div className="inline-flex items-center gap-2">
+                <span className="text-[11px] font-medium text-zinc-500">视图</span>
+                <div className="inline-flex p-0.5 rounded-md bg-[#111116] border border-zinc-800/80">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (dirtyRef.current) await flushAutoSave();
+                      setDocMode('rendered');
+                      setS4ViewMode('cards');
+                    }}
+                    className={`px-2.5 py-1 rounded text-xs inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                      docMode === 'rendered' && s4ViewMode === 'cards'
+                        ? 'bg-zinc-800 text-zinc-100 font-medium'
+                        : 'text-zinc-500 hover:text-zinc-200'
+                    }`}
+                  >
+                    <LayoutGrid className="w-3 h-3" />
+                    卡片
+                  </button>
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (dirtyRef.current) await flushAutoSave();
+                      setDocMode('rendered');
+                      setS4ViewMode('list');
+                    }}
+                    className={`px-2.5 py-1 rounded text-xs inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                      docMode === 'rendered' && s4ViewMode === 'list'
+                        ? 'bg-zinc-800 text-zinc-100 font-medium'
+                        : 'text-zinc-500 hover:text-zinc-200'
+                    }`}
+                  >
+                    <List className="w-3 h-3" />
+                    列表
+                  </button>
+                  {!viewerMode && (
+                    <button
+                      type="button"
+                      onClick={() => setDocMode('edit')}
+                      className={`px-2.5 py-1 rounded text-xs inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
+                        docMode === 'edit' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-500 hover:text-zinc-200'
+                      }`}
+                    >
+                      <Pencil className="w-3 h-3" />
+                      编辑
+                    </button>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 非 S1/S4 可编辑文档：默认渲染阅读，按需切编辑 */}
+            {stepId !== 'S1' && stepId !== 'S4' && !isSpecReadOnly && !viewerMode && (
               <div className="inline-flex p-0.5 rounded-md bg-[#111116] border border-zinc-800/80">
                 <button
                   type="button"
@@ -1298,7 +1417,7 @@ export function DocWorkspace({
             )}
           </div>
 
-          {/* 右侧：仅在真正保存/已保存时显示微弱反馈 + 收纳后的「更多」 */}
+          {/* 右侧：仅在真正保存/已保存时显示微弱反馈 + 悬停可见内含项的「更多」 */}
           <div className="flex items-center gap-2 shrink-0 select-none ml-auto">
             {!viewerMode && !isSpecReadOnly && (savingDraft || lastSavedAt) && (
               <span className="text-[11px] font-mono tabular-nums text-zinc-500">
@@ -1306,20 +1425,40 @@ export function DocWorkspace({
               </span>
             )}
 
-            {!viewerMode && (
-              <div className="relative">
-                <button
-                  type="button"
-                  onClick={() => setMoreMenuOpen((v) => !v)}
-                  className="h-8 px-2.5 inline-flex items-center gap-1 rounded-md border border-zinc-800/90 bg-[#111116] hover:bg-zinc-900 text-xs text-zinc-400 hover:text-zinc-200 whitespace-nowrap transition-colors"
-                >
-                  <MoreHorizontal className="w-3.5 h-3.5" />
-                  更多
-                </button>
-                {moreMenuOpen && (
-                  <>
-                    <div className="fixed inset-0 z-40" onClick={() => setMoreMenuOpen(false)} />
-                    <div className="absolute right-0 mt-1.5 z-50 w-56 rounded-lg border border-zinc-700 bg-[#111116] shadow-2xl py-1 text-xs">
+            {!viewerMode && (() => {
+              const morePreviewItems: string[] = [];
+              if (!isSpecReadOnly && stepId === 'S1' && s1EmptyCount > 0) morePreviewItems.push('一键补全');
+              if (!isSpecReadOnly && stepId === 'S1' && s1Decisions.length > 0) morePreviewItems.push('画风画幅');
+              if (!isSpecReadOnly && stepId === 'S1') morePreviewItems.push('文档视图');
+              if (!isSpecReadOnly) {
+                morePreviewItems.push('AI 审稿', '另存快照');
+              }
+              if (primaryFiles.length > 1 || referenceFiles.length > 0) morePreviewItems.push('版本历史');
+              morePreviewItems.push('技术信息');
+
+              return (
+                <div className="relative group/docmore">
+                  <button
+                    type="button"
+                    onClick={() => setMoreMenuOpen((v) => !v)}
+                    aria-label={`更多操作（含 ${morePreviewItems.join('、')}）`}
+                    className="h-8 px-2.5 inline-flex items-center gap-1 rounded-md border border-zinc-800/90 bg-[#111116] hover:bg-zinc-900 text-xs text-zinc-400 hover:text-zinc-200 whitespace-nowrap transition-colors"
+                  >
+                    <MoreHorizontal className="w-3.5 h-3.5" />
+                    更多
+                  </button>
+                  {!moreMenuOpen && (
+                    <div
+                      role="tooltip"
+                      className="pointer-events-none opacity-0 group-hover/docmore:opacity-100 transition-opacity duration-150 absolute right-0 top-full mt-1.5 z-40 px-2.5 py-1.5 rounded-md border border-zinc-700 bg-[#0B0C11] text-[11px] text-zinc-300 shadow-xl whitespace-nowrap"
+                    >
+                      内含：{morePreviewItems.join(' · ')}
+                    </div>
+                  )}
+                  {moreMenuOpen && (
+                    <>
+                      <div className="fixed inset-0 z-40" onClick={() => setMoreMenuOpen(false)} />
+                      <div className="absolute right-0 mt-1.5 z-50 w-56 rounded-lg border border-zinc-700 bg-[#111116] shadow-2xl py-1 text-xs">
                       {!isSpecReadOnly && stepId === 'S1' && s1EmptyCount > 0 && (
                         <button
                           type="button"
@@ -1451,11 +1590,12 @@ export function DocWorkspace({
                           技术信息
                         </button>
                       </div>
-                    </div>
-                  </>
-                )}
-              </div>
-            )}
+                      </div>
+                    </>
+                  )}
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}
@@ -1488,37 +1628,43 @@ export function DocWorkspace({
       {stepId === 'S7' && (
         <div className="space-y-4">
           <div className="p-3.5 rounded-lg border border-zinc-800 bg-[#111114] flex flex-wrap items-center justify-between gap-3 select-none">
-            <div className="space-y-0.5 min-w-0">
-              <div className="text-xs font-semibold text-zinc-200">视频提示词风格</div>
-              <div className="text-[11px] text-zinc-400">
-                {s7Protocol === 'doubao-five-part'
-                  ? '豆包五段式：适合较长画面描述，不卡 200 字上限，只检查空词与参考图绑定。'
-                  : '精简双轨：单镜不超过 200 字、多镜不超过 400 字，适合精简指令模型。'}
-              </div>
+            <div className="inline-flex items-center gap-2 min-w-0">
+              <span className="text-xs font-semibold text-zinc-200">视频提示词写法</span>
+              <InfoHint
+                title="长描述版 vs 短描述版"
+                lines={[
+                  '长描述版（豆包五段式）：画面更细，适合复杂镜头；不卡 200 字上限，只检查空词与参考图绑定。',
+                  '短描述版（精简双轨）：更快更省，适合单镜；单镜不超过 200 字、多镜不超过 400 字。',
+                ]}
+              />
             </div>
             {!viewerMode && onSwitchS7Protocol && (
               <div className="inline-flex p-0.5 rounded-md bg-[#09090B] border border-zinc-800 shrink-0">
                 <button
                   type="button"
                   onClick={() => onSwitchS7Protocol('doubao-five-part')}
-                  className={`px-3 py-1.5 rounded text-xs transition-colors whitespace-nowrap ${
+                  title="画面更细，适合复杂镜头（对应豆包五段式）"
+                  className={`px-3 py-1.5 rounded text-xs transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
                     s7Protocol === 'doubao-five-part'
                       ? 'bg-amber-500 text-zinc-950 font-semibold'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  豆包五段式
+                  <span>长描述版</span>
+                  <span className="text-[10px] opacity-75 hidden sm:inline">画面更细，适合复杂镜头</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onSwitchS7Protocol('compact')}
-                  className={`px-3 py-1.5 rounded text-xs transition-colors whitespace-nowrap ${
+                  title="更快更省，适合单镜（对应精简双轨）"
+                  className={`px-3 py-1.5 rounded text-xs transition-colors whitespace-nowrap inline-flex items-center gap-1.5 ${
                     s7Protocol === 'compact'
                       ? 'bg-amber-500 text-zinc-950 font-semibold'
                       : 'text-zinc-400 hover:text-zinc-200'
                   }`}
                 >
-                  精简双轨
+                  <span>短描述版</span>
+                  <span className="text-[10px] opacity-75 hidden sm:inline">更快更省，适合单镜</span>
                 </button>
               </div>
             )}
@@ -1606,6 +1752,44 @@ export function DocWorkspace({
                       </div>
                     )}
 
+                    {/* 提示词正文：卡内折叠预览 + 展开全文，避免页面下方再重复渲染一整份全文 */}
+                    {g.bodyOnly && (() => {
+                      const isExpanded = Boolean(expandedS7Groups[g.key]);
+                      return (
+                        <div className="pt-2.5 border-t border-zinc-800/80 space-y-1.5">
+                          <div className="flex items-center justify-between gap-2 select-none">
+                            <span className="text-[11px] font-medium text-zinc-400">提示词正文</span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedS7Groups((prev) => ({ ...prev, [g.key]: !prev[g.key] }))
+                              }
+                              className="inline-flex items-center gap-1 text-[11px] text-amber-400 hover:text-amber-300 transition-colors"
+                            >
+                              {isExpanded ? (
+                                <>
+                                  收起全文
+                                  <ChevronUp className="w-3 h-3" />
+                                </>
+                              ) : (
+                                <>
+                                  展开全文
+                                  <ChevronDown className="w-3 h-3" />
+                                </>
+                              )}
+                            </button>
+                          </div>
+                          <div
+                            className={`rounded-md bg-[#0C0D12] border border-zinc-800/80 px-3 py-2 text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap ${
+                              isExpanded ? '' : 'line-clamp-3'
+                            }`}
+                          >
+                            {g.bodyOnly}
+                          </div>
+                        </div>
+                      );
+                    })()}
+
                     {!viewerMode && !isSpecReadOnly && (
                       <div className="pt-2.5 border-t border-zinc-800/80 flex items-center gap-2">
                         <input
@@ -1672,26 +1856,24 @@ export function DocWorkspace({
           </div>
         </div>
       ) : stepId === 'S1' && docMode === 'form' && s1Rows.length > 0 ? (
-        /* S1 聚光灯立项表单卡：核心 4 项常驻，其余项可一键展开；卡头零噪音辅助字 */
+        /* S1 聚光灯立项表单卡：核心 4 项常驻；未展开其余 13 项时不报红/黄警告；底部主按钮交 AI 起草且保护人工已改项 */
         <div className={SPOTLIGHT_CARD_CLASS}>
           <div className="px-5 py-3 spotlight-card-header flex flex-wrap items-center justify-between gap-2 text-xs select-none">
-            <span className="font-semibold text-zinc-50">
-              立项核心信息
-              {s1EmptyCount > 0 && (
-                <span className="ml-2 text-amber-400 font-normal">还有 {s1EmptyCount} 项待填</span>
-              )}
-            </span>
-            {!viewerMode && s1EmptyCount > 0 && (
-              <button
-                type="button"
-                disabled={autoFilling}
-                onClick={handleAutoFillPitch}
-                className="h-7 px-3 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-zinc-950 text-[11px] font-semibold whitespace-nowrap transition-colors"
-              >
-                {autoFilling ? <Loader2 className="w-3 h-3 animate-spin" /> : <Sparkles className="w-3 h-3" />}
-                一键补全其余项
-              </button>
-            )}
+            <div className="inline-flex items-center gap-2">
+              <span className="font-semibold text-zinc-50">立项核心信息</span>
+              <InfoHint
+                title="立项填写方式"
+                lines={[
+                  '先填下方 4 项必填，点「先填这 4 项，其余 13 项交 AI 起草」即可自动起草其余设定。',
+                  '你手动改过的任意字段都会标为「人工已改」，后续 AI 起草绝不会覆盖。',
+                ]}
+              />
+              {showAllS1Fields && s1EmptyCount > 0 ? (
+                <span className="text-amber-400 font-normal">还有 {s1EmptyCount} 项待填</span>
+              ) : !showAllS1Fields && s1CoreEmptyCount > 0 ? (
+                <span className="text-amber-400 font-normal">核心 4 项还差 {s1CoreEmptyCount} 项</span>
+              ) : null}
+            </div>
           </div>
 
           <div className="divide-y divide-zinc-700/45">
@@ -1700,18 +1882,31 @@ export function DocWorkspace({
 
           {s1ExtraRows.length > 0 && (
             <div className="border-t border-zinc-700/50">
-              <button
-                type="button"
-                onClick={() => setShowAllS1Fields((v) => !v)}
-                className="w-full px-5 py-2.5 bg-[#1f2332] hover:bg-[#2a2f43] flex items-center justify-between text-xs text-zinc-200 hover:text-white transition-colors select-none"
-              >
-                <span>
-                  {showAllS1Fields
-                    ? '收起其余详细设定'
-                    : `展开其余 ${s1ExtraRows.length} 项详细设定`}
-                </span>
-                {showAllS1Fields ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
-              </button>
+              <div className="px-5 py-3 bg-[#1d2130] flex flex-wrap items-center justify-between gap-2.5 select-none">
+                {!viewerMode && (
+                  <button
+                    type="button"
+                    disabled={autoFilling}
+                    onClick={handleAutoFillPitch}
+                    className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-zinc-950 text-xs font-semibold whitespace-nowrap transition-colors"
+                  >
+                    {autoFilling ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                    {`先填这 4 项，其余 ${s1ExtraRows.length} 项交 AI 起草`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setShowAllS1Fields((v) => !v)}
+                  className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-zinc-700/80 bg-[#141724] hover:bg-[#24293c] text-xs text-zinc-200 hover:text-white transition-colors whitespace-nowrap ml-auto"
+                >
+                  <span>
+                    {showAllS1Fields
+                      ? '收起其余详细设定'
+                      : `展开其余 ${s1ExtraRows.length} 项详细设定`}
+                  </span>
+                  {showAllS1Fields ? <ChevronUp className="w-4 h-4 text-zinc-400" /> : <ChevronDown className="w-4 h-4 text-zinc-400" />}
+                </button>
+              </div>
               {showAllS1Fields && (
                 <div className="divide-y divide-zinc-700/45 border-t border-zinc-700/50">
                   {s1ExtraRows.map((row, i) => renderS1FieldRow(row, s1CoreRows.length + i + 1))}
@@ -1721,12 +1916,27 @@ export function DocWorkspace({
           )}
         </div>
       ) : docMode === 'rendered' || viewerMode ? (
-        /* S2/S3/S4/S7 默认 Markdown 渲染视图：零源码裸奔、零上游路径噪音 */
-        <div className={SPOTLIGHT_CARD_CLASS}>
-          <div className="p-6">
-            <MarkdownRenderer content={cleanMarkdownBody || content} readOnly />
+        stepId === 'S4' ? (
+          /* S4 角色/场景资产九宫格卡片视图（支持卡片↔列表切换、悬停详情、点击定格） */
+          <S4AssetCardsView
+            project={project}
+            markdown={cleanMarkdownBody || content}
+            viewMode={s4ViewMode}
+            allImageFiles={allImageFiles}
+            stars={stars}
+            onSwitchToEdit={!viewerMode ? () => setDocMode('edit') : undefined}
+          />
+        ) : stepId === 'S7' && promptGroups.length > 0 ? (
+          /* S7 阅读模式已由上方 GRP 分组卡片完整呈现，此处不再重复渲染一遍全文 */
+          null
+        ) : (
+          /* S2/S3 及兜底阅读视图：零源码裸奔、零上游路径噪音 */
+          <div className={SPOTLIGHT_CARD_CLASS}>
+            <div className="p-6">
+              <MarkdownRenderer content={cleanMarkdownBody || content} readOnly />
+            </div>
           </div>
-        </div>
+        )
       ) : (
         /* S2/S3/S4/S7 结构化可视化表单编辑视图：零 # / ** / > / .md 路径 / _v01 裸露，只读标题禁选、字段独立输入框 + 左侧琥珀竖条 */
         <div className={SPOTLIGHT_CARD_CLASS}>
@@ -1921,7 +2131,7 @@ export function DocWorkspace({
         </div>
       )}
 
-      {/* 底部修改意见条（仅在非 S1，或 S1 展开后显示，保持 S1 首屏聚焦简洁） */}
+      {/* 底部修改意见条：合并为单一「改一版」按钮 + 执行方切换（默认云端 AI 快改） */}
       {!viewerMode && selectedRel && !isSpecReadOnly && (stepId !== 'S1' || showAllS1Fields) && (
         <div className="space-y-2 pt-2">
           <div className="flex flex-wrap items-center gap-2">
@@ -1932,34 +2142,57 @@ export function DocWorkspace({
               className={`flex-1 min-w-[200px] h-10 rounded-md px-3.5 text-sm ${SPOTLIGHT_INPUT_CLASS}`}
             />
             <button
-              disabled={!aiCmd.trim() || aiBusy}
-              title={!aiCmd.trim() ? '请先在左侧写下修改意见' : '由在线 AI 帮你直接改出一版'}
-              onClick={() => runGeminiAssist('revise')}
-              className="h-10 px-3.5 inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 disabled:opacity-45 disabled:cursor-not-allowed text-xs font-medium text-zinc-100 whitespace-nowrap transition-colors"
-            >
-              {aiBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Wand2 className="w-3.5 h-3.5 text-amber-400" />}
-              AI 帮我改一版
-            </button>
-            <button
-              disabled={!aiCmd.trim()}
-              title={!aiCmd.trim() ? '请先在左侧写下修改意见' : '发给本地助手修改'}
+              type="button"
+              disabled={!aiCmd.trim() || (reviseEngine === 'cloud' && aiBusy)}
               onClick={async () => {
-                await onRequestRevise(selectedRel, aiCmd.trim());
-                setAiCmd('');
+                if (!aiCmd.trim()) return;
+                if (reviseEngine === 'cloud') {
+                  await runGeminiAssist('revise');
+                } else {
+                  await onRequestRevise(selectedRel, aiCmd.trim());
+                  setAiCmd('');
+                }
               }}
-              className="h-10 px-4 inline-flex items-center gap-1.5 rounded-md bg-zinc-100 hover:bg-white disabled:bg-zinc-800 disabled:text-zinc-400 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold whitespace-nowrap transition-colors"
+              className="h-10 px-4 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 disabled:cursor-not-allowed text-zinc-950 text-xs font-semibold whitespace-nowrap transition-colors"
             >
-              <Send className="w-3.5 h-3.5" />
-              交给本地助手改
+              {reviseEngine === 'cloud' && aiBusy ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : reviseEngine === 'cloud' ? (
+                <Wand2 className="w-3.5 h-3.5" />
+              ) : (
+                <Send className="w-3.5 h-3.5" />
+              )}
+              改一版
             </button>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 select-none">
-            <span>
-              {!aiCmd.trim()
-                ? '按钮未启用：先在上方写一句修改意见即可点击。'
-                : '已填写修改意见：可点「AI 帮我改一版」直接出稿，或「交给本地助手改」。'}
-            </span>
-            {agentStatus === 'idle' && onOpenMcpGuide && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] select-none">
+            <div className="inline-flex items-center gap-1.5">
+              <div className="inline-flex p-0.5 rounded-md bg-[#111116] border border-zinc-800">
+                <button
+                  type="button"
+                  onClick={() => setReviseEngine('cloud')}
+                  className={`px-2 py-0.5 rounded text-[11px] transition-colors whitespace-nowrap ${
+                    reviseEngine === 'cloud'
+                      ? 'bg-zinc-800 text-zinc-100 font-medium'
+                      : 'text-zinc-500 hover:text-zinc-200'
+                  }`}
+                >
+                  由云端 AI 改（快）
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReviseEngine('local')}
+                  className={`px-2 py-0.5 rounded text-[11px] transition-colors whitespace-nowrap ${
+                    reviseEngine === 'local'
+                      ? 'bg-zinc-800 text-zinc-100 font-medium'
+                      : 'text-zinc-500 hover:text-zinc-200'
+                  }`}
+                >
+                  由本地助手改（慢，可控）
+                </button>
+              </div>
+            </div>
+            {reviseEngine === 'local' && agentStatus === 'idle' && onOpenMcpGuide && (
               <button
                 type="button"
                 onClick={onOpenMcpGuide}
@@ -2069,6 +2302,21 @@ export function DocWorkspace({
           </div>
         </div>
       )}
+
+      {/* S2 多轮对话浮窗（默认收起，右下角「和 AI 把故事聊出来」展开，点「写回文档」才落到正文） */}
+      {stepId === 'S2' && !viewerMode && selectedRel && !isSpecReadOnly && (
+        <S2BrainstormDrawer
+          project={project}
+          currentDoc={content}
+          frontRawMetaLines={frontRawMetaLines}
+          onApplyToDoc={async (nextMd) => {
+            setContent(nextMd);
+            setDirty(false);
+            await flushAutoSave(nextMd);
+          }}
+          onNotify={onNotify}
+        />
+      )}
     </section>
   );
 }
@@ -2076,6 +2324,9 @@ export function DocWorkspace({
 interface StoryboardCsvViewProps {
   project: string;
   files: FileEntry[];
+  allProjectFiles?: FileEntry[];
+  stars?: Record<string, StarAdoption>;
+  aspectRatio?: '16:9' | '9:16' | 'auto';
   agentStatus?: string;
   viewerMode: boolean;
   onSaveVersion: (rel: string, content: string, stepId: string, reason: string) => Promise<void>;
@@ -2087,6 +2338,9 @@ interface StoryboardCsvViewProps {
 export function StoryboardCsvView({
   project,
   files,
+  allProjectFiles = [],
+  stars = {},
+  aspectRatio = '9:16',
   agentStatus = 'idle',
   viewerMode,
   onSaveVersion,
@@ -2101,9 +2355,37 @@ export function StoryboardCsvView({
         .sort((a, b) => Number(b.name.includes('分镜')) - Number(a.name.includes('分镜')) || b.mtime - a.mtime),
     [files],
   );
-  const [selectedRel, setSelectedRel] = useState(boardFiles[0]?.rel || '');
+
+  // 将「分镜表」与「生成组分配表」自动合并为单一 S5 入口，绝不并排堆两个生硬文件名 tab
+  const storyboardFiles = useMemo(() => {
+    const main = boardFiles.filter((f) => !f.name.includes('生成组'));
+    return main.length > 0 ? main : boardFiles;
+  }, [boardFiles]);
+
+  const latestStoryboardFiles = useMemo(() => {
+    const seen = new Set<string>();
+    const out: FileEntry[] = [];
+    for (const f of storyboardFiles) {
+      const stem = getLogicalStem(f.name);
+      if (!seen.has(stem)) {
+        seen.add(stem);
+        out.push(f);
+      }
+    }
+    return out;
+  }, [storyboardFiles]);
+
+  const groupAllocFile = useMemo(
+    () => boardFiles.find((f) => f.name.includes('生成组')) || null,
+    [boardFiles],
+  );
+
+  const [selectedRel, setSelectedRel] = useState(latestStoryboardFiles[0]?.rel || '');
   const [raw, setRaw] = useState('');
-  const [viewMode, setViewMode] = useState<'table' | 'raw'>('table');
+  const [groupAllocRaw, setGroupAllocRaw] = useState('');
+  // S5 统一视图子页签：默认「分镜横卡」（图+文+拖拽排序+底栏粗剪时间线），按需切「时间线粗剪」「生成组」「表格精编」
+  const [s5Tab, setS5Tab] = useState<'cards' | 'timeline' | 'groups' | 'table'>('cards');
+  const [tableSubMode, setTableSubMode] = useState<'table' | 'raw'>('table');
   const [dirty, setDirty] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState('');
@@ -2113,6 +2395,7 @@ export function StoryboardCsvView({
   const [creatingStarter, setCreatingStarter] = useState(false);
 
   const loadedKeyRef = useRef('');
+  const pullSeqRef = useRef(0);
   const dirtyRef = useRef(false);
   const rawRef = useRef('');
   const selectedRelRef = useRef('');
@@ -2172,14 +2455,15 @@ export function StoryboardCsvView({
   }, [project, selectedRel]);
 
   useEffect(() => {
-    if (boardFiles.length && !boardFiles.some((f) => f.rel === selectedRel)) {
-      setSelectedRel(boardFiles[0].rel);
-    } else if (!boardFiles.length) {
+    if (latestStoryboardFiles.length && !latestStoryboardFiles.some((f) => f.rel === selectedRel)) {
+      setSelectedRel(latestStoryboardFiles[0].rel);
+    } else if (!latestStoryboardFiles.length) {
       setSelectedRel('');
     }
-  }, [boardFiles, selectedRel]);
+  }, [latestStoryboardFiles, selectedRel]);
 
   async function pullBoardFile(force = false) {
+    const seq = ++pullSeqRef.current;
     if (!selectedRel) {
       setRaw('');
       setDirty(false);
@@ -2197,6 +2481,7 @@ export function StoryboardCsvView({
       const d = await apiGet<{ rel: string; content: string }>(
         `/api/projects/${encodeURIComponent(project)}/file?rel=${encodeURIComponent(selectedRel)}`,
       );
+      if (seq !== pullSeqRef.current) return;
       setRaw(d.content);
       setDirty(false);
       setExternalChanged(false);
@@ -2209,6 +2494,27 @@ export function StoryboardCsvView({
   useEffect(() => {
     pullBoardFile(false);
   }, [project, selectedRel, selectedMtime]);
+
+  // 同步加载生成组分配表（若存在）用于「生成组」子页签统一展示
+  useEffect(() => {
+    let active = true;
+    if (!groupAllocFile) {
+      setGroupAllocRaw('');
+      return;
+    }
+    apiGet<{ rel: string; content: string }>(
+      `/api/projects/${encodeURIComponent(project)}/file?rel=${encodeURIComponent(groupAllocFile.rel)}`,
+    )
+      .then((d) => {
+        if (active) setGroupAllocRaw(d.content || '');
+      })
+      .catch(() => {
+        if (active) setGroupAllocRaw('');
+      });
+    return () => {
+      active = false;
+    };
+  }, [project, groupAllocFile?.rel, groupAllocFile?.mtime]);
 
   const mdTable = useMemo(() => (isMd ? extractFirstStoryboardMdTable(raw) : null), [isMd, raw]);
   const csvRows = useMemo(
@@ -2226,6 +2532,56 @@ export function StoryboardCsvView({
       return sum + (m ? Number(m[1]) : 0);
     }, 0);
   }, [headers, bodyRows]);
+
+  // 解析「生成组」数据：优先读取独立生成组分配表，若无则自动按分镜表「生成组号」聚合成卡片
+  const derivedGroups = useMemo(() => {
+    if (groupAllocRaw.trim()) {
+      const isAllocMd = (groupAllocFile?.rel || '').toLowerCase().endsWith('.md');
+      let gHeaders: string[] = [];
+      let gRows: string[][] = [];
+      if (isAllocMd) {
+        const tbl = extractFirstStoryboardMdTable(groupAllocRaw);
+        gHeaders = tbl?.headers || [];
+        gRows = tbl?.rows || [];
+      } else {
+        const lines = groupAllocRaw.split(/\r?\n/).filter((l) => l.trim().length > 0).map((l) => l.split(','));
+        gHeaders = lines[0] || [];
+        gRows = lines.slice(1);
+      }
+      if (gHeaders.length > 0 && gRows.length > 0) {
+        return { headers: gHeaders, rows: gRows, fromAllocFile: true };
+      }
+    }
+    const grpIdx = headers.findIndex((h) => h.includes('生成组') || h.includes('组号'));
+    const shotIdx = headers.findIndex((h) => h === '镜号' || h.includes('镜号') || h.includes('镜头'));
+    const durIdx = headers.findIndex((h) => h.includes('时长') || h.includes('秒'));
+    const actIdx = headers.findIndex((h) => h.includes('画面') || h.includes('动作') || h.includes('台词'));
+    const map = new Map<string, { shots: string[]; dur: number; summary: string[] }>();
+    bodyRows.forEach((r, idx) => {
+      const gKey = (grpIdx >= 0 ? r[grpIdx] : '')?.trim() || `GRP${String(idx + 1).padStart(2, '0')}`;
+      const shotId = (shotIdx >= 0 ? r[shotIdx] : '')?.trim() || `镜${idx + 1}`;
+      const m = String(durIdx >= 0 ? r[durIdx] || '' : '').match(/(\d+(?:\.\d+)?)/);
+      const sec = m ? Number(m[1]) : 3;
+      const desc = (actIdx >= 0 ? r[actIdx] : '')?.trim() || '';
+      const cur = map.get(gKey) || { shots: [], dur: 0, summary: [] };
+      cur.shots.push(shotId);
+      cur.dur += sec;
+      if (desc) cur.summary.push(desc);
+      map.set(gKey, cur);
+    });
+    const rows = Array.from(map.entries()).map(([gKey, info]) => [
+      gKey,
+      info.shots.length > 1 ? '多镜连续组' : '单镜组',
+      info.shots.join(' + '),
+      `${Number.isInteger(info.dur) ? info.dur : info.dur.toFixed(1)}s`,
+      info.summary.slice(0, 2).join(' / ') || '按分镜节奏生成',
+    ]);
+    return {
+      headers: ['生成组号', '组类型', '包含镜号', '组总时长', '核心画面'],
+      rows,
+      fromAllocFile: false,
+    };
+  }, [groupAllocRaw, groupAllocFile, headers, bodyRows]);
 
   // 将核心四列（镜号 / 时长 / 景别 / 台词）重排到最前以便横向滚动时固定
   const orderedColIndices = useMemo(() => {
@@ -2250,6 +2606,13 @@ export function StoryboardCsvView({
 
   const pinnedCount = Math.min(4, orderedColIndices.length);
 
+  function serializeRows(nextBody: string[][]): string {
+    if (isMd && mdTable) {
+      return replaceMdTableInRaw(raw, mdTable, nextBody);
+    }
+    return [headers.join(','), ...nextBody.map((r) => r.join(','))].join('\n');
+  }
+
   function updateCell(rowIdx: number, colIdx: number, val: string) {
     let nextRaw = '';
     if (isMd && mdTable) {
@@ -2268,6 +2631,18 @@ export function StoryboardCsvView({
     setRaw(nextRaw);
     setDirty(true);
     scheduleBoardSave(nextRaw);
+  }
+
+  function reorderRows(fromIdx: number, toIdx: number) {
+    if (viewerMode || fromIdx === toIdx) return;
+    if (fromIdx < 0 || toIdx < 0 || fromIdx >= bodyRows.length || toIdx >= bodyRows.length) return;
+    const nextBody = [...bodyRows];
+    const [moved] = nextBody.splice(fromIdx, 1);
+    nextBody.splice(toIdx, 0, moved);
+    const nextRaw = serializeRows(nextBody);
+    setRaw(nextRaw);
+    setDirty(true);
+    void flushBoardSave(nextRaw);
   }
 
   function addEmptyRow() {
@@ -2294,24 +2669,72 @@ export function StoryboardCsvView({
 
   return (
     <section className="space-y-4 min-w-0 max-w-full">
+      {/* 统一 S5 顶部工具栏：默认「分镜横卡」，并整合「时间线粗剪」「生成组」「表格精编」 */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
-          {boardFiles.map((f) => (
+          {latestStoryboardFiles.length > 1 &&
+            latestStoryboardFiles.map((f) => (
+              <button
+                key={f.rel}
+                type="button"
+                onClick={async () => {
+                  if (dirtyRef.current) await flushBoardSave();
+                  setSelectedRel(f.rel);
+                }}
+                className={`h-8 px-3 rounded-md text-xs transition-colors whitespace-nowrap ${
+                  selectedRel === f.rel
+                    ? 'bg-zinc-800 text-zinc-100 border border-amber-500/60 font-medium'
+                    : 'bg-[#111114] text-zinc-400 border border-zinc-800 hover:text-zinc-200'
+                }`}
+              >
+                {getLogicalStem(f.name)}
+              </button>
+            ))}
+
+          <div className="inline-flex p-0.5 rounded-md bg-[#111116] border border-zinc-800/90 select-none">
             <button
-              key={f.rel}
-              onClick={async () => {
-                if (dirtyRef.current) await flushBoardSave();
-                setSelectedRel(f.rel);
-              }}
-              className={`h-8 px-3 rounded-md text-xs transition-colors whitespace-nowrap ${
-                selectedRel === f.rel
-                  ? 'bg-zinc-800 text-zinc-100 border border-amber-500/60 font-medium'
-                  : 'bg-[#111114] text-zinc-400 border border-zinc-800 hover:text-zinc-200'
+              type="button"
+              onClick={() => setS5Tab('cards')}
+              className={`px-2.5 py-1 rounded text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                s5Tab === 'cards' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              {f.name.replace(/\.(csv|md)$/i, '')}
+              <LayoutGrid className="w-3.5 h-3.5" />
+              分镜横卡
             </button>
-          ))}
+            <button
+              type="button"
+              onClick={() => setS5Tab('timeline')}
+              className={`px-2.5 py-1 rounded text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                s5Tab === 'timeline' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Clapperboard className="w-3.5 h-3.5" />
+              时间线粗剪
+            </button>
+            <button
+              type="button"
+              onClick={() => setS5Tab('groups')}
+              className={`px-2.5 py-1 rounded text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                s5Tab === 'groups' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Layers className="w-3.5 h-3.5" />
+              生成组
+              <span className="font-mono text-[10px] text-zinc-500">{derivedGroups.rows.length}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setS5Tab('table')}
+              className={`px-2.5 py-1 rounded text-xs inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${
+                s5Tab === 'table' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Table2 className="w-3.5 h-3.5" />
+              表格精编
+            </button>
+          </div>
+
           {totalSec !== null && (
             <span className="text-xs text-zinc-400 font-mono tabular-nums ml-1 select-none">
               {bodyRows.length} 镜 · 共 {Number.isInteger(totalSec) ? totalSec : totalSec.toFixed(1)} 秒
@@ -2325,29 +2748,35 @@ export function StoryboardCsvView({
               {savingDraft ? '正在保存…' : `已自动保存 · ${lastSavedAt}`}
             </span>
           )}
-          <div className="inline-flex p-0.5 rounded-md bg-[#111114] border border-zinc-800">
-            <button
-              onClick={() => setViewMode('table')}
-              className={`px-2.5 py-1 rounded text-xs whitespace-nowrap ${
-                viewMode === 'table' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400'
-              }`}
-            >
-              表格视图
-            </button>
-            <button
-              onClick={() => setViewMode('raw')}
-              className={`px-2.5 py-1 rounded text-xs whitespace-nowrap ${
-                viewMode === 'raw' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400'
-              }`}
-            >
-              源码视图
-            </button>
-          </div>
+
+          {s5Tab === 'table' && (
+            <div className="inline-flex p-0.5 rounded-md bg-[#111114] border border-zinc-800">
+              <button
+                type="button"
+                onClick={() => setTableSubMode('table')}
+                className={`px-2.5 py-1 rounded text-xs whitespace-nowrap ${
+                  tableSubMode === 'table' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400'
+                }`}
+              >
+                表格
+              </button>
+              <button
+                type="button"
+                onClick={() => setTableSubMode('raw')}
+                className={`px-2.5 py-1 rounded text-xs whitespace-nowrap ${
+                  tableSubMode === 'raw' ? 'bg-zinc-800 text-zinc-100 font-medium' : 'text-zinc-400'
+                }`}
+              >
+                源码
+              </button>
+            </div>
+          )}
 
           {!viewerMode && selectedRel && (
             <>
               {headers.length > 0 && (
                 <button
+                  type="button"
                   onClick={addEmptyRow}
                   className="h-8 px-3 inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-[#111114] hover:bg-zinc-800 text-xs text-zinc-200 whitespace-nowrap"
                 >
@@ -2355,6 +2784,7 @@ export function StoryboardCsvView({
                 </button>
               )}
               <button
+                type="button"
                 onClick={async () => {
                   await onSaveVersion(selectedRel, raw, 'S5', '分镜表保存快照');
                   setDirty(false);
@@ -2421,7 +2851,62 @@ export function StoryboardCsvView({
             </button>
           )}
         </div>
-      ) : viewMode === 'raw' || headers.length === 0 ? (
+      ) : s5Tab === 'cards' || s5Tab === 'timeline' ? (
+        <S5StoryboardStudio
+          project={project}
+          headers={headers}
+          bodyRows={bodyRows}
+          mode={s5Tab}
+          allProjectFiles={allProjectFiles.length ? allProjectFiles : files}
+          stars={stars}
+          aspectRatio={aspectRatio}
+          viewerMode={viewerMode}
+          onUpdateCell={updateCell}
+          onReorderRows={reorderRows}
+          onSendShotNote={
+            onRequestRevise
+              ? async (shotId, note) => {
+                  await onRequestRevise(selectedRel, `[${shotId}] ${note}`);
+                }
+              : undefined
+          }
+        />
+      ) : s5Tab === 'groups' ? (
+        /* 生成组卡片视图：自动合并生成组分配表与分镜组号，一眼看清每组包含镜号与时长 */
+        <div className="space-y-3">
+          {derivedGroups.rows.length === 0 ? (
+            <div className="rounded-xl spotlight-card p-8 text-center text-xs text-zinc-400 select-none">
+              暂无生成组记录，请先在「分镜横卡」或「表格精编」中填写生成组号。
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+              {derivedGroups.rows.map((row, rIdx) => {
+                const groupTitle = row[0] || `GRP${String(rIdx + 1).padStart(2, '0')}`;
+                const groupType = row[1] || '生成组';
+                return (
+                  <article key={`${groupTitle}-${rIdx}`} className="rounded-xl spotlight-card p-4 space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-zinc-700/50 select-none">
+                      <span className="font-mono text-sm font-semibold text-amber-300">{groupTitle}</span>
+                      <span className="text-[11px] text-zinc-400">{groupType}</span>
+                    </div>
+                    <div className="space-y-1.5 text-xs">
+                      {derivedGroups.headers.slice(2).map((h, idx) => {
+                        const val = row[idx + 2] || '—';
+                        return (
+                          <div key={h} className="grid grid-cols-12 gap-2 items-start">
+                            <span className="col-span-4 text-zinc-500 select-none">{h}</span>
+                            <span className="col-span-8 text-zinc-200 leading-relaxed break-words">{val}</span>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      ) : tableSubMode === 'raw' || headers.length === 0 ? (
         <div className={`${SPOTLIGHT_CARD_CLASS} p-3`}>
           <textarea
             value={raw}
@@ -2630,6 +3115,8 @@ interface VideoGalleryViewProps {
   project: string;
   stepId: 'S7' | 'S8';
   files: FileEntry[];
+  allProjectFiles?: FileEntry[];
+  aspectLabel?: string;
   assetMeta?: Record<string, AssetMetaEntry>;
   agentStatus?: string;
   viewerMode: boolean;
@@ -2637,12 +3124,17 @@ interface VideoGalleryViewProps {
   onRequestGen?: (instruction: string) => void;
   onReclassify?: (payload: ReclassifyPayload) => Promise<void>;
   onOpenMcpGuide?: () => void;
+  onJumpStep?: (stepId: string) => void;
+  onNotify?: (msg: string) => void;
+  onRefresh?: () => Promise<void>;
 }
 
 export function VideoGalleryView({
   project,
   stepId,
   files,
+  allProjectFiles = [],
+  aspectLabel = '9:16 竖屏',
   assetMeta = {},
   agentStatus = 'idle',
   viewerMode,
@@ -2650,41 +3142,86 @@ export function VideoGalleryView({
   onRequestGen,
   onReclassify,
   onOpenMcpGuide,
+  onJumpStep,
+  onNotify,
+  onRefresh,
 }: VideoGalleryViewProps) {
   const videos = files.filter((f) => ['.mp4', '.mov', '.webm'].includes(f.ext));
+  const s7Videos = useMemo(
+    () => allProjectFiles.filter((f) => f.rel.startsWith('04_视频/') && ['.mp4', '.mov', '.webm'].includes(f.ext)),
+    [allProjectFiles],
+  );
   const [promptNote, setPromptNote] = useState('');
   const [editVideoTarget, setEditVideoTarget] = useState<FileEntry | null>(null);
+  const [importingS7, setImportingS7] = useState(false);
   const targetDir = stepId === 'S8' ? '05_成片' : '04_视频';
+
+  async function handleImportFromS7() {
+    setImportingS7(true);
+    try {
+      const res = await apiPost<{ ok: boolean; imported: string[]; skipped: number; message: string }>(
+        `/api/projects/${encodeURIComponent(project)}/import-s7-clips`,
+        {},
+      );
+      if (onNotify) onNotify(res.message || '已完成 S7 片段检查');
+      if (res.imported.length > 0 && onRefresh) await onRefresh();
+    } catch (e) {
+      if (onNotify) onNotify(e instanceof Error ? e.message : '汇入 S7 片段失败');
+    } finally {
+      setImportingS7(false);
+    }
+  }
 
   return (
     <section className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-zinc-800/80 select-none">
-        <div className="min-w-0">
+        <div className="inline-flex items-center gap-2 min-w-0">
           <h3 className="text-base font-semibold text-zinc-100">
             {stepId === 'S8' ? '成片在线审片' : '视频片段库'}
           </h3>
-          <p className="text-xs text-zinc-400 mt-0.5">
-            {stepId === 'S8'
-              ? '上传最终剪辑成片后，把只读审片链接发给团队即可在线拖动审片。'
-              : '提示词确认无误后发给本地助手生成视频，或直接导入已生成好的视频片段。'}
-          </p>
+          <InfoHint
+            title={stepId === 'S8' ? '成片在线审片' : '视频片段库'}
+            lines={
+              stepId === 'S8'
+                ? [
+                    '把 S7 片段拼剪或导入最终成片后，把只读审片链接发给团队即可在线审片。',
+                    '成片规格参考：单集 60–120 秒 · H.264 MP4 ≥ 8Mbps / 24–30fps。',
+                  ]
+                : [
+                    '提示词确认无误后发给本地助手生成视频，或直接导入已生成好的视频片段。',
+                  ]
+            }
+          />
         </div>
 
         {!viewerMode && (
-          <label className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer whitespace-nowrap shrink-0">
-            <Upload className="w-3.5 h-3.5" />
-            导入视频
-            <input
-              type="file"
-              accept="video/*"
-              className="hidden"
-              onChange={(e) => {
-                const file = e.target.files?.[0];
-                if (file) onUpload(targetDir, file);
-                e.target.value = '';
-              }}
-            />
-          </label>
+          <div className="flex items-center gap-2 shrink-0">
+            {stepId === 'S8' && s7Videos.length > 0 && (
+              <button
+                type="button"
+                disabled={importingS7}
+                onClick={handleImportFromS7}
+                className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-md border border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 disabled:opacity-50 text-xs font-medium text-amber-300 whitespace-nowrap transition-colors"
+              >
+                {importingS7 ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderInput className="w-3.5 h-3.5" />}
+                从 S7 汇入片段 ({s7Videos.length})
+              </button>
+            )}
+            <label className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-zinc-900 hover:bg-zinc-800 text-xs font-medium text-zinc-200 cursor-pointer whitespace-nowrap">
+              <Upload className="w-3.5 h-3.5" />
+              导入视频
+              <input
+                type="file"
+                accept="video/*"
+                className="hidden"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) onUpload(targetDir, file);
+                  e.target.value = '';
+                }}
+              />
+            </label>
+          </div>
         )}
       </div>
 
@@ -2712,13 +3249,8 @@ export function VideoGalleryView({
               交给本地助手生成视频
             </button>
           </div>
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400 select-none">
-            <span>
-              {!promptNote.trim()
-                ? '按钮未启用：请先在上方输入框写明要生成的视频分组。'
-                : '已就绪：点击后将发给本地助手生视频，完成后自动显示在下方。'}
-            </span>
-            {agentStatus === 'idle' && onOpenMcpGuide && (
+          {agentStatus === 'idle' && onOpenMcpGuide && (
+            <div className="flex justify-end text-[11px] select-none">
               <button
                 type="button"
                 onClick={onOpenMcpGuide}
@@ -2726,17 +3258,73 @@ export function VideoGalleryView({
               >
                 本地助手未连接 · 点此接入我的电脑 →
               </button>
-            )}
-          </div>
+            </div>
+          )}
         </div>
       )}
 
       {videos.length === 0 ? (
-        <div className="py-16 px-6 text-center rounded-lg border border-dashed border-zinc-800 bg-[#111114]/60 space-y-2 select-none">
-          <Film className="w-7 h-7 mx-auto text-zinc-600" />
-          <p className="text-sm text-zinc-300">{stepId === 'S8' ? '还没有上传最终成片' : '还没有视频片段'}</p>
-          <p className="text-xs text-zinc-500">点击右上角「导入视频」上传 .mp4 / .mov / .webm 文件即可在线播放。</p>
-        </div>
+        stepId === 'S8' ? (
+          <div className="py-12 px-6 text-center rounded-xl spotlight-card space-y-4 select-none">
+            <Film className="w-8 h-8 mx-auto text-zinc-500" />
+            <div className="space-y-1">
+              <p className="text-sm font-semibold text-zinc-100">还没有上传最终成片</p>
+              <p className="text-xs text-zinc-400 max-w-md mx-auto leading-relaxed">
+                {s7Videos.length > 0
+                  ? `检测到 S7 已有 ${s7Videos.length} 段已生成视频片段，可直接一键汇入成片区，或导入剪辑完成后的最终成片。`
+                  : 'S7 暂无已生成视频片段，请先去 S7 生成视频片段，或直接上传本地剪辑好的成片。'}
+              </p>
+            </div>
+
+            {!viewerMode && (
+              <div className="flex flex-wrap items-center justify-center gap-2.5 pt-1">
+                {s7Videos.length > 0 ? (
+                  <button
+                    type="button"
+                    disabled={importingS7}
+                    onClick={handleImportFromS7}
+                    className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:opacity-60 text-zinc-950 text-xs font-semibold transition-colors"
+                  >
+                    {importingS7 ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderInput className="w-3.5 h-3.5" />}
+                    从 S7 已生成片段自动汇入（{s7Videos.length} 段）
+                  </button>
+                ) : (
+                  <>
+                    {onJumpStep && (
+                      <button
+                        type="button"
+                        onClick={() => onJumpStep('S7')}
+                        className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold transition-colors"
+                      >
+                        先去 S7 生成视频片段
+                        <ArrowRight className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={importingS7}
+                      onClick={handleImportFromS7}
+                      className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-md border border-zinc-700 bg-[#141620] hover:bg-zinc-800 text-xs text-zinc-300 transition-colors"
+                    >
+                      {importingS7 ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FolderInput className="w-3.5 h-3.5" />}
+                      从 S7 已生成片段自动汇入
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+
+            <div className="pt-3 border-t border-zinc-700/50 text-[11px] font-mono text-zinc-400">
+              成片规格参考：单集 60–120 秒 · {aspectLabel || '9:16 竖屏'} · H.264 MP4 ≥ 8Mbps / 24–30fps
+            </div>
+          </div>
+        ) : (
+          <div className="py-16 px-6 text-center rounded-lg border border-dashed border-zinc-800 bg-[#111114]/60 space-y-2 select-none">
+            <Film className="w-7 h-7 mx-auto text-zinc-600" />
+            <p className="text-sm text-zinc-300">还没有视频片段</p>
+            <p className="text-xs text-zinc-500">点击右上角「导入视频」上传 .mp4 / .mov / .webm 文件即可在线播放。</p>
+          </div>
+        )
       ) : (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
           {videos.map((v) => {

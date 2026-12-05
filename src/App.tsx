@@ -24,6 +24,7 @@ import {
   Laptop,
   AlertTriangle,
   HelpCircle,
+  Info,
   MoreHorizontal,
   RotateCcw,
   ArrowLeft,
@@ -42,10 +43,12 @@ import {
   type ReclassifyPayload,
 } from './api.ts';
 import CanvasBoard from './components/CanvasBoard.tsx';
+import InfoHint from './components/InfoHint.tsx';
 import ProjectProgressBoard from './components/ProjectProgressBoard.tsx';
 import FolderImportModal, { type CreateProjectPayload } from './components/FolderImportModal.tsx';
 import AssetReclassifyModal from './components/AssetReclassifyModal.tsx';
 import MarkdownRenderer from './components/MarkdownRenderer.tsx';
+import S6ShotKeyframesBoard from './components/S6ShotKeyframesBoard.tsx';
 import { DocWorkspace, StoryboardCsvView, VideoGalleryView } from './components/StepWorkspaces.tsx';
 import { LedgerView, AuditView, SettingsConnectModal } from './components/LedgerAndMcpViews.tsx';
 import type {
@@ -78,6 +81,8 @@ const ACTION_LABEL: Record<string, string> = {
   waive_step: '跳过检查',
   import_recorded: '导入留档',
 };
+
+const CORE_S1_FIELD_SET = new Set(['暂定片名', '组合逻辑（一句）', '集数 × 单集时长', '画幅 / 平台']);
 
 export default function App() {
   const params = new URLSearchParams(window.location.search);
@@ -118,9 +123,10 @@ export default function App() {
   const [waiveModal, setWaiveModal] = useState(false);
   const [waiveForm, setWaiveForm] = useState({ reason: '', risk: '', fixBy: '下个版本补齐' });
 
-  // S1 缺项点击跳转定位 & 报错详情折叠
+  // S1 缺项点击跳转定位、折叠态警告控制 & 报错详情折叠
   const [focusFieldKey, setFocusFieldKey] = useState<string | null>(null);
   const [focusFieldNonce, setFocusFieldNonce] = useState(0);
+  const [s1ExtrasExpanded, setS1ExtrasExpanded] = useState(false);
   const [showIssueTechDetails, setShowIssueTechDetails] = useState(false);
 
   const [copiedShare, setCopiedShare] = useState(false);
@@ -159,6 +165,7 @@ export default function App() {
   useEffect(() => {
     setActiveEpisode('ALL');
     setShowIssueTechDetails(false);
+    setS1ExtrasExpanded(false);
     if (activeProject) {
       loadProject(activeProject).catch(() => {});
     } else {
@@ -230,11 +237,15 @@ export default function App() {
   const activeStepStatus: StepStatus4 = projData?.stepStatuses?.[activeStep] || '未开始';
   const isActiveStepCompleted = activeStepStatus === '已完成';
 
-  // S1 缺项聚合，方便自然语言展示与点击跳转
+  // S1 未展开其余 13 项前不展示这 13 项的红/黄警告，仅校验并提示核心 4 项
+  const visibleStepIssues =
+    activeStep === 'S1' && !s1ExtrasExpanded
+      ? stepLint.issues.filter((it) => !it.fieldName || CORE_S1_FIELD_SET.has(it.fieldName))
+      : stepLint.issues;
   const s1MissingFieldIssues =
-    activeStep === 'S1' ? stepLint.issues.filter((it) => Boolean(it.fieldName)) : [];
+    activeStep === 'S1' ? visibleStepIssues.filter((it) => Boolean(it.fieldName)) : [];
   const otherIssues =
-    activeStep === 'S1' ? stepLint.issues.filter((it) => !it.fieldName) : stepLint.issues;
+    activeStep === 'S1' ? visibleStepIssues.filter((it) => !it.fieldName) : visibleStepIssues;
 
   function jumpToS1Field(fieldName: string) {
     setFocusFieldKey(fieldName);
@@ -631,13 +642,14 @@ export default function App() {
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
-          {/* 统一「更多」菜单：收纳流程台账 / 审核记录 / 协作信箱 / 接入电脑 */}
-          <div className="relative">
+          {/* 统一「更多」菜单：悬停预显条目，避免黑盒入口；点击展开操作 */}
+          <div className="relative group/navmore">
             <button
               type="button"
               onClick={() => setNavMenuOpen((v) => !v)}
               aria-expanded={navMenuOpen}
-              aria-label="更多功能"
+              aria-label="更多功能（流程台账、审核记录、协作信箱、接入电脑）"
+              title="包含：流程台账 · 审核记录 · 协作信箱 · 接入电脑"
               className="h-8 px-2.5 inline-flex items-center gap-1.5 rounded-md border border-zinc-800/90 bg-[#111116] hover:border-zinc-700 hover:text-zinc-100 text-xs text-zinc-400 whitespace-nowrap transition-colors"
             >
               <MoreHorizontal className="w-3.5 h-3.5" />
@@ -646,6 +658,14 @@ export default function App() {
                 <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
               )}
             </button>
+            {!navMenuOpen && (
+              <div
+                role="tooltip"
+                className="pointer-events-none opacity-0 group-hover/navmore:opacity-100 transition-opacity duration-150 absolute right-0 top-full mt-1.5 z-40 px-2.5 py-1.5 rounded-md border border-zinc-700 bg-[#0D0D12] shadow-xl text-[11px] text-zinc-300 whitespace-nowrap"
+              >
+                流程台账 · 审核记录 · 协作信箱 · 接入电脑
+              </div>
+            )}
             {navMenuOpen && (
               <>
                 <div className="fixed inset-0 z-40" onClick={() => setNavMenuOpen(false)} />
@@ -809,232 +829,293 @@ export default function App() {
                     }}
                   />
 
-                  {/* 本步标题与操作区：S1–S8 全部默认隐藏「本步目标」与状态小字，鼠标移到标题或点「?」才浮出 */}
-                  <div className="pb-4 border-b border-zinc-900 flex flex-wrap items-center justify-between gap-4 select-none">
-                    <div className="min-w-0 space-y-2">
-                      <div
-                        className="relative inline-flex items-center gap-1.5"
-                        onMouseEnter={() => setGoalHoverOpen(true)}
-                        onMouseLeave={() => setGoalHoverOpen(false)}
-                      >
-                        <button
-                          type="button"
-                          onClick={() => setGoalPinnedOpen((v) => !v)}
-                          aria-expanded={goalHoverOpen || goalPinnedOpen}
-                          className="inline-flex items-center gap-2 text-left group focus:outline-none"
+                  {/* 本步标题与操作区：悬停 ⓘ 朝右侧浮出，点击 ⓘ 在标题下文档流内嵌展开，绝不遮挡首屏第一行表单 */}
+                  <div className="pb-4 border-b border-zinc-900 space-y-3 select-none">
+                    <div className="flex flex-wrap items-center justify-between gap-4">
+                      <div className="min-w-0 space-y-2">
+                        <div
+                          className="relative inline-flex items-center gap-2"
+                          onMouseEnter={() => setGoalHoverOpen(true)}
+                          onMouseLeave={() => setGoalHoverOpen(false)}
                         >
-                          <h1 className="text-xl font-semibold tracking-tight text-zinc-50 group-hover:text-amber-200 transition-colors">
-                            {stepMeta?.id} {stepMeta?.name}
-                          </h1>
-                          <HelpCircle className="w-3.5 h-3.5 text-zinc-600 group-hover:text-zinc-300 transition-colors shrink-0" />
-                        </button>
-
-                        {(goalHoverOpen || goalPinnedOpen) && stepMeta && (
-                          <div
-                            role="tooltip"
-                            className="absolute left-0 top-full mt-2 z-40 w-72 sm:w-80 p-3 rounded-lg border border-zinc-700 bg-[#0D0D12] shadow-2xl space-y-1.5"
+                          <button
+                            type="button"
+                            onClick={() => setGoalPinnedOpen((v) => !v)}
+                            aria-expanded={goalHoverOpen || goalPinnedOpen}
+                            aria-label={`${stepMeta?.id} ${stepMeta?.name} 交付说明`}
+                            className="inline-flex items-center gap-2 text-left group focus:outline-none"
                           >
-                            <div className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className="font-medium text-zinc-200">本步目标</span>
-                              <span
-                                className={
-                                  activeStepStatus === '已完成'
-                                    ? 'text-emerald-400'
-                                    : activeStepStatus === '待修'
-                                      ? 'text-rose-400'
-                                      : activeStepStatus === '进行中'
-                                        ? 'text-amber-400'
-                                        : 'text-zinc-500'
-                                }
-                              >
-                                {activeStepStatus}
-                              </span>
+                            <h1 className="text-xl font-semibold tracking-tight text-zinc-50 group-hover:text-amber-200 transition-colors">
+                              {stepMeta?.id} {stepMeta?.name}
+                            </h1>
+                            <span
+                              title="悬停或点击查看本步模式、输出目录与交付闭集"
+                              className={`inline-flex items-center justify-center w-5 h-5 rounded-full transition-colors shrink-0 ${
+                                goalPinnedOpen
+                                  ? 'text-amber-300 bg-zinc-800/90'
+                                  : 'text-zinc-500 group-hover:text-amber-300 group-hover:bg-zinc-800/80'
+                              }`}
+                            >
+                              <Info className="w-3.5 h-3.5" />
+                            </span>
+                          </button>
+
+                          {/* 悬停态：右侧浮层（宽屏在标题右侧，绝不下垂遮挡第一行输入；窄屏上方浮出） */}
+                          {goalHoverOpen && !goalPinnedOpen && stepMeta && (
+                            <div
+                              role="tooltip"
+                              className="pointer-events-none absolute left-0 bottom-full mb-2 md:bottom-auto md:mb-0 md:left-full md:ml-3 md:top-1/2 md:-translate-y-1/2 z-40 w-80 p-3 rounded-lg border border-zinc-700/90 bg-[#0D0E14] shadow-2xl space-y-1.5 text-[11px] leading-relaxed"
+                            >
+                              <div className="flex items-center justify-between gap-2 pb-1 border-b border-zinc-800/90">
+                                <span className="font-medium text-zinc-200">
+                                  {stepMeta.id} {stepMeta.name}
+                                </span>
+                                <span
+                                  className={
+                                    activeStepStatus === '已完成'
+                                      ? 'text-emerald-400'
+                                      : activeStepStatus === '待修'
+                                        ? 'text-rose-400'
+                                        : activeStepStatus === '进行中'
+                                          ? 'text-amber-400'
+                                          : 'text-zinc-500'
+                                  }
+                                >
+                                  {activeStepStatus}
+                                </span>
+                              </div>
+                              <div className="flex items-baseline gap-2">
+                                <span className="text-zinc-500 shrink-0 w-14">工作模式</span>
+                                <span className="text-zinc-200">{viewerMode ? '只读审片模式' : '共创模式'}</span>
+                              </div>
+                              <div className="flex items-baseline gap-2">
+                                <span className="text-zinc-500 shrink-0 w-14">输出目录</span>
+                                <span className="font-mono text-amber-300/90">{stepMeta.dir}/</span>
+                              </div>
+                              <div className="flex items-baseline gap-2">
+                                <span className="text-zinc-500 shrink-0 w-14">交付闭集</span>
+                                <span className="text-zinc-200">{stepMeta.deliver}</span>
+                              </div>
                             </div>
-                            <p className="text-xs text-zinc-300 leading-relaxed">{stepMeta.deliver}</p>
+                          )}
+                        </div>
+
+                        {isEpisodeScopedStep && episodes.length > 0 && (
+                          <div className="flex flex-wrap items-center gap-2">
+                            <div className="inline-flex p-0.5 rounded-md bg-[#111116] border border-zinc-800/80">
+                              <button
+                                type="button"
+                                onClick={() => setActiveEpisode('ALL')}
+                                className={`px-2.5 py-1 rounded text-[11px] font-mono transition-colors whitespace-nowrap ${
+                                  activeEpisode === 'ALL'
+                                    ? 'bg-zinc-800 text-zinc-100 font-medium'
+                                    : 'text-zinc-500 hover:text-zinc-200'
+                                }`}
+                              >
+                                全剧 ({rawStepFiles.length})
+                              </button>
+                              {episodes.map((ep) => (
+                                <button
+                                  key={ep}
+                                  type="button"
+                                  onClick={() => setActiveEpisode(ep)}
+                                  className={`px-2.5 py-1 rounded text-[11px] font-mono transition-colors whitespace-nowrap ${
+                                    activeEpisode === ep
+                                      ? 'bg-amber-500 text-zinc-950 font-semibold'
+                                      : 'text-zinc-500 hover:text-zinc-200'
+                                  }`}
+                                >
+                                  {ep}
+                                </button>
+                              ))}
+                            </div>
                           </div>
                         )}
                       </div>
 
-                      {isEpisodeScopedStep && episodes.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-2">
-                          <div className="inline-flex p-0.5 rounded-md bg-[#111116] border border-zinc-800/80">
-                            <button
-                              type="button"
-                              onClick={() => setActiveEpisode('ALL')}
-                              className={`px-2.5 py-1 rounded text-[11px] font-mono transition-colors whitespace-nowrap ${
-                                activeEpisode === 'ALL'
-                                  ? 'bg-zinc-800 text-zinc-100 font-medium'
-                                  : 'text-zinc-500 hover:text-zinc-200'
-                              }`}
-                            >
-                              全剧 ({rawStepFiles.length})
-                            </button>
-                            {episodes.map((ep) => (
-                              <button
-                                key={ep}
-                                type="button"
-                                onClick={() => setActiveEpisode(ep)}
-                                className={`px-2.5 py-1 rounded text-[11px] font-mono transition-colors whitespace-nowrap ${
-                                  activeEpisode === ep
-                                    ? 'bg-amber-500 text-zinc-950 font-semibold'
-                                    : 'text-zinc-500 hover:text-zinc-200'
-                                }`}
-                              >
-                                {ep}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      )}
-                    </div>
-
-                    {!viewerMode && (
-                      <div className="flex flex-col items-end gap-1.5 shrink-0">
-                        {isActiveStepCompleted ? (
-                          <div className="relative flex flex-wrap items-center justify-end gap-2">
-                            <button
-                              type="button"
-                              onClick={() => setCompletedInfoOpen((v) => !v)}
-                              aria-expanded={completedInfoOpen}
-                              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-emerald-700/70 bg-emerald-950/40 hover:bg-emerald-950/65 text-emerald-300 text-xs font-medium whitespace-nowrap transition-colors"
-                            >
-                              已完成 ✓
-                            </button>
-                            {nextStepMeta && (
+                      {!viewerMode && (
+                        <div className="flex flex-col items-end gap-1.5 shrink-0">
+                          {isActiveStepCompleted ? (
+                            <div className="relative flex flex-wrap items-center justify-end gap-2">
                               <button
                                 type="button"
-                                onClick={() => {
-                                  setCompletedInfoOpen(false);
-                                  setActiveStep(nextStepMeta.id);
-                                }}
-                                className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap transition-colors"
+                                onClick={() => setCompletedInfoOpen((v) => !v)}
+                                aria-expanded={completedInfoOpen}
+                                className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-emerald-700/70 bg-emerald-950/40 hover:bg-emerald-950/65 text-emerald-300 text-xs font-medium whitespace-nowrap transition-colors"
                               >
-                                进入下一步：{nextStepMeta.id} {nextStepMeta.name}
-                                <ArrowRight className="w-3.5 h-3.5" />
+                                已完成 ✓
                               </button>
-                            )}
-                            <button
-                              type="button"
-                              disabled={revertingStep}
-                              onClick={async () => {
-                                setCompletedInfoOpen(false);
-                                setRevertingStep(true);
-                                try {
-                                  await sendInbox('revert_step', { file: stepMeta?.dir }, { note: '打回重做' });
-                                } finally {
-                                  setRevertingStep(false);
-                                }
-                              }}
-                              className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#0E0E13] hover:border-amber-500/60 hover:text-amber-300 disabled:opacity-50 text-zinc-400 text-xs whitespace-nowrap transition-colors"
-                            >
-                              {revertingStep ? (
-                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                              ) : (
-                                <RotateCcw className="w-3.5 h-3.5" />
-                              )}
-                              打回重做
-                            </button>
-
-                            {completedInfoOpen && stepMeta && (
-                              <>
-                                <div className="fixed inset-0 z-40" onClick={() => setCompletedInfoOpen(false)} />
-                                <div className="absolute right-0 top-full mt-2 z-50 w-72 p-3.5 rounded-lg border border-emerald-700/70 bg-[#12141C] shadow-2xl space-y-2.5 text-left">
-                                  <div className="flex items-start justify-between gap-2">
-                                    <div className="text-xs font-semibold text-emerald-300">
-                                      {stepMeta.id} {stepMeta.name} 已通过
-                                    </div>
-                                    <button
-                                      type="button"
-                                      onClick={() => setCompletedInfoOpen(false)}
-                                      className="text-zinc-500 hover:text-zinc-200"
-                                    >
-                                      <X className="w-3.5 h-3.5" />
-                                    </button>
-                                  </div>
-                                  <p className="text-xs text-zinc-300 leading-relaxed">
-                                    {nextStepMeta
-                                      ? `本步已完成，可以直接去 ${nextStepMeta.id} ${nextStepMeta.name}，或者点「打回重做」继续修改本步。`
-                                      : '全部 8 步已完成，如需再改可点「打回重做」。'}
-                                  </p>
-                                  {nextStepMeta && (
-                                    <button
-                                      type="button"
-                                      onClick={() => {
-                                        setCompletedInfoOpen(false);
-                                        setActiveStep(nextStepMeta.id);
-                                      }}
-                                      className="w-full h-8 px-3 inline-flex items-center justify-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
-                                    >
-                                      直接去 {nextStepMeta.id} {nextStepMeta.name}
-                                      <ArrowRight className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                              </>
-                            )}
-                          </div>
-                        ) : (
-                          <>
-                            <div className="flex flex-wrap items-center justify-end gap-2">
-                              {!stepLint.passed && (
+                              {nextStepMeta ? (
                                 <button
                                   type="button"
-                                  onClick={() => setWaiveModal(true)}
-                                  className="h-9 px-3.5 rounded-md border border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-medium whitespace-nowrap"
+                                  onClick={() => {
+                                    setCompletedInfoOpen(false);
+                                    setActiveStep(nextStepMeta.id);
+                                  }}
+                                  className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap transition-colors"
                                 >
-                                  跳过检查并记录原因
+                                  进入下一步 →
+                                </button>
+                              ) : (
+                                <button
+                                  type="button"
+                                  onClick={handleDownloadProject}
+                                  className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold whitespace-nowrap transition-colors"
+                                >
+                                  <Download className="w-3.5 h-3.5" />
+                                  打包下载
                                 </button>
                               )}
                               <button
                                 type="button"
-                                disabled={!stepLint.passed}
-                                onClick={() => {
-                                  if (!stepLint.passed) return;
-                                  setApproveConfirmOpen(true);
-                                }}
-                                className={`h-9 px-4 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
-                                  stepLint.passed
-                                    ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
-                                    : 'bg-zinc-800/80 text-zinc-500 cursor-not-allowed'
-                                }`}
-                              >
-                                {nextStepMeta ? '通过本步，进入下一步' : '确认终审完成'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setRevertNote('');
-                                  setRevertModalOpen(true);
-                                }}
-                                className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#0E0E13] hover:border-amber-500/60 hover:text-amber-300 text-zinc-400 text-xs whitespace-nowrap transition-colors"
-                              >
-                                <RotateCcw className="w-3.5 h-3.5" />
-                                打回重做
-                              </button>
-                            </div>
-                            {!stepLint.passed && (
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  if (s1MissingFieldIssues[0]?.fieldName) {
-                                    jumpToS1Field(s1MissingFieldIssues[0].fieldName);
-                                  } else {
-                                    document.getElementById('step-issue-banner')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                disabled={revertingStep}
+                                onClick={async () => {
+                                  setCompletedInfoOpen(false);
+                                  setRevertingStep(true);
+                                  try {
+                                    await sendInbox('revert_step', { file: stepMeta?.dir }, { note: '打回重做' });
+                                  } finally {
+                                    setRevertingStep(false);
                                   }
                                 }}
-                                className="text-[11px] text-rose-400 hover:text-rose-300 hover:underline underline-offset-2 text-right"
+                                className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#0E0E13] hover:border-amber-500/60 hover:text-amber-300 disabled:opacity-50 text-zinc-400 text-xs whitespace-nowrap transition-colors"
                               >
-                                还有 {stepLint.issues.length} 项未填或待改（点击定位）
+                                {revertingStep ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                )}
+                                打回重做
                               </button>
-                            )}
-                          </>
-                        )}
+
+                              {completedInfoOpen && stepMeta && (
+                                <>
+                                  <div className="fixed inset-0 z-40" onClick={() => setCompletedInfoOpen(false)} />
+                                  <div className="absolute right-0 top-full mt-2 z-50 w-72 p-3.5 rounded-lg border border-emerald-700/70 bg-[#12141C] shadow-2xl space-y-2.5 text-left">
+                                    <div className="flex items-start justify-between gap-2">
+                                      <div className="text-xs font-semibold text-emerald-300">
+                                        {stepMeta.id} {stepMeta.name} 已通过
+                                      </div>
+                                      <button
+                                        type="button"
+                                        onClick={() => setCompletedInfoOpen(false)}
+                                        className="text-zinc-500 hover:text-zinc-200"
+                                      >
+                                        <X className="w-3.5 h-3.5" />
+                                      </button>
+                                    </div>
+                                    <p className="text-xs text-zinc-300 leading-relaxed">
+                                      {nextStepMeta
+                                        ? `本步已完成，可以直接去 ${nextStepMeta.id} ${nextStepMeta.name}，或者点「打回重做」继续修改本步。`
+                                        : '全部 8 步已完成，可点「打包下载」导出成片与工程文件，或点「打回重做」。'}
+                                    </p>
+                                    {nextStepMeta && (
+                                      <button
+                                        type="button"
+                                        onClick={() => {
+                                          setCompletedInfoOpen(false);
+                                          setActiveStep(nextStepMeta.id);
+                                        }}
+                                        className="w-full h-8 px-3 inline-flex items-center justify-center gap-1.5 rounded-md bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
+                                      >
+                                        进入下一步 →
+                                      </button>
+                                    )}
+                                  </div>
+                                </>
+                              )}
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex flex-wrap items-center justify-end gap-2">
+                                {!stepLint.passed && visibleStepIssues.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setWaiveModal(true)}
+                                    className="h-9 px-3.5 rounded-md border border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 text-xs font-medium whitespace-nowrap"
+                                  >
+                                    跳过检查并记录原因
+                                  </button>
+                                )}
+                                <button
+                                  type="button"
+                                  disabled={!stepLint.passed}
+                                  onClick={() => {
+                                    if (!stepLint.passed) return;
+                                    setApproveConfirmOpen(true);
+                                  }}
+                                  className={`h-9 px-4 rounded-md text-xs font-semibold whitespace-nowrap transition-colors ${
+                                    stepLint.passed
+                                      ? 'bg-emerald-600 hover:bg-emerald-500 text-white'
+                                      : 'bg-zinc-800/80 text-zinc-500 cursor-not-allowed'
+                                  }`}
+                                >
+                                  {nextStepMeta ? '通过本步 → 下一步' : '通过本步 → 完成'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRevertNote('');
+                                    setRevertModalOpen(true);
+                                  }}
+                                  className="h-9 px-3 inline-flex items-center gap-1.5 rounded-md border border-zinc-800 bg-[#0E0E13] hover:border-amber-500/60 hover:text-amber-300 text-zinc-400 text-xs whitespace-nowrap transition-colors"
+                                >
+                                  <RotateCcw className="w-3.5 h-3.5" />
+                                  打回重做
+                                </button>
+                              </div>
+                              {!stepLint.passed && visibleStepIssues.length > 0 && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    if (s1MissingFieldIssues[0]?.fieldName) {
+                                      jumpToS1Field(s1MissingFieldIssues[0].fieldName);
+                                    } else {
+                                      document.getElementById('step-issue-banner')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                                    }
+                                  }}
+                                  className="text-[11px] text-rose-400 hover:text-rose-300 hover:underline underline-offset-2 text-right"
+                                >
+                                  还有 {visibleStepIssues.length} 项未填或待改（点击定位）
+                                </button>
+                              )}
+                            </>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {/* 点击 ⓘ 固定态：在文档流内嵌展开，自然下推页面内容，绝对零遮挡 */}
+                    {goalPinnedOpen && stepMeta && (
+                      <div className="px-3.5 py-2.5 rounded-lg border border-zinc-800 bg-[#0D0E14] flex flex-wrap items-center justify-between gap-3 text-[11px] leading-relaxed">
+                        <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-zinc-300">
+                          <span>
+                            <span className="text-zinc-500 mr-1.5">模式</span>
+                            {viewerMode ? '只读审片' : '共创'}
+                          </span>
+                          <span>
+                            <span className="text-zinc-500 mr-1.5">目录</span>
+                            <span className="font-mono text-amber-300/90">{stepMeta.dir}/</span>
+                          </span>
+                          <span>
+                            <span className="text-zinc-500 mr-1.5">交付闭集</span>
+                            {stepMeta.deliver}
+                          </span>
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => setGoalPinnedOpen(false)}
+                          aria-label="收起本步说明"
+                          className="text-zinc-500 hover:text-zinc-200 shrink-0"
+                        >
+                          <X className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     )}
                   </div>
 
-                  {/* 自然语言待修提示条（不裸露规则码与文件路径，技术详情折叠） */}
-                  {stepLint.issues.length > 0 && (
+                  {/* 自然语言待修提示条（S1 折叠态下不展示未展开 13 项的红/黄警告） */}
+                  {visibleStepIssues.length > 0 && (
                     <div
                       id="step-issue-banner"
                       className="p-4 rounded-lg border border-rose-900/70 bg-rose-950/20 space-y-3"
@@ -1044,7 +1125,7 @@ export default function App() {
                           <ShieldAlert className="w-4 h-4 shrink-0" />
                           {s1MissingFieldIssues.length > 0 && otherIssues.length === 0
                             ? `还差 ${s1MissingFieldIssues.length} 项未填（点击可直接跳到对应输入框）`
-                            : `本步还有 ${stepLint.issues.length} 项待补充或修改`}
+                            : `本步还有 ${visibleStepIssues.length} 项待补充或修改`}
                         </div>
                         <div className="flex items-center gap-2">
                           <button
@@ -1061,10 +1142,10 @@ export default function App() {
                               onClick={() =>
                                 sendInbox(
                                   'reject_and_revise',
-                                  { file: stepLint.issues[0].loc },
+                                  { file: visibleStepIssues[0].loc },
                                   {
-                                    reason: `本步 ${stepLint.issues.length} 项待修改`,
-                                    fix_request: stepLint.issues
+                                    reason: `本步 ${visibleStepIssues.length} 项待修改`,
+                                    fix_request: visibleStepIssues
                                       .map((i) => `${i.problem}（建议：${i.fix}）`)
                                       .join('\n'),
                                   },
@@ -1125,84 +1206,78 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* S4 定稿参考图 → S5/S6/S7 下游引用提醒 */}
-                  {['S5', 'S6', 'S7'].includes(activeStep) && linkageAlerts.length > 0 && (
-                    <div className="p-4 rounded-lg border border-amber-800/70 bg-amber-950/20 space-y-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2 text-xs font-semibold text-amber-300 select-none">
-                          <Link2 className="w-4 h-4 shrink-0" />
-                          素材同步提醒：检测到 {linkageAlerts.length} 项角色或场景参考图未定稿或已更新
+                  {/* S4 定稿参考图 → S5/S6/S7 极轻单行提示条（去大红棕块、按需合并展示，不抢首屏视觉） */}
+                  {['S5', 'S6', 'S7'].includes(activeStep) && linkageAlerts.length > 0 && (() => {
+                    const unlockedIds = linkageAlerts
+                      .filter((it) => it.status === 'unlocked')
+                      .map((it) => it.entityLabel.split(/\s+/)[0] || it.entityLabel);
+                    const outdatedIds = linkageAlerts
+                      .filter((it) => it.status !== 'unlocked')
+                      .map((it) => it.entityLabel.split(/\s+/)[0] || it.entityLabel);
+                    const summaryParts: string[] = [];
+                    if (unlockedIds.length > 0) summaryParts.push(`${unlockedIds.join('、')} 待定稿`);
+                    if (outdatedIds.length > 0) summaryParts.push(`${outdatedIds.join('、')} 定稿已更新`);
+                    return (
+                      <div className="px-3 py-1.5 rounded-md border border-zinc-800/80 bg-[#0B0C11] flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400 select-none">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <Link2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                          <span className="truncate">{summaryParts.join(' · ')}</span>
                         </div>
-                        {!viewerMode && (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              sendInbox(
-                                'sync_asset_linkage',
-                                { file: stepMeta?.dir || '04_视频/' },
-                                {
-                                  reason: `同步更新角色/场景参考图（${linkageAlerts.length} 项）`,
-                                  instruction: linkageAlerts
-                                    .map(
-                                      (it) =>
-                                        `[${it.status === 'unlocked' ? '未定稿' : '定稿已更新'}] ${it.entityLabel}（定稿图：${it.starRel || '未选'}）-> 涉及：${it.downstreamFiles.map((d) => d.rel).join('、')}`,
-                                    )
-                                    .join('\n'),
-                                },
-                              )
-                            }
-                            className="h-8 px-3 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold whitespace-nowrap shrink-0"
-                          >
-                            交给本地助手同步
-                          </button>
-                        )}
+                        <div className="flex items-center gap-3 shrink-0">
+                          {unlockedIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() => setActiveStep('S4')}
+                              className="text-amber-400 hover:text-amber-300 hover:underline underline-offset-2 whitespace-nowrap"
+                            >
+                              去 S4 →
+                            </button>
+                          )}
+                          {!viewerMode && outdatedIds.length > 0 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                sendInbox(
+                                  'sync_asset_linkage',
+                                  { file: stepMeta?.dir || '04_视频/' },
+                                  {
+                                    reason: `同步更新角色/场景参考图（${linkageAlerts.length} 项）`,
+                                    instruction: linkageAlerts
+                                      .map(
+                                        (it) =>
+                                          `[${it.status === 'unlocked' ? '未定稿' : '定稿已更新'}] ${it.entityLabel}（定稿图：${it.starRel || '未选'}）-> 涉及：${it.downstreamFiles.map((d) => d.rel).join('、')}`,
+                                      )
+                                      .join('\n'),
+                                  },
+                                )
+                              }
+                              className="text-zinc-300 hover:text-amber-300 hover:underline underline-offset-2 whitespace-nowrap"
+                            >
+                              同步助手
+                            </button>
+                          )}
+                        </div>
                       </div>
-                      <div className="divide-y divide-amber-900/40">
-                        {linkageAlerts.map((item) => (
-                          <div key={item.entityKey} className="py-2 flex flex-wrap items-baseline justify-between gap-2 text-xs">
-                            <div className="space-y-0.5">
-                              <div className="flex flex-wrap items-baseline gap-2">
-                                <span
-                                  className={
-                                    item.status === 'unlocked'
-                                      ? 'font-medium text-rose-400'
-                                      : 'font-medium text-amber-400'
-                                  }
-                                >
-                                  {item.status === 'unlocked' ? '未定稿' : '定稿已更新'}
-                                </span>
-                                <span className="font-mono text-zinc-100">{item.entityLabel}</span>
-                                <span className="text-zinc-500" aria-hidden="true">·</span>
-                                <span className="text-zinc-300">{item.suggestion}</span>
-                              </div>
-                            </div>
-                            {item.status === 'unlocked' && (
-                              <button
-                                type="button"
-                                onClick={() => setActiveStep('S4')}
-                                className="text-xs text-amber-400 hover:text-amber-300 underline underline-offset-2 whitespace-nowrap shrink-0"
-                              >
-                                去 S4 选定稿图
-                              </button>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
+                    );
+                  })()}
 
-                  {/* 按 S1–S8 切换对应工作台 */}
+                  {/* 按 S1–S8 切换对应工作台（显式 key 按剧目+步骤隔离实例，彻底杜绝 S1/S2/S3 切换错位） */}
                   {['S1', 'S2', 'S3'].includes(activeStep) && (
                     <DocWorkspace
+                      key={`${activeProject}::${activeStep}`}
                       project={activeProject}
                       stepId={activeStep}
                       files={stepFiles}
+                      allProjectFiles={projData.files}
+                      stars={projData.state.stars || {}}
                       agentStatus={agentStatus}
                       viewerMode={viewerMode}
                       s1Decisions={sys?.s1Decisions}
                       exampleFields={projData.state.exampleFields || []}
+                      manualFields={projData.state.manualFields || []}
                       focusFieldKey={focusFieldKey || undefined}
                       focusFieldNonce={focusFieldNonce}
+                      onS1ExtrasExpandedChange={activeStep === 'S1' ? setS1ExtrasExpanded : undefined}
                       onSaveVersion={handleSaveVersion}
                       onRequestRevise={async (file, fix) => {
                         await sendInbox('reject_and_revise', { file }, { reason: '人工审稿修改意见', fix_request: fix });
@@ -1214,38 +1289,26 @@ export default function App() {
                   )}
 
                   {activeStep === 'S4' && (
-                    <div className="space-y-8">
-                      <CanvasBoard
-                        project={activeProject}
-                        stepId="S4"
-                        files={stepFiles}
-                        stars={projData.state.stars || {}}
-                        assetMeta={projData.state.assetMeta || {}}
-                        aspectRatio={projData.aspectRatio}
-                        aspectLabel={projData.aspectLabel}
-                        agentStatus={agentStatus}
-                        viewerMode={viewerMode}
-                        onStar={handleStar}
-                        onReject={(rel, fix) =>
-                          sendInbox('reject_and_revise', { file: rel }, { reason: '参考图重画要求', fix_request: fix })
-                        }
-                        onRequestGen={(instruction) =>
-                          sendInbox('request_generate', { file: '02_资产/' }, { instruction })
-                        }
-                        onUpload={handleUpload}
-                        onReclassify={handleReclassify}
-                        onOpenAppendImport={() => {
-                          setAppendImportMode(true);
-                          setShowNewModal(true);
-                        }}
-                        onOpenMcpGuide={() => setSettingsOpen(true)}
-                      />
-                      <div className="pt-6 border-t border-zinc-800/80 space-y-3">
-                        <h3 className="text-base font-semibold text-zinc-100 select-none">角色与场景文字设定</h3>
+                    <div className="space-y-6">
+                      {/* S4 首屏优先展示角色与场景资产卡片，参考图对比区下置且空态折叠为单行 */}
+                      <div className="space-y-3">
+                        <div className="inline-flex items-center gap-2 select-none">
+                          <h3 className="text-base font-semibold text-zinc-100">角色与场景资产卡片</h3>
+                          <InfoHint
+                            title="资产卡片使用说明"
+                            lines={[
+                              '悬停卡片可快速预览文字锁、禁忌词与空间锚点。',
+                              '点击任意卡片会在右侧固定展开完整设定栏，方便逐条核对。',
+                            ]}
+                          />
+                        </div>
                         <DocWorkspace
+                          key={`${activeProject}::S4::doc`}
                           project={activeProject}
                           stepId="S4"
                           files={stepFiles}
+                          allProjectFiles={projData.files}
+                          stars={projData.state.stars || {}}
                           agentStatus={agentStatus}
                           viewerMode={viewerMode}
                           onSaveVersion={handleSaveVersion}
@@ -1257,13 +1320,46 @@ export default function App() {
                           onRefresh={() => loadProject(activeProject)}
                         />
                       </div>
+
+                      <div className="pt-5 border-t border-zinc-800/80">
+                        <CanvasBoard
+                          key={`${activeProject}::S4::canvas`}
+                          project={activeProject}
+                          stepId="S4"
+                          files={stepFiles}
+                          stars={projData.state.stars || {}}
+                          assetMeta={projData.state.assetMeta || {}}
+                          aspectRatio={projData.aspectRatio}
+                          aspectLabel={projData.aspectLabel}
+                          agentStatus={agentStatus}
+                          viewerMode={viewerMode}
+                          onStar={handleStar}
+                          onReject={(rel, fix) =>
+                            sendInbox('reject_and_revise', { file: rel }, { reason: '参考图重画要求', fix_request: fix })
+                          }
+                          onRequestGen={(instruction) =>
+                            sendInbox('request_generate', { file: '02_资产/' }, { instruction })
+                          }
+                          onUpload={handleUpload}
+                          onReclassify={handleReclassify}
+                          onOpenAppendImport={() => {
+                            setAppendImportMode(true);
+                            setShowNewModal(true);
+                          }}
+                          onOpenMcpGuide={() => setSettingsOpen(true)}
+                        />
+                      </div>
                     </div>
                   )}
 
                   {activeStep === 'S5' && (
                     <StoryboardCsvView
+                      key={`${activeProject}::S5`}
                       project={activeProject}
                       files={stepFiles}
+                      allProjectFiles={projData.files}
+                      stars={projData.state.stars || {}}
+                      aspectRatio={projData.aspectRatio}
                       agentStatus={agentStatus}
                       viewerMode={viewerMode}
                       onSaveVersion={handleSaveVersion}
@@ -1276,15 +1372,15 @@ export default function App() {
                   )}
 
                   {activeStep === 'S6' && (
-                    <CanvasBoard
+                    <S6ShotKeyframesBoard
+                      key={`${activeProject}::S6`}
                       project={activeProject}
-                      stepId="S6"
                       files={stepFiles.filter((f) => f.rel.startsWith('03_分镜/图/'))}
+                      allProjectFiles={projData.files}
                       stars={projData.state.stars || {}}
                       assetMeta={projData.state.assetMeta || {}}
                       aspectRatio={projData.aspectRatio}
                       aspectLabel={projData.aspectLabel}
-                      agentStatus={agentStatus}
                       viewerMode={viewerMode}
                       onStar={handleStar}
                       onReject={(rel, fix) =>
@@ -1295,13 +1391,13 @@ export default function App() {
                       }
                       onUpload={handleUpload}
                       onReclassify={handleReclassify}
-                      onOpenMcpGuide={() => setSettingsOpen(true)}
                     />
                   )}
 
                   {activeStep === 'S7' && (
                     <div className="space-y-8">
                       <DocWorkspace
+                        key={`${activeProject}::S7::doc`}
                         project={activeProject}
                         stepId="S7"
                         files={stepFiles}
@@ -1320,9 +1416,12 @@ export default function App() {
                         onRefresh={() => loadProject(activeProject)}
                       />
                       <VideoGalleryView
+                        key={`${activeProject}::S7::video`}
                         project={activeProject}
                         stepId="S7"
                         files={stepFiles}
+                        allProjectFiles={projData.files}
+                        aspectLabel={projData.aspectLabel}
                         assetMeta={projData.state.assetMeta || {}}
                         agentStatus={agentStatus}
                         viewerMode={viewerMode}
@@ -1332,21 +1431,30 @@ export default function App() {
                           sendInbox('request_generate', { file: '04_视频/' }, { instruction })
                         }
                         onOpenMcpGuide={() => setSettingsOpen(true)}
+                        onJumpStep={(sid) => setActiveStep(sid)}
+                        onNotify={notify}
+                        onRefresh={() => loadProject(activeProject)}
                       />
                     </div>
                   )}
 
                   {activeStep === 'S8' && (
                     <VideoGalleryView
+                      key={`${activeProject}::S8`}
                       project={activeProject}
                       stepId="S8"
                       files={stepFiles}
+                      allProjectFiles={projData.files}
+                      aspectLabel={projData.aspectLabel}
                       assetMeta={projData.state.assetMeta || {}}
                       agentStatus={agentStatus}
                       viewerMode={viewerMode}
                       onUpload={handleUpload}
                       onReclassify={handleReclassify}
                       onOpenMcpGuide={() => setSettingsOpen(true)}
+                      onJumpStep={(sid) => setActiveStep(sid)}
+                      onNotify={notify}
+                      onRefresh={() => loadProject(activeProject)}
                     />
                   )}
                 </>

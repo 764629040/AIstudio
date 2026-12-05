@@ -66,11 +66,11 @@ export default function ProjectProgressBoard({
   });
 
   const totalSteps = steps.length || 8;
-  // 折叠态固定展示项目当前主进度步骤（如「S2 故事骨架 · 进行中」）与「1/8」
-  const canonicalSegment =
+  // 折叠态实时跟随当前正在查看的步骤（activeStep），不再冻结在某个历史步
+  const activeSegment =
+    segments.find((s) => s.isCurrent) ||
     segments.find((s) => s.status4 === '进行中') ||
     segments.find((s) => s.step.id === projData.state.currentStep) ||
-    segments.find((s) => s.isCurrent) ||
     segments[0];
 
   const isReadmeRel = (rel?: string) => /^readme(\.(md|txt|markdown))?$/i.test((rel || '').split('/').pop() || '');
@@ -89,30 +89,30 @@ export default function ProjectProgressBoard({
       aria-label="项目进度概览"
       className="rounded-lg border border-zinc-900/70 bg-[#050507] text-zinc-500 min-w-0 max-w-full select-none opacity-55 hover:opacity-100 transition-opacity duration-200"
     >
-      {/* 折叠态：保留「S2 故事骨架 · 进行中」+「1/8」+ 8 段可悬停直显步名的微轨道 */}
+      {/* 折叠态：实时跟随当前步骤显示「Sx 步名 · 状态」+「已完成/8」+ 8 段可悬停直显步名的微轨道 */}
       <div className="px-3.5 py-2 flex flex-wrap items-center justify-between gap-3 min-w-0">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 flex-1 min-w-0">
-          {canonicalSegment && (
+          {activeSegment && (
             <button
               type="button"
-              onClick={() => onSelectStep(canonicalSegment.step.id)}
+              onClick={() => onSelectStep(activeSegment.step.id)}
               className="inline-flex items-center gap-1.5 text-xs text-zinc-300 hover:text-amber-300 transition-colors shrink-0 whitespace-nowrap"
             >
-              <span className="font-mono text-amber-400 font-medium">{canonicalSegment.step.id}</span>
-              <span className="font-medium">{canonicalSegment.step.name}</span>
+              <span className="font-mono text-amber-400 font-medium">{activeSegment.step.id}</span>
+              <span className="font-medium">{activeSegment.step.name}</span>
               <span className="text-zinc-600" aria-hidden="true">·</span>
               <span
                 className={
-                  canonicalSegment.status4 === '已完成'
+                  activeSegment.status4 === '已完成'
                     ? 'text-emerald-400'
-                    : canonicalSegment.status4 === '待修'
+                    : activeSegment.status4 === '待修'
                       ? 'text-rose-400'
-                      : canonicalSegment.status4 === '进行中'
+                      : activeSegment.status4 === '进行中'
                         ? 'text-amber-400'
                         : 'text-zinc-500'
                 }
               >
-                {canonicalSegment.status4}
+                {activeSegment.status4}
               </span>
             </button>
           )}
