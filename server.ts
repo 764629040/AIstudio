@@ -973,6 +973,12 @@ app.get('/api/skills/bundle', (_req: Request, res: Response) => {
     'library/action-vfx.md': '打斗调度、运镜焦段与特效物理库',
     'library/emotional-performance.md': '情感微表演、台词拟人化与话轮库',
     'library/literary-aesthetics.md': '文艺光影、空气介质与群像留白库',
+    'styles/seedance-craft-core.md': '极化光学器材、去美化与反平庸底座',
+    'styles/art-neon-drift.md': '文艺极端 A · 潮湿霓虹暧昧抽离流',
+    'styles/art-cold-epic.md': '文艺极端 B · 冷峻诗意大空间吞噬流',
+    'styles/thriller-16mm.md': '极化惊悚 · 16mm 漂白窒息潜行流',
+    'styles/emotion-manic-burst.md': '极化情绪 · 疯批癫狂与情绪暴走流',
+    'styles/scifi-mecha-titan.md': '极化动作 · 科幻巨物重工业机甲流',
   };
   const files = evo.skillFiles.map((f: { rel: string; title: string; content: string }) => ({
     rel: f.rel,

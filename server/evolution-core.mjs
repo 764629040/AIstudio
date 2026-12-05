@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 export const PRIMARY_SKILL_DIR = '/Volumes/SD/VSCode/Antigravity/skills/short-drama-director';
-const ALLOWED_SKILL_FILE_RE = /^(SKILL\.md|(library|references|adapters)\/[a-zA-Z0-9._\-\u4e00-\u9fa5]+\.md)$/;
+const ALLOWED_SKILL_FILE_RE = /^(SKILL\.md|(library|references|adapters|styles)\/[a-zA-Z0-9._\-\u4e00-\u9fa5]+\.md)$/;
 
 export function nowStr() {
   const d = new Date();
@@ -41,7 +41,7 @@ function writeJson(filePath, data) {
 export function normalizeSkillRel(targetRel) {
   const clean = String(targetRel || '').replace(/\\/g, '/').replace(/^\/+/, '').trim();
   if (!clean || clean.includes('..') || !ALLOWED_SKILL_FILE_RE.test(clean)) {
-    throw new Error(`目标技能文件不在白名单内：${targetRel}（仅允许 SKILL.md 及 library/、references/、adapters/ 下的 .md）`);
+    throw new Error(`目标技能文件不在白名单内：${targetRel}（仅允许 SKILL.md 及 library/、references/、adapters/、styles/ 下的 .md）`);
   }
   return clean;
 }
@@ -65,7 +65,7 @@ export function listSkillFiles(skillRoot) {
       if (entry.name.startsWith('.')) continue;
       const full = path.join(dir, entry.name);
       if (entry.isDirectory()) {
-        if (['library', 'references', 'adapters'].includes(entry.name)) walk(full);
+        if (['library', 'references', 'adapters', 'styles'].includes(entry.name)) walk(full);
       } else if (entry.name.endsWith('.md')) {
         const rel = path.relative(rootAbs, full).replace(/\\/g, '/');
         if (ALLOWED_SKILL_FILE_RE.test(rel)) {
