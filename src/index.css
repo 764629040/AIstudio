@@ -422,3 +422,223 @@ code,
     animation-iteration-count: 1 !important;
   }
 }
+
+/* ==========================================================================
+ * 二、聚光灯：每屏只有一个「被照亮的区域」
+ * 说明：主工作区正常亮度 + 暖光圈，框架区（左栏/顶栏/页脚/空白底）压暗一档。
+ * 原则：只用亮度与透明度分层，禁用大面积 blur 压暗（会加重眩晕）。
+ * ========================================================================== */
+
+:root {
+  --spot-dim: 0.42;          /* 非焦点区压暗系数 */
+  --spot-glow: rgba(255, 208, 148, 0.1);
+  --spot-glow-soft: rgba(255, 208, 148, 0.028);
+}
+
+/* 主滚动容器：内容垂直居中，消除「上三分之一堆内容 + 下方大片黑」 */
+main.flex-1 {
+  display: flex;
+  flex-direction: column;
+  justify-content: safe center;
+}
+
+main > div > .max-w-4xl,
+main > .max-w-4xl {
+  position: relative;
+  width: 100%;
+}
+
+/* 被照亮区：主内容容器外圈一层极淡暖光，像灯光打在台面上 */
+main > div > .max-w-4xl::before,
+main > .max-w-4xl::before {
+  content: "";
+  position: absolute;
+  inset: -40px -34px;
+  pointer-events: none;
+  border-radius: 32px;
+  background: radial-gradient(
+    62% 52% at 50% 26%,
+    var(--spot-glow),
+    var(--spot-glow-soft) 54%,
+    transparent 78%
+  );
+  z-index: 0;
+}
+
+main > div > .max-w-4xl > *,
+main > .max-w-4xl > * {
+  position: relative;
+  z-index: 1;
+}
+
+/* 非焦点区压暗：左栏步骤列表 */
+aside.border-r {
+  filter: brightness(calc(1 - (1 - var(--spot-dim)) * 0.55));
+}
+
+/* 顶栏与页脚按钮行：压暗一档，但不影响可操作性 */
+header.sticky {
+  filter: brightness(calc(1 - (1 - var(--spot-dim)) * 0.42));
+}
+
+/* 每步的主编辑卡 = 唯一被照亮区（玻璃 + 轻微外发光） */
+.spotlight-card,
+div.spotlight-card {
+  box-shadow:
+    0 26px 80px -30px rgba(0, 0, 0, 0.92),
+    0 0 0 1px rgba(255, 255, 255, 0.06),
+    0 0 44px -14px rgba(255, 196, 128, 0.16),
+    inset 0 1px 0 rgba(255, 255, 255, 0.34) !important;
+}
+
+/* ==========================================================================
+ * 三、小字收进「悬停/聚焦才出现」的层级
+ * 用户诉求：说明性小字常驻会刺眼，应默认收起，指针移上去才显示。
+ * 实现：任何挂了 .hint-on-hover / [data-hint] 的说明行默认高度塌陷。
+ * ========================================================================== */
+
+.hint-on-hover,
+[data-hint] {
+  max-height: 0;
+  opacity: 0;
+  overflow: hidden;
+  transition: max-height 220ms ease, opacity 220ms ease, margin-top 220ms ease;
+}
+
+.group:hover .hint-on-hover,
+.group:hover [data-hint],
+.hint-on-hover:focus-within,
+[data-hint]:focus-within,
+.hint-on-hover.is-open,
+[data-hint].is-open {
+  max-height: 260px;
+  opacity: 0.9;
+}
+
+/* 步骤卡内的次级说明：默认更淡，悬停提亮（不占额外空间，只降噪） */
+.spotlight-card .text-\[10px\],
+.spotlight-card .text-\[10\.5px\],
+.spotlight-card .text-\[11px\] {
+  opacity: 0.52;
+  transition: opacity 180ms ease;
+}
+
+.spotlight-card:hover .text-\[10px\],
+.spotlight-card:hover .text-\[10\.5px\],
+.spotlight-card:hover .text-\[11px\],
+.spotlight-card:focus-within .text-\[10px\],
+.spotlight-card:focus-within .text-\[10\.5px\],
+.spotlight-card:focus-within .text-\[11px\] {
+  opacity: 0.9;
+}
+
+/* 按钮、标签、输入框内的小字保持满亮度（要能操作、要能看清） */
+.spotlight-card button .text-\[10px\],
+.spotlight-card button .text-\[10\.5px\],
+.spotlight-card button .text-\[11px\],
+.spotlight-card label .text-\[10px\],
+.spotlight-card label .text-\[11px\],
+.spotlight-card input,
+.spotlight-card textarea,
+.spotlight-card select {
+  opacity: 1;
+}
+
+/* ==========================================================================
+ * 四、只读说明「定死」：不可选、不可改、光标不变文本
+ * 只有真正的输入/编辑区才允许选中与输入。
+ * ========================================================================== */
+
+button,
+[role="button"],
+nav,
+header,
+aside,
+th,
+label,
+.ro-hint,
+[data-readonly-hint],
+.spotlight-card-header,
+.select-none {
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea,
+select,
+[contenteditable="true"],
+[contenteditable="plaintext-only"],
+pre,
+code,
+.selectable,
+.spotlight-input {
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.ro-hint,
+[data-readonly-hint] {
+  font-size: 11.5px;
+  line-height: 1.65;
+  color: rgba(255, 255, 255, 0.4);
+  cursor: default;
+}
+
+/* ==========================================================================
+ * 五、S4 资产卡片：多列自适应，不再固定两列挤在左边
+ * ========================================================================== */
+
+.asset-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 12px;
+}
+
+/* ==========================================================================
+ * 六、S5 分镜横卡：单行缩略卡，一屏看 5–6 条
+ * ========================================================================== */
+
+.shot-row-card {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-height: 92px;
+  max-height: 118px;
+}
+
+.shot-row-card .shot-thumb {
+  width: 128px;
+  height: 72px;
+  flex: 0 0 auto;
+  border-radius: 8px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.04);
+}
+
+.shot-row-card .shot-body {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+/* 单行截断，保证卡片高度稳定 */
+.truncate-1 {
+  display: block;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+/* ==========================================================================
+ * 七、动效偏好
+ * ========================================================================== */
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
