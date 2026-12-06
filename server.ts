@@ -7,7 +7,17 @@ import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import chokidar, { type FSWatcher } from 'chokidar';
 import multer from 'multer';
-import { GoogleGenAI, Type } from '@google/genai';
+import {
+  STAGE_ADVISOR_SPECS,
+  buildGlobalContextForAdvisor,
+  callStudioImageAI,
+  callStudioTextAI,
+  loadAiChannelConfig,
+  saveAiChannelConfig,
+  testAiChannelConnection,
+  toPublicAiChannelView,
+  type AiChannelConfig,
+} from './server/ai-channel.ts';
 
 import {
   STEPS,
@@ -954,7 +964,32 @@ app.get('/api/system', (_req: Request, res: Response) => {
     steps: STEPS,
     s1Decisions: S1_DECISION_QUESTIONS,
     mcpScriptPath: path.resolve(__dirname, 'server/mcp-server.mjs'),
+    aiChannel: toPublicAiChannelView(loadAiChannelConfig(activeRoot)),
   });
+});
+
+app.get('/api/ai-channel', (_req: Request, res: Response) => {
+  res.json({ ok: true, channel: toPublicAiChannelView(loadAiChannelConfig(activeRoot)) });
+});
+
+app.post('/api/ai-channel', (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as Partial<AiChannelConfig>;
+    const saved = saveAiChannelConfig(activeRoot, body);
+    res.json({ ok: true, channel: toPublicAiChannelView(saved) });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '保存调试通道配置失败' });
+  }
+});
+
+app.post('/api/ai-channel/test', async (req: Request, res: Response) => {
+  try {
+    const body = (req.body || {}) as Partial<AiChannelConfig>;
+    const result = await testAiChannelConnection(activeRoot, body);
+    res.json(result);
+  } catch (e) {
+    res.status(500).json({ ok: false, error: e instanceof Error ? e.message : '测试连接失败' });
+  }
 });
 
 // 分发当前激活的导演技能包（优先主目录进化版，供任意 Agent 复制或挂载）
@@ -2014,20 +2049,19 @@ app.post('/api/projects/:name/auto-fill-pitch', async (req: Request, res: Respon
 
     let suggested: Record<string, string> = buildStarterPitchFromIdea(name, effectiveIdea);
 
-    if (process.env.GEMINI_API_KEY && effectiveIdea) {
+    if (effectiveIdea) {
       try {
-        const ai = new GoogleGenAI({
-          apiKey: process.env.GEMINI_API_KEY,
-          httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-        });
-        const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
         const coreContext = Array.from(CORE_KEYS)
           .map((k) => `${k}：${existingFields[k] || (k === '暂定片名' ? name : '未填')}`)
           .join('\n');
         const prompt = `根据以下短剧核心立项信息，补全其余短剧立项卡字段，以纯 JSON 对象返回（键名必须严格一致，不要 markdown 代码块，值简洁明了且无星号）：\n${coreContext}\n字段键列表：${JSON.stringify(Object.keys(suggested))}`;
-        const resp = await ai.models.generateContent({ model: geminiModel, contents: prompt });
-        const raw = (resp.text || '').trim().replace(/^```[a-z]*\r?\n?/i, '').replace(/\r?\n?```$/, '');
-        const parsed = JSON.parse(raw) as Record<string, string>;
+        const aiRes = await callStudioTextAI({
+          activeRoot,
+          systemInstruction: '你是资深短剧制片策划，只输出符合字段键列表的纯 JSON 对象。',
+          prompt,
+          jsonMode: true,
+        });
+        const parsed = JSON.parse(aiRes.text) as Record<string, string>;
         if (parsed && typeof parsed === 'object') {
           suggested = { ...suggested, ...parsed, 暂定片名: existingFields['暂定片名'] || name };
         }
@@ -2330,14 +2364,9 @@ app.post('/api/projects/:name/inbox/:taskId/complete', (req: Request, res: Respo
   }
 });
 
-// 可选：服务端 Gemini 试跑（改稿出新版或语义审稿），直接落盘触发热更新
+// AI 辅助试跑（走统一 AI 通道：本地调试网关或 Gemini，直接落盘触发热更新）
 app.post('/api/projects/:name/ai-assist', async (req: Request, res: Response) => {
   try {
-    if (!process.env.GEMINI_API_KEY) {
-      return res.status(503).json({
-        error: '服务端尚未配置 GEMINI_API_KEY，请改用「派发反重力信箱」由本地 Agent 执行。',
-      });
-    }
     const name = decodeURIComponent(req.params.name);
     const { stepId, rel, instruction, mode } = req.body as {
       stepId: string;
@@ -2356,44 +2385,29 @@ app.post('/api/projects/:name/ai-assist', async (req: Request, res: Response) =>
       updatedAt: nowStr(),
     });
 
-    const ai = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
-      httpOptions: {
-        headers: {
-          'User-Agent': 'aistudio-build',
-        },
-      },
-    });
-
-    const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
-
     if (mode === 'audit') {
-      const response = await ai.models.generateContent({
-        model: geminiModel,
-        contents: `请按短剧工业化审稿标准，对以下 ${stepId} 文档（${rel}）做语义级审稿，重点排查故事三门槛、白描动作（不命名情绪）、空间锚点连贯性、潜台词或视觉可执行性。请输出简洁的 Markdown 问题单（位置｜问题｜具体改法），如果没有硬伤则给出 2 条打磨建议：\n\n${original}`,
-        config: {
-          systemInstruction: '你是资深短剧制片审稿导演，语言克制精准、直指画面与可执行改法，不写客套话。',
-        },
+      const aiRes = await callStudioTextAI({
+        activeRoot,
+        systemInstruction: '你是资深短剧制片审稿导演，语言克制精准、直指画面与可执行改法，不写客套话。',
+        prompt: `请按短剧工业化审稿标准，对以下 ${stepId} 文档（${rel}）做语义级审稿，重点排查故事三门槛、白描动作（不命名情绪）、空间锚点连贯性、潜台词或视觉可执行性。请输出简洁的 Markdown 问题单（位置｜问题｜具体改法），如果没有硬伤则给出 2 条打磨建议：\n\n${original}`,
       });
-      const report = response.text || '未返回审稿结果';
+      const report = aiRes.text || '未返回审稿结果';
       writeJson(path.join(pDir, '.pipeline/outbox.json'), {
         status: 'done',
-        message: `${stepId} 语义审稿已完成`,
+        message: `${stepId} 语义审稿已完成（${aiRes.engine}）`,
         updatedAt: nowStr(),
       });
       return res.json({ ok: true, mode: 'audit', report });
     }
 
-    const response = await ai.models.generateContent({
-      model: geminiModel,
-      contents: `当前步骤：${stepId}\n文件路径：${rel}\n导演修改要求：${instruction}\n\n请严格保持原文件结构与格式（如果是 Markdown 表格保持 17 字段或原表格结构；如果是 CSV 严格保持 16 列逗号分隔且不加代码块包裹；严禁使用情绪词、相对方位词、#色号与空词），直接输出修改后的完整新版本全文：\n\n${original}`,
-      config: {
-        systemInstruction:
-          '你是短剧流程执行编剧与分镜师。只输出可直接落盘的完整文件正文，不要在前后添加任何解释性文字或 markdown 代码围栏。',
-      },
+    const aiRes = await callStudioTextAI({
+      activeRoot,
+      systemInstruction:
+        '你是短剧流程执行编剧与分镜师。只输出可直接落盘的完整文件正文，不要在前后添加任何解释性文字或 markdown 代码围栏。',
+      prompt: `当前步骤：${stepId}\n文件路径：${rel}\n导演修改要求：${instruction}\n\n请严格保持原文件结构与格式（如果是 Markdown 表格保持 17 字段或原表格结构；如果是 CSV 严格保持 16 列逗号分隔且不加代码块包裹；严禁使用情绪词、相对方位词、#色号与空词），直接输出修改后的完整新版本全文：\n\n${original}`,
     });
 
-    let revised = (response.text || '').trim();
+    let revised = (aiRes.text || '').trim();
     revised = revised.replace(/^```[a-z]*\r?\n/i, '').replace(/\r?\n```$/, '');
     if (!revised) throw new Error('模型未返回有效内容');
 
@@ -2524,100 +2538,261 @@ app.get('/api/evolution/media/*', (req: Request, res: Response) => {
   }
 });
 
-// S2 多轮故事共创对话：AI 主动追问（想要什么/卡在哪/怎么反转）并实时更新骨架草稿预览（用户点「写回文档」才落盘）
-app.post('/api/projects/:name/s2-brainstorm', async (req: Request, res: Response) => {
+// 全流程 S1-S8 悬浮 AI 专业顾问 + 全局统筹（兼保留 s2-brainstorm 兼容路由）
+async function handleStageBrainstorm(req: Request, res: Response, forcedStepId?: string) {
   try {
-    if (!process.env.GEMINI_API_KEY) {
-      return res.status(503).json({
-        error: '服务端尚未配置 GEMINI_API_KEY，暂无法连接云端 AI 对话；请在 Settings > Secrets 配置 API Key 后重试。',
-      });
-    }
     const name = decodeURIComponent(req.params.name);
-    const { messages = [], currentDoc = '' } = req.body as {
-      messages?: { role: 'user' | 'assistant'; text: string }[];
+    const body = (req.body || {}) as {
+      stepId?: string;
+      activeRel?: string;
       currentDoc?: string;
+      messages?: { role: 'user' | 'assistant'; text: string }[];
     };
+    const stepId = (forcedStepId || body.stepId || 'S2').toUpperCase();
+    const spec = STAGE_ADVISOR_SPECS[stepId] || STAGE_ADVISOR_SPECS.S2;
     const pDir = safeProjectPath(name);
-    const pitchDir = path.join(pDir, '00_立项');
-    let pitchSummary = '';
-    if (fs.existsSync(pitchDir)) {
-      const pitchFiles = fs.readdirSync(pitchDir).filter((f) => f.endsWith('.md')).sort().reverse();
-      if (pitchFiles[0]) {
-        pitchSummary = fs.readFileSync(path.join(pitchDir, pitchFiles[0]), 'utf8').slice(0, 1500);
+    const files = listFilesRecursive(pDir, pDir);
+    const state = readJsonSafe<{ s7Protocol?: S7Protocol }>(path.join(pDir, '.pipeline/state.json'), {});
+    const rootInfo = checkRoot();
+
+    // 快速汇总各阶段 Linter 拦截状况供全局统筹引用
+    const lintReports: Record<string, LintReport> = {};
+    for (const sid of ['S1', 'S2', 'S3', 'S4', 'S5', 'S7']) {
+      const unitFiles = pickLatestLogicalUnitFiles(files, sid);
+      if (unitFiles.length === 0) continue;
+      const merged: LintReport['issues'] = [];
+      for (const u of unitFiles) {
+        const abs = path.join(pDir, u.rel);
+        const c = fs.existsSync(abs) ? fs.readFileSync(abs, 'utf8') : '';
+        merged.push(
+          ...runStepLint({
+            step: sid,
+            filePath: u.rel,
+            content: c,
+            rootOk: rootInfo.ok,
+            strictPrimary: false,
+            s7Protocol: state.s7Protocol === 'compact' ? 'compact' : 'doubao-five-part',
+          }).issues,
+        );
+      }
+      lintReports[sid] = { step: sid, passed: merged.length === 0, started: true, issues: merged };
+    }
+
+    const globalCtx = buildGlobalContextForAdvisor({
+      pDir,
+      dramaName: name,
+      stepId,
+      files,
+      lintReports,
+      s7Protocol: state.s7Protocol,
+    });
+
+    // 若前端未传入 currentDoc，后端自动抓当前阶段主文稿片段
+    let effectiveDoc = typeof body.currentDoc === 'string' ? body.currentDoc : '';
+    let resolvedRel = typeof body.activeRel === 'string' ? body.activeRel : '';
+    if (!effectiveDoc.trim()) {
+      const firstUnit = pickLatestLogicalUnitFiles(files, stepId)[0];
+      if (firstUnit) {
+        resolvedRel = resolvedRel || firstUnit.rel;
+        const abs = path.join(pDir, firstUnit.rel);
+        if (fs.existsSync(abs)) effectiveDoc = fs.readFileSync(abs, 'utf8');
       }
     }
 
-    const ai = new GoogleGenAI({
-      apiKey: process.env.GEMINI_API_KEY,
-      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-    });
-    const geminiModel = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
-
-    const historyText = messages
-      .slice(-12)
-      .map((m) => `${m.role === 'user' ? '导演（用户）' : 'AI 编剧搭档'}：${m.text}`)
+    const historyText = (body.messages || [])
+      .slice(-14)
+      .map((m) => `${m.role === 'user' ? '导演（用户）' : spec.roleTitle}：${m.text}`)
       .join('\n');
 
-    const prompt = `你正在和一位短剧创作者一起打磨《${name}》的 S2 故事骨架。
-【立项卡背景】
-${pitchSummary || '（暂无立项卡详情）'}
+    const prompt = `${globalCtx.summaryText}
 
-【当前 S2 故事骨架文档】
-${currentDoc.slice(0, 2000) || '（尚未定稿）'}
+【当前正在编辑的目标文件】${resolvedRel || '（当前阶段暂未选中或未生成主文档）'}
+【当前阶段文档全文/摘录】
+${effectiveDoc.slice(0, 3200) || '（暂无正文内容）'}
 
-【对话记录】
-${historyText || '（用户刚点开对话，还没说话）'}
+【本阶段对话记录】
+${historyText || '（用户刚唤醒悬浮 AI 顾问）'}
 
-请完成两件事并返回严格 JSON：
-1. reply：用口语、轻松、像编剧搭档一样的语气回应用户刚说的想法（2–4 句），并**主动追问 1 个具体问题**帮他破冰（聚焦：想要什么人物反差 / 卡在哪一幕 / 结尾怎么反转）。不要用行业黑话。
-2. followUps：给出 2–3 个用户可以直接点选回答的短句选项（每条 ≤18 字）。
-3. draft：结合立项卡和刚才聊的内容，实时整理出最新的故事骨架草稿（7 个字段全部用自然中文白话填实，不要留占位词或 markdown 符号）：
-   - oneLine（一句话故事）
-   - gate1（门槛1：主角是谁、想要什么、卡在哪）
-   - gate2（门槛2：障碍与冲突升级）
-   - gate3（门槛3：结局怎么反转或收束）
-   - act1（第一段：0–15秒强钩子开场）
-   - act2（第二段：15–60秒冲突升级与拉扯）
-   - act3（第三段：60–90秒高潮反转与留钩）`;
+【专业分工与输出要求】
+${spec.roleRules}
 
-    const response = await ai.models.generateContent({
-      model: geminiModel,
-      contents: prompt,
-      config: {
-        systemInstruction:
-          '你是懂短视频爆款节奏的编剧搭档。善用追问帮新手把模糊念头聊成具体、有反转的短剧故事骨架。',
-        responseMimeType: 'application/json',
-        responseSchema: {
-          type: Type.OBJECT,
-          properties: {
-            reply: { type: Type.STRING },
-            followUps: { type: Type.ARRAY, items: { type: Type.STRING } },
-            draft: {
-              type: Type.OBJECT,
-              properties: {
-                oneLine: { type: Type.STRING },
-                gate1: { type: Type.STRING },
-                gate2: { type: Type.STRING },
-                gate3: { type: Type.STRING },
-                act1: { type: Type.STRING },
-                act2: { type: Type.STRING },
-                act3: { type: Type.STRING },
-              },
-              required: ['oneLine', 'gate1', 'gate2', 'gate3', 'act1', 'act2', 'act3'],
-            },
-          },
-          required: ['reply', 'followUps', 'draft'],
-        },
-      },
+请严格返回一个 JSON 对象（不要用 markdown 代码围栏包裹），结构如下：
+{
+  "reply": "用专业、直观、不空洞的语气回应用户（2-4句），结尾追问1个推进本阶段工作的具体问题",
+  "followUps": ["2-3个用户可直接点击回复的短句建议，每条不超过20字"],
+  "globalAlerts": [
+    {
+      "targetStep": "S4",
+      "title": "如发现本阶段内容和全局上游/下游存在遗漏或吃书冲突则写1条简短告警，无冲突可返回空数组[]",
+      "detail": "具体哪里遗漏或矛盾",
+      "actionLabel": "去 S4 补充"
+    }
+  ],
+  "draft": {
+    "mode": "${spec.draftMode}",
+    "summary": "1句话说明本次整理出的可执行成果",
+    ${
+      spec.draftMode === 's1_fields'
+        ? `"fields": { "暂定片名": "...", "核心卖点": "..." }`
+        : spec.draftMode === 's2_skeleton'
+          ? `"skeleton": { "oneLine": "...", "gate1": "...", "gate2": "...", "gate3": "...", "act1": "...", "act2": "...", "act3": "..." }`
+          : spec.draftMode === 's6_image_prompt'
+            ? `"imagePrompt": "可直接用于生图的构图光影提示词"`
+            : spec.draftMode === 's8_review_plan'
+              ? `"markdown": "# 成片复盘与补拍意见单\\n...", "recommendedStep": "S7"`
+              : `"markdown": "可直接写回或存为新版的当前阶段完整正文（若本轮只是纯讨论无需改稿，可设为 null）"`
+    }
+  }
+}`;
+
+    const aiRes = await callStudioTextAI({
+      activeRoot,
+      systemInstruction: `你是 AI 短剧导演台的全局悬浮 AI 顾问，当前阶段化身【${spec.roleTitle}】。坚持白描动作与可执行镜头语言，不写空词；严守当前阶段分工不越权乱改其他阶段，但一旦发现全局上下游遗漏/吃书必须通过 globalAlerts 提醒导演统筹处理。`,
+      prompt,
+      jsonMode: true,
     });
 
-    const raw = (response.text || '{}').trim().replace(/^```[a-z]*\r?\n?/i, '').replace(/\r?\n?```$/, '');
-    const parsed = JSON.parse(raw);
-    res.json({ ok: true, ...parsed });
+    const parsed = JSON.parse(aiRes.text || '{}') as {
+      reply?: string;
+      followUps?: string[];
+      globalAlerts?: { targetStep: string; title: string; detail: string; actionLabel: string }[];
+      draft?: Record<string, unknown> | null;
+    };
+
+    const mergedAlerts = [
+      ...globalCtx.autoAlerts,
+      ...(Array.isArray(parsed.globalAlerts) ? parsed.globalAlerts : []),
+    ].slice(0, 3);
+
+    res.json({
+      ok: true,
+      stepId,
+      roleTitle: spec.roleTitle,
+      engine: aiRes.engine,
+      pendingLintCount: globalCtx.pendingLintCount,
+      reply: parsed.reply || '收到！我们可以围绕本阶段核心目标继续细化。',
+      followUps: Array.isArray(parsed.followUps) ? parsed.followUps : spec.initialFollowUps,
+      globalAlerts: mergedAlerts,
+      draft: parsed.draft || null,
+    });
   } catch (e) {
     res.status(500).json({
-      error: e instanceof Error ? e.message : '云端 AI 对话暂时不可用，请稍后重试。',
+      error: e instanceof Error ? e.message : 'AI 对话暂时不可用，请检查「更多 › AI 调试通道」配置。',
     });
+  }
+}
+
+app.post('/api/projects/:name/stage-brainstorm', (req: Request, res: Response) => {
+  void handleStageBrainstorm(req, res);
+});
+
+app.post('/api/projects/:name/s2-brainstorm', (req: Request, res: Response) => {
+  void handleStageBrainstorm(req, res, 'S2');
+});
+
+// 直连本地 AI 调试网关一键生图并按版本落盘到 S4 资产或 S6 关键帧目录
+app.post('/api/projects/:name/generate-image-debug', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const {
+      stepId = 'S4',
+      targetDir,
+      filePrefix = 'AI调试出图',
+      prompt,
+      aspectRatio = '9:16',
+      refRels,
+    } = (req.body || {}) as {
+      stepId?: 'S4' | 'S6';
+      targetDir?: string;
+      filePrefix?: string;
+      prompt?: string;
+      aspectRatio?: '16:9' | '9:16' | 'auto';
+      refRels?: string[];
+    };
+
+    const cleanPrompt = String(prompt || '').trim();
+    if (!cleanPrompt) {
+      return res.status(400).json({ error: '缺少生图描述 prompt' });
+    }
+
+    const pDir = safeProjectPath(name);
+    const resolvedDir =
+      targetDir && ALLOWED_UPLOAD_DIRS.has(targetDir)
+        ? targetDir
+        : stepId === 'S6'
+          ? '03_分镜/图'
+          : '02_资产/角色';
+
+    // 若未手动指定参考图，则自动选取 S4 已定稿星标图（最多2张）保持人物画风一致
+    const state = readJsonSafe<{ stars?: Record<string, { rel: string }> }>(
+      path.join(pDir, '.pipeline/state.json'),
+      {},
+    );
+    const chosenRefs: string[] = [];
+    if (Array.isArray(refRels) && refRels.length > 0) {
+      for (const r of refRels.slice(0, 3)) {
+        try {
+          chosenRefs.push(safeProjectPath(name, r));
+        } catch {
+          // ignore invalid rel
+        }
+      }
+    } else if (state.stars) {
+      for (const s of Object.values(state.stars)) {
+        if (s?.rel && s.rel.startsWith('02_资产/')) {
+          try {
+            chosenRefs.push(safeProjectPath(name, s.rel));
+          } catch {
+            // ignore
+          }
+        }
+      }
+    }
+
+    const size =
+      aspectRatio === '16:9'
+        ? '1792x1024'
+        : aspectRatio === '9:16'
+          ? '1024x1792'
+          : '1024x1024';
+
+    const imgRes = await callStudioImageAI({
+      activeRoot,
+      prompt: cleanPrompt,
+      size,
+      refImageAbsPaths: chosenRefs.slice(0, 2),
+      count: 1,
+    });
+
+    const destDirAbs = safeProjectPath(name, resolvedDir);
+    fs.mkdirSync(destDirAbs, { recursive: true });
+    const safePrefix = sanitizeFilename(filePrefix).replace(/\.[^.]+$/, '') || 'debug_img';
+    const existing = fs.readdirSync(destDirAbs).filter((f) => f.startsWith(safePrefix));
+    const vNum = String(existing.length + 1).padStart(2, '0');
+    const savedRels: string[] = [];
+
+    imgRes.buffers.forEach((buf, idx) => {
+      const suffix = imgRes.buffers.length > 1 ? `_${idx + 1}` : '';
+      const fileName = `${safePrefix}_v${vNum}${suffix}.png`;
+      const destAbs = safeProjectPath(name, resolvedDir, fileName);
+      fs.writeFileSync(destAbs, buf);
+      savedRels.push(path.posix.join(resolvedDir, fileName));
+    });
+
+    appendChangeLog(
+      pDir,
+      `${stepId} 调试直连生图`,
+      savedRels.join('、'),
+      cleanPrompt.slice(0, 80),
+      `调试通道生成（${imgRes.engine}）`,
+      `已写入 ${resolvedDir}/`,
+    );
+    if (savedRels[0]) {
+      broadcast('fs-change', { event: 'add', project: name, rel: savedRels[0], ts: Date.now() });
+    }
+    res.json({ ok: true, rels: savedRels, engine: imgRes.engine });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '调试通道生图失败' });
   }
 });
 

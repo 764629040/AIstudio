@@ -13,9 +13,19 @@ import {
   Code2,
   BookOpen,
   Laptop,
+  Zap,
+  Loader2,
+  RefreshCw,
 } from 'lucide-react';
-import { apiGet, exportSkillBundleUrl } from '../api.ts';
-import type { AssetLinkageItem, ProjectDetail, SkillFileEntry, StepStatus4, SystemInfo } from '../types.ts';
+import { apiGet, apiSaveAiChannel, apiTestAiChannel, exportSkillBundleUrl } from '../api.ts';
+import type {
+  AiChannelConfigView,
+  AssetLinkageItem,
+  ProjectDetail,
+  SkillFileEntry,
+  StepStatus4,
+  SystemInfo,
+} from '../types.ts';
 import MarkdownRenderer from './MarkdownRenderer.tsx';
 
 export function LedgerView({ projData }: { projData: ProjectDetail }) {
@@ -369,6 +379,7 @@ export function AuditView({
   );
 }
 
+
 /**
  * 接入我的电脑 · 设置弹窗（面向小白的 3 步向导 + 默认折叠的开发者/MCP 高级区）
  */
@@ -499,6 +510,20 @@ export function SettingsConnectModal({
 
         {/* 内容区 */}
         <div className="flex-1 overflow-y-auto p-6 space-y-6">
+          <div className="p-4 rounded-lg border border-zinc-800 bg-[#09090B] flex flex-wrap items-center justify-between gap-3">
+            <div className="space-y-1 min-w-0 flex-1">
+              <div className="text-xs font-semibold text-zinc-100 flex items-center gap-1.5">
+                <Zap className="w-3.5 h-3.5 text-amber-400" />
+                AI 调试通道（直连本地网关文字对话 & 生图）
+              </div>
+              <p className="text-xs text-zinc-400 leading-relaxed select-none">
+                {sys?.aiChannel?.enabled
+                  ? `当前已启用：${sys.aiChannel.label}（${sys.aiChannel.provider === 'openai-compatible' ? sys.aiChannel.baseUrl : 'Gemini'} · 文本 ${sys.aiChannel.textModel} / 生图 ${sys.aiChannel.imageModel}）`
+                  : '未启用本地调试通道，在线 AI 对话与生图需要配置 GEMINI_API_KEY 或通过下方本地助手完成。'}
+              </p>
+            </div>
+          </div>
+
           {/* 第 1 步 */}
           <div className="p-4 rounded-lg border border-zinc-800 bg-[#09090B] flex flex-wrap items-center justify-between gap-3">
             <div className="space-y-1 min-w-0 flex-1">
@@ -674,6 +699,291 @@ export function SettingsConnectModal({
                 )}
               </div>
             )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * AI 调试通道配置弹窗：一键接入本地 Antigravity CLI OpenAI 兼容网关（127.0.0.1:18765）或自定义通道
+ */
+export function AiChannelConfigModal({
+  initialChannel,
+  onSaved,
+  onClose,
+  onNotify,
+}: {
+  initialChannel?: AiChannelConfigView;
+  onSaved: (channel: AiChannelConfigView) => void;
+  onClose: () => void;
+  onNotify: (msg: string) => void;
+}) {
+  const [enabled, setEnabled] = useState(initialChannel?.enabled ?? true);
+  const [provider, setProvider] = useState<'openai-compatible' | 'gemini'>(
+    initialChannel?.provider || 'openai-compatible',
+  );
+  const [label, setLabel] = useState(initialChannel?.label || 'Antigravity CLI 本地调试网关');
+  const [baseUrl, setBaseUrl] = useState(initialChannel?.baseUrl || 'http://127.0.0.1:18765');
+  const [apiKey, setApiKey] = useState(initialChannel?.hasApiKey ? '__KEEP__' : '');
+  const [textModel, setTextModel] = useState(initialChannel?.textModel || 'gemini-4-carbon-low');
+  const [imageModel, setImageModel] = useState(initialChannel?.imageModel || 'agy-image-generator');
+  const [testing, setTesting] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [testResult, setTestResult] = useState<{
+    ok: boolean;
+    latencyMs: number;
+    models: string[];
+    error?: string;
+  } | null>(null);
+
+  function fillAgyGatewayPreset() {
+    setEnabled(true);
+    setProvider('openai-compatible');
+    setLabel('Antigravity CLI 本地调试网关');
+    setBaseUrl('http://127.0.0.1:18765');
+    setApiKey('');
+    setTextModel('gemini-4-carbon-low');
+    setImageModel('agy-image-generator');
+    setTestResult(null);
+  }
+
+  async function handleTest() {
+    setTesting(true);
+    try {
+      const res = await apiTestAiChannel({
+        provider,
+        baseUrl,
+        apiKey,
+        textModel,
+        imageModel,
+      });
+      setTestResult(res);
+    } catch (e) {
+      setTestResult({
+        ok: false,
+        latencyMs: 0,
+        models: [],
+        error: e instanceof Error ? e.message : '测活失败',
+      });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  async function handleSave() {
+    setSaving(true);
+    try {
+      const res = await apiSaveAiChannel({
+        enabled,
+        provider,
+        label,
+        baseUrl,
+        apiKey,
+        textModel,
+        imageModel,
+      });
+      onSaved(res.channel);
+      onNotify('AI 调试通道配置已保存生效');
+      onClose();
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : '保存失败');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      <div className="w-full max-w-xl max-h-[88vh] flex flex-col rounded-xl border border-zinc-800 bg-[#111114] shadow-2xl overflow-hidden">
+        <div className="px-6 py-4 border-b border-zinc-800 flex items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5">
+            <Zap className="w-4 h-4 text-amber-400 shrink-0" />
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-100">AI 调试通道（文本顾问 + 直连生图）</h2>
+              <p className="text-[11px] text-zinc-400 mt-0.5 select-none">
+                配置后，全局悬浮 AI 顾问、S1 起草、审稿改版及 S4/S6 立即出图将优先走此处配置的通道。
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="关闭"
+            className="h-8 w-8 inline-flex items-center justify-center rounded-md border border-zinc-800 text-zinc-400 hover:text-zinc-100"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-6 space-y-4 text-xs">
+          <div className="flex flex-wrap items-center justify-between gap-2 p-3 rounded-lg border border-zinc-800 bg-[#09090B]">
+            <label className="inline-flex items-center gap-2 cursor-pointer text-zinc-200 font-medium">
+              <input
+                type="checkbox"
+                checked={enabled}
+                onChange={(e) => setEnabled(e.target.checked)}
+                className="rounded border-zinc-600 accent-amber-500"
+              />
+              启用导演台直连 AI 通道
+            </label>
+            <button
+              type="button"
+              onClick={fillAgyGatewayPreset}
+              className="h-7 px-2.5 inline-flex items-center gap-1 rounded border border-amber-500/40 bg-amber-500/15 text-[11px] text-amber-300 hover:bg-amber-500/25"
+            >
+              <Zap className="w-3 h-3" />
+              一键填入本地网关 (127.0.0.1:18765)
+            </button>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-zinc-400">协议类型</label>
+              <select
+                value={provider}
+                onChange={(e) => setProvider(e.target.value as 'openai-compatible' | 'gemini')}
+                className="w-full h-9 rounded-md px-2.5 text-xs spotlight-input"
+              >
+                <option value="openai-compatible">OpenAI 兼容（本地调试网关 / 中转）</option>
+                <option value="gemini">Google Gemini 原生</option>
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="text-zinc-400">通道名称</label>
+              <input
+                value={label}
+                onChange={(e) => setLabel(e.target.value)}
+                className="w-full h-9 rounded-md px-3 text-xs spotlight-input"
+                placeholder="Antigravity CLI 本地调试网关"
+              />
+            </div>
+          </div>
+
+          {provider === 'openai-compatible' && (
+            <div className="space-y-1">
+              <label className="text-zinc-400">网关地址 Base URL（支持自动补全 /v1）</label>
+              <input
+                value={baseUrl}
+                onChange={(e) => setBaseUrl(e.target.value)}
+                className="w-full h-9 rounded-md px-3 text-xs font-mono spotlight-input"
+                placeholder="http://127.0.0.1:18765"
+              />
+            </div>
+          )}
+
+          <div className="space-y-1">
+            <label className="text-zinc-400">
+              API Key{provider === 'openai-compatible' ? '（本地 18765 网关留空即可）' : '（留空则回退服务端 GEMINI_API_KEY）'}
+            </label>
+            <input
+              type="password"
+              value={apiKey === '__KEEP__' ? '' : apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              placeholder={
+                apiKey === '__KEEP__'
+                  ? `已保存 (${initialChannel?.apiKeyMask || '已加密'})，留空保持不变`
+                  : provider === 'openai-compatible'
+                    ? '本地网关无需填写'
+                    : 'AIza...'
+              }
+              className="w-full h-9 rounded-md px-3 text-xs font-mono spotlight-input"
+            />
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-zinc-400">文本对话模型</label>
+              <input
+                value={textModel}
+                onChange={(e) => setTextModel(e.target.value)}
+                className="w-full h-9 rounded-md px-3 text-xs font-mono spotlight-input"
+                placeholder="gemini-4-carbon-low"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="text-zinc-400">调试生图模型</label>
+              <input
+                value={imageModel}
+                onChange={(e) => setImageModel(e.target.value)}
+                className="w-full h-9 rounded-md px-3 text-xs font-mono spotlight-input"
+                placeholder="agy-image-generator"
+              />
+            </div>
+          </div>
+
+          {testResult && (
+            <div
+              className={`p-3 rounded-lg border text-xs space-y-2 ${
+                testResult.ok
+                  ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-200'
+                  : 'border-rose-500/35 bg-rose-500/10 text-rose-200'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="font-semibold">
+                  {testResult.ok ? `连接正常 · 延迟 ${testResult.latencyMs} ms` : '连接失败'}
+                </span>
+                {testResult.models.length > 0 && (
+                  <span className="text-[11px] opacity-80">检测到 {testResult.models.length} 个模型</span>
+                )}
+              </div>
+              {testResult.error && <div className="text-[11px] break-all">{testResult.error}</div>}
+              {testResult.models.length > 0 && (
+                <div className="flex flex-wrap gap-1 pt-1">
+                  {testResult.models.slice(0, 12).map((m) => (
+                    <button
+                      key={m}
+                      type="button"
+                      onClick={() => {
+                        if (m.includes('image')) setImageModel(m);
+                        else setTextModel(m);
+                      }}
+                      className="px-2 py-0.5 rounded border border-emerald-400/30 bg-black/25 font-mono text-[10px] hover:border-amber-400"
+                      title="点击设为当前文本/生图模型"
+                    >
+                      {m}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="px-6 py-3.5 border-t border-zinc-800 flex items-center justify-between gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={testing}
+            onClick={() => void handleTest()}
+            className="h-9 px-3.5 inline-flex items-center gap-1.5 rounded-md border border-zinc-700 text-xs text-zinc-200 hover:bg-zinc-900"
+          >
+            {testing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <RefreshCw className="w-3.5 h-3.5" />}
+            测试连通性
+          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={onClose}
+              className="h-9 px-3.5 rounded-md border border-zinc-800 text-xs text-zinc-300 hover:bg-zinc-900"
+            >
+              取消
+            </button>
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void handleSave()}
+              className="h-9 px-4 inline-flex items-center gap-1.5 rounded-md bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold"
+            >
+              {saving && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+              保存通道配置
+            </button>
           </div>
         </div>
       </div>

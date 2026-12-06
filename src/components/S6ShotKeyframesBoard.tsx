@@ -9,8 +9,10 @@ import {
   Star,
   Upload,
   X,
+  Zap,
+  Loader2,
 } from 'lucide-react';
-import { apiGet, mediaUrl, type ReclassifyPayload } from '../api.ts';
+import { apiGenerateImageDebug, apiGet, mediaUrl, type ReclassifyPayload } from '../api.ts';
 import AssetReclassifyModal from './AssetReclassifyModal.tsx';
 import InfoHint from './InfoHint.tsx';
 import type { AssetMetaEntry, FileEntry, StarAdoption } from '../types.ts';
@@ -23,12 +25,15 @@ interface S6ShotKeyframesBoardProps {
   assetMeta?: Record<string, AssetMetaEntry>;
   aspectRatio?: '16:9' | '9:16' | 'auto';
   aspectLabel?: string;
+  aiChannelEnabled?: boolean;
   viewerMode: boolean;
   onStar: (groupKey: string, rel: string) => void;
   onReject: (rel: string, fixRequest: string) => void;
   onRequestGen: (instruction: string) => void;
   onUpload: (targetDir: string, file: File) => void;
   onReclassify?: (payload: ReclassifyPayload) => Promise<void>;
+  onRefresh?: () => Promise<void>;
+  onNotify?: (msg: string) => void;
 }
 
 interface ParsedShotSlot {
@@ -110,12 +115,15 @@ export default function S6ShotKeyframesBoard({
   assetMeta = {},
   aspectRatio = '9:16',
   aspectLabel = '',
+  aiChannelEnabled = true,
   viewerMode,
   onStar,
   onReject,
   onRequestGen,
   onUpload,
   onReclassify,
+  onRefresh,
+  onNotify,
 }: S6ShotKeyframesBoardProps) {
   const [ratioMode, setRatioMode] = useState<'auto' | '16:9' | '9:16'>(aspectRatio);
   const [s5Raw, setS5Raw] = useState('');
@@ -123,6 +131,28 @@ export default function S6ShotKeyframesBoard({
   const [rejectTarget, setRejectTarget] = useState<FileEntry | null>(null);
   const [rejectNote, setRejectNote] = useState('');
   const [editAssetTarget, setEditAssetTarget] = useState<FileEntry | null>(null);
+  const [debugBusyShot, setDebugBusyShot] = useState<string>('');
+
+  async function handleDebugShotGen(shot: ParsedShotSlot) {
+    if (debugBusyShot) return;
+    setDebugBusyShot(shot.shotId);
+    try {
+      const prompt = `电影实拍关键帧静帧，镜号 ${shot.shotId}，景别：${shot.scale || '标准景别'}，画面动作：${shot.action || shot.dialogue || '按分镜构图执行'}，真实电影摄影布光，严格对齐人物参考长相与服装一致性`;
+      const res = await apiGenerateImageDebug(project, {
+        stepId: 'S6',
+        targetDir: '03_分镜/图',
+        filePrefix: shot.shotId,
+        prompt,
+        aspectRatio: ratioMode,
+      });
+      await onRefresh?.();
+      onNotify?.(`已通过调试通道生成 ${shot.shotId} 关键帧：${res.rels.join('、')}`);
+    } catch (e) {
+      onNotify?.(e instanceof Error ? e.message : '调试通道出图失败');
+    } finally {
+      setDebugBusyShot('');
+    }
+  }
 
   useEffect(() => {
     setRatioMode(aspectRatio);
@@ -330,6 +360,21 @@ export default function S6ShotKeyframesBoard({
                             }}
                           />
                         </label>
+                        {aiChannelEnabled && (
+                          <button
+                            type="button"
+                            disabled={Boolean(debugBusyShot)}
+                            onClick={() => void handleDebugShotGen(shot)}
+                            className="h-7 px-2.5 inline-flex items-center gap-1 rounded bg-amber-500 hover:bg-amber-400 disabled:opacity-50 text-zinc-950 text-[11px] font-semibold whitespace-nowrap transition-colors"
+                          >
+                            {debugBusyShot === shot.shotId ? (
+                              <Loader2 className="w-3 h-3 animate-spin" />
+                            ) : (
+                              <Zap className="w-3 h-3" />
+                            )}
+                            {debugBusyShot === shot.shotId ? '出图中…' : '调试出图'}
+                          </button>
+                        )}
                         <button
                           type="button"
                           onClick={() =>
@@ -340,7 +385,7 @@ export default function S6ShotKeyframesBoard({
                           className="h-7 px-2.5 inline-flex items-center gap-1 rounded bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/40 text-[11px] text-amber-300 whitespace-nowrap transition-colors"
                         >
                           <Sparkles className="w-3 h-3" />
-                          AI 出图
+                          派发信箱
                         </button>
                       </>
                     )}

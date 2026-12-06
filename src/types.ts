@@ -26,6 +26,19 @@ export interface RootStatus {
   ok: boolean;
 }
 
+export interface AiChannelConfigView {
+  enabled: boolean;
+  provider: 'openai-compatible' | 'gemini';
+  label: string;
+  baseUrl: string;
+  textModel: string;
+  imageModel: string;
+  updatedAt?: string;
+  hasApiKey: boolean;
+  apiKeyMask: string;
+  hasEnvGeminiKey: boolean;
+}
+
 export interface SystemInfo {
   root: RootStatus;
   lanIp: string;
@@ -33,6 +46,7 @@ export interface SystemInfo {
   steps: StepMeta[];
   s1Decisions: DecisionQuestion[];
   mcpScriptPath: string;
+  aiChannel?: AiChannelConfigView;
 }
 
 export interface ProjectSummary {
@@ -225,4 +239,43 @@ export interface EvolutionStateResponse {
   skillFiles: EvolutionSkillFile[];
   queue: EvolutionTask[];
   history: EvolutionHistoryRecord[];
+}
+
+export interface StageGlobalAlert {
+  targetStep: string;
+  title: string;
+  detail: string;
+  actionLabel: string;
+}
+
+export interface StageSkeletonDraft {
+  oneLine: string;
+  gate1: string;
+  gate2: string;
+  gate3: string;
+  act1: string;
+  act2: string;
+  act3: string;
+}
+
+export interface StageBrainstormDraft {
+  mode: 's1_fields' | 's2_skeleton' | 'doc_replace' | 's6_image_prompt' | 's8_review_plan';
+  summary?: string;
+  fields?: Record<string, string>;
+  skeleton?: StageSkeletonDraft;
+  markdown?: string | null;
+  imagePrompt?: string;
+  recommendedStep?: string;
+}
+
+export interface StageBrainstormResponse {
+  ok: boolean;
+  stepId: string;
+  roleTitle: string;
+  engine: string;
+  pendingLintCount: number;
+  reply: string;
+  followUps?: string[];
+  globalAlerts?: StageGlobalAlert[];
+  draft?: StageBrainstormDraft | null;
 }

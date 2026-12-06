@@ -161,3 +161,74 @@ export async function apiEnqueueEvolution(payload: {
   }
   return res.json();
 }
+
+export async function apiGetAiChannel() {
+  return apiGet<{
+    ok: boolean;
+    channel: import('./types.ts').AiChannelConfigView;
+  }>('/api/ai-channel');
+}
+
+export async function apiSaveAiChannel(payload: {
+  enabled?: boolean;
+  provider?: 'openai-compatible' | 'gemini';
+  label?: string;
+  baseUrl?: string;
+  apiKey?: string;
+  textModel?: string;
+  imageModel?: string;
+}) {
+  return apiPost<{
+    ok: boolean;
+    channel: import('./types.ts').AiChannelConfigView;
+  }>('/api/ai-channel', payload);
+}
+
+export async function apiTestAiChannel(payload?: {
+  provider?: 'openai-compatible' | 'gemini';
+  baseUrl?: string;
+  apiKey?: string;
+  textModel?: string;
+  imageModel?: string;
+}) {
+  return apiPost<{
+    ok: boolean;
+    provider: 'openai-compatible' | 'gemini';
+    latencyMs: number;
+    models: string[];
+    gatewayInfo?: Record<string, unknown>;
+    error?: string;
+  }>('/api/ai-channel/test', payload || {});
+}
+
+export async function apiStageBrainstorm(
+  project: string,
+  payload: {
+    stepId: string;
+    activeRel?: string;
+    currentDoc?: string;
+    messages: { role: 'user' | 'assistant'; text: string }[];
+  },
+) {
+  return apiPost<import('./types.ts').StageBrainstormResponse>(
+    `/api/projects/${encodeURIComponent(project)}/stage-brainstorm`,
+    payload,
+  );
+}
+
+export async function apiGenerateImageDebug(
+  project: string,
+  payload: {
+    stepId: 'S4' | 'S6';
+    targetDir?: string;
+    filePrefix?: string;
+    prompt: string;
+    aspectRatio?: '16:9' | '9:16' | 'auto';
+    refRels?: string[];
+  },
+) {
+  return apiPost<{ ok: boolean; rels: string[]; engine: string }>(
+    `/api/projects/${encodeURIComponent(project)}/generate-image-debug`,
+    payload,
+  );
+}

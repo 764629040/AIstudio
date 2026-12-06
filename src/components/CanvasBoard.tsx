@@ -11,8 +11,10 @@ import {
   FolderPlus,
   MoreHorizontal,
   Sparkles,
+  Zap,
+  Loader2,
 } from 'lucide-react';
-import { mediaUrl, type ReclassifyPayload } from '../api.ts';
+import { apiGenerateImageDebug, mediaUrl, type ReclassifyPayload } from '../api.ts';
 import AssetReclassifyModal from './AssetReclassifyModal.tsx';
 import InfoHint from './InfoHint.tsx';
 import type { AssetMetaEntry, FileEntry, StarAdoption } from '../types.ts';
@@ -26,6 +28,7 @@ interface CanvasBoardProps {
   aspectRatio?: '16:9' | '9:16' | 'auto';
   aspectLabel?: string;
   agentStatus?: string;
+  aiChannelEnabled?: boolean;
   viewerMode: boolean;
   onStar: (groupKey: string, rel: string) => void;
   onReject: (rel: string, fixRequest: string) => void;
@@ -34,6 +37,8 @@ interface CanvasBoardProps {
   onReclassify?: (payload: ReclassifyPayload) => Promise<void>;
   onOpenAppendImport?: () => void;
   onOpenMcpGuide?: () => void;
+  onRefresh?: () => Promise<void>;
+  onNotify?: (msg: string) => void;
 }
 
 function StudioImage({
@@ -80,6 +85,7 @@ export default function CanvasBoard({
   aspectRatio = 'auto',
   aspectLabel = '',
   agentStatus = 'idle',
+  aiChannelEnabled = true,
   viewerMode,
   onStar,
   onReject,
@@ -88,6 +94,8 @@ export default function CanvasBoard({
   onReclassify,
   onOpenAppendImport,
   onOpenMcpGuide,
+  onRefresh,
+  onNotify,
 }: CanvasBoardProps) {
   const [zoomImg, setZoomImg] = useState<{ src: string; name: string } | null>(null);
   const [rejectTarget, setRejectTarget] = useState<FileEntry | null>(null);
@@ -95,8 +103,40 @@ export default function CanvasBoard({
   const [rejectNote, setRejectNote] = useState('');
   const [genPrompt, setGenPrompt] = useState('');
   const [genBarOpen, setGenBarOpen] = useState(false);
+  const [debugGenBusy, setDebugGenBusy] = useState(false);
   const [canvasMoreOpen, setCanvasMoreOpen] = useState(false);
   const canvasMoreRef = useRef<HTMLDivElement | null>(null);
+
+  async function handleDebugImageGen() {
+    const clean = genPrompt.trim();
+    if (!clean || debugGenBusy) return;
+    setDebugGenBusy(true);
+    try {
+      const prefix =
+        stepId === 'S4'
+          ? uploadSubDir.includes('场景')
+            ? 'SCN_AI调试'
+            : uploadSubDir.includes('道具')
+              ? 'PRP_AI调试'
+              : 'CH_AI调试'
+          : 'S6_AI调试';
+      const res = await apiGenerateImageDebug(project, {
+        stepId,
+        targetDir: stepId === 'S4' ? uploadSubDir : '03_分镜/图',
+        filePrefix: prefix,
+        prompt: clean,
+        aspectRatio,
+      });
+      setGenPrompt('');
+      setGenBarOpen(false);
+      await onRefresh?.();
+      onNotify?.(`已通过 AI 调试通道生成并写入：${res.rels.join('、')}`);
+    } catch (e) {
+      onNotify?.(e instanceof Error ? e.message : '调试通道生图失败');
+    } finally {
+      setDebugGenBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!canvasMoreOpen) return;
@@ -243,17 +283,32 @@ export default function CanvasBoard({
               onChange={(e) => setGenPrompt(e.target.value)}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && genPrompt.trim()) {
-                  onRequestGen(genPrompt.trim());
-                  setGenPrompt('');
-                  setGenBarOpen(false);
+                  if (aiChannelEnabled) {
+                    void handleDebugImageGen();
+                  } else {
+                    onRequestGen(genPrompt.trim());
+                    setGenPrompt('');
+                    setGenBarOpen(false);
+                  }
                 }
               }}
-              placeholder="描述想生成的角色或场景参考图（例：CH001 陈九半身照，冷暖对比，出 2 张）"
+              placeholder="描述想生成的角色或场景参考图（例：CH001 陈九半身照，冷暖对比，出 1 张）"
               className="flex-1 min-w-[200px] h-9 rounded-md px-3 text-xs spotlight-input"
             />
+            {aiChannelEnabled && (
+              <button
+                type="button"
+                disabled={!genPrompt.trim() || debugGenBusy}
+                onClick={() => void handleDebugImageGen()}
+                className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold whitespace-nowrap"
+              >
+                {debugGenBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
+                {debugGenBusy ? '正在生图…' : '立即调试出图'}
+              </button>
+            )}
             <button
               type="button"
-              disabled={!genPrompt.trim()}
+              disabled={!genPrompt.trim() || debugGenBusy}
               onClick={() => {
                 if (genPrompt.trim()) {
                   onRequestGen(genPrompt.trim());
@@ -261,10 +316,10 @@ export default function CanvasBoard({
                   setGenBarOpen(false);
                 }
               }}
-              className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold whitespace-nowrap"
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-md border border-zinc-700 text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 text-xs font-medium whitespace-nowrap"
             >
               <Send className="w-3.5 h-3.5" />
-              发送生图
+              发往信箱
             </button>
             {agentStatus === 'idle' && onOpenMcpGuide && (
               <button
@@ -363,18 +418,33 @@ export default function CanvasBoard({
             onChange={(e) => setGenPrompt(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && genPrompt.trim()) {
-                onRequestGen(genPrompt.trim());
-                setGenPrompt('');
-                setGenBarOpen(false);
+                if (aiChannelEnabled) {
+                  void handleDebugImageGen();
+                } else {
+                  onRequestGen(genPrompt.trim());
+                  setGenPrompt('');
+                  setGenBarOpen(false);
+                }
               }
             }}
             placeholder={
               stepId === 'S4'
-                ? '描述你想生成的角色或场景参考图（例：主角侧面半身照，自然光影，出 2 张对比）'
-                : '描述需要生成的分镜画面（例：按分镜表生成第 2 镜关键帧，出 2 版对比）'
+                ? '描述你想生成的角色或场景参考图（例：主角侧面半身照，自然光影，出 1 张）'
+                : '描述需要生成的分镜画面（例：按分镜表生成第 2 镜关键帧）'
             }
             className="flex-1 min-w-[200px] h-9 rounded-md px-3 text-xs spotlight-input"
           />
+          {aiChannelEnabled && (
+            <button
+              type="button"
+              onClick={() => void handleDebugImageGen()}
+              disabled={!genPrompt.trim() || debugGenBusy}
+              className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold whitespace-nowrap shrink-0"
+            >
+              {debugGenBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Zap className="w-3.5 h-3.5" />}
+              {debugGenBusy ? '正在生图…' : '立即调试出图'}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => {
@@ -384,11 +454,11 @@ export default function CanvasBoard({
                 setGenBarOpen(false);
               }
             }}
-            disabled={!genPrompt.trim()}
-            className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold whitespace-nowrap shrink-0"
+            disabled={!genPrompt.trim() || debugGenBusy}
+            className="h-9 inline-flex items-center gap-1.5 px-3.5 rounded-md border border-zinc-700 text-zinc-200 hover:bg-zinc-800 disabled:opacity-50 text-xs font-medium whitespace-nowrap shrink-0"
           >
             <Send className="w-3.5 h-3.5" />
-            发送生图
+            发往信箱
           </button>
           {agentStatus === 'idle' && onOpenMcpGuide && (
             <button

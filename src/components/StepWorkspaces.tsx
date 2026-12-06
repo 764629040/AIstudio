@@ -36,7 +36,6 @@ import { apiGet, apiPost, mediaUrl, type ReclassifyPayload } from '../api.ts';
 import AssetReclassifyModal from './AssetReclassifyModal.tsx';
 import InfoHint from './InfoHint.tsx';
 import MarkdownRenderer from './MarkdownRenderer.tsx';
-import S2BrainstormDrawer from './S2BrainstormDrawer.tsx';
 import S4AssetCardsView from './S4AssetCardsView.tsx';
 import S5StoryboardStudio from './S5StoryboardStudio.tsx';
 import type { AssetMetaEntry, DecisionQuestion, FileEntry, S7Protocol, StarAdoption } from '../types.ts';
@@ -2305,20 +2304,6 @@ export function DocWorkspace({
         </div>
       )}
 
-      {/* S2 多轮对话浮窗（默认收起，右下角「和 AI 把故事聊出来」展开，点「写回文档」才落到正文） */}
-      {stepId === 'S2' && !viewerMode && selectedRel && !isSpecReadOnly && (
-        <S2BrainstormDrawer
-          project={project}
-          currentDoc={content}
-          frontRawMetaLines={frontRawMetaLines}
-          onApplyToDoc={async (nextMd) => {
-            setContent(nextMd);
-            setDirty(false);
-            await flushAutoSave(nextMd);
-          }}
-          onNotify={onNotify}
-        />
-      )}
     </section>
   );
 }

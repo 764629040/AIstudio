@@ -30,6 +30,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Sparkles,
+  Zap,
 } from 'lucide-react';
 import {
   apiDeleteProject,
@@ -51,9 +52,11 @@ import AssetReclassifyModal from './components/AssetReclassifyModal.tsx';
 import MarkdownRenderer from './components/MarkdownRenderer.tsx';
 import S6ShotKeyframesBoard from './components/S6ShotKeyframesBoard.tsx';
 import { DocWorkspace, StoryboardCsvView, VideoGalleryView } from './components/StepWorkspaces.tsx';
-import { LedgerView, AuditView, SettingsConnectModal } from './components/LedgerAndMcpViews.tsx';
+import { LedgerView, AuditView, SettingsConnectModal, AiChannelConfigModal } from './components/LedgerAndMcpViews.tsx';
 import SkillEvolutionView from './components/SkillEvolutionView.tsx';
+import StageAdvisorDrawer from './components/StageAdvisorDrawer.tsx';
 import type {
+  AiChannelConfigView,
   AssetLinkageItem,
   ProjectDetail,
   ProjectSummary,
@@ -104,6 +107,9 @@ export default function App() {
   const [showNewModal, setShowNewModal] = useState(false);
   const [appendImportMode, setAppendImportMode] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [aiChannelOpen, setAiChannelOpen] = useState(false);
+  const [aiChannelOverride, setAiChannelOverride] = useState<AiChannelConfigView | undefined>(undefined);
+  const activeAiChannel = aiChannelOverride || sys?.aiChannel;
   const [previewFile, setPreviewFile] = useState<PreviewFileState | null>(null);
   const [mountTarget, setMountTarget] = useState<{ rel: string; taskId: string } | null>(null);
   const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
@@ -813,6 +819,26 @@ export default function App() {
                         type="button"
                         onClick={() => {
                           setNavMenuOpen(false);
+                          setAiChannelOpen(true);
+                        }}
+                        className="w-full text-left px-3.5 py-2 flex items-center justify-between text-zinc-300 hover:bg-zinc-900"
+                      >
+                        <span className="inline-flex items-center gap-1.5">
+                          <Zap className="w-3.5 h-3.5 text-amber-400" />
+                          AI 调试通道
+                        </span>
+                        <span
+                          className={`text-[10px] ${
+                            activeAiChannel?.enabled ? 'text-emerald-400' : 'text-zinc-500'
+                          }`}
+                        >
+                          {activeAiChannel?.enabled ? '已启用' : '未启用'}
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setNavMenuOpen(false);
                           setSettingsOpen(true);
                         }}
                         className="w-full text-left px-3.5 py-2 flex items-center gap-1.5 text-zinc-300 hover:bg-zinc-900"
@@ -1415,6 +1441,7 @@ export default function App() {
                           aspectRatio={projData.aspectRatio}
                           aspectLabel={projData.aspectLabel}
                           agentStatus={agentStatus}
+                          aiChannelEnabled={activeAiChannel?.enabled ?? true}
                           viewerMode={viewerMode}
                           onStar={handleStar}
                           onReject={(rel, fix) =>
@@ -1430,6 +1457,8 @@ export default function App() {
                             setShowNewModal(true);
                           }}
                           onOpenMcpGuide={() => setSettingsOpen(true)}
+                          onRefresh={() => loadProject(activeProject)}
+                          onNotify={notify}
                         />
                       </div>
                     </div>
@@ -1464,6 +1493,7 @@ export default function App() {
                       assetMeta={projData.state.assetMeta || {}}
                       aspectRatio={projData.aspectRatio}
                       aspectLabel={projData.aspectLabel}
+                      aiChannelEnabled={activeAiChannel?.enabled ?? true}
                       viewerMode={viewerMode}
                       onStar={handleStar}
                       onReject={(rel, fix) =>
@@ -1474,6 +1504,8 @@ export default function App() {
                       }
                       onUpload={handleUpload}
                       onReclassify={handleReclassify}
+                      onRefresh={() => loadProject(activeProject)}
+                      onNotify={notify}
                     />
                   )}
 
@@ -1845,6 +1877,37 @@ export default function App() {
       )}
 
       {topTab === 'evolution' && <SkillEvolutionView onNotify={notify} />}
+
+      {/* AI 调试通道配置弹窗 */}
+      {aiChannelOpen && (
+        <AiChannelConfigModal
+          initialChannel={activeAiChannel}
+          onSaved={(ch) => setAiChannelOverride(ch)}
+          onClose={() => setAiChannelOpen(false)}
+          onNotify={notify}
+        />
+      )}
+
+      {/* 全局悬浮 AI 专业顾问（随 S1–S8 自动切换工种角色并统筹全剧） */}
+      {!viewerMode && topTab === 'workbench' && activeProject && projData && (
+        <StageAdvisorDrawer
+          project={activeProject}
+          stepId={activeStep}
+          files={projData.files}
+          aspectRatio={projData.aspectRatio}
+          pendingLintCount={totalActiveAlerts}
+          aiEngineLabel={
+            activeAiChannel?.enabled
+              ? `${activeAiChannel.label} · ${activeAiChannel.textModel}`
+              : '未启用调试通道（可在更多中配置）'
+          }
+          onJumpStep={(sid) => setActiveStep(sid)}
+          onSaveVersion={handleSaveVersion}
+          onRefresh={() => loadProject(activeProject)}
+          onNotify={notify}
+          onOpenAiChannel={() => setAiChannelOpen(true)}
+        />
+      )}
 
       {/* 接入我的电脑 · 设置弹窗（3 步向导 + 折叠高级区） */}
       {settingsOpen && (
