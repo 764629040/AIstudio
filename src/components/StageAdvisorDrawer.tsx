@@ -4,8 +4,13 @@ import {
   AlertTriangle,
   ArrowRight,
   Check,
+  ChevronDown,
+  ChevronUp,
   Copy,
+  GripHorizontal,
   Loader2,
+  Maximize2,
+  Minimize2,
   RotateCcw,
   Send,
   Sparkles,
@@ -13,6 +18,7 @@ import {
   X,
 } from 'lucide-react';
 import { apiGenerateImageDebug, apiGet, apiPost, apiStageBrainstorm } from '../api.ts';
+import { recordAiEdit } from '../utils/aiEditTracker.ts';
 import type {
   FileEntry,
   StageBrainstormDraft,
@@ -207,6 +213,12 @@ export default function StageAdvisorDrawer({
   const roleMeta = STAGE_ROLE_UI[stepId] || STAGE_ROLE_UI.S2;
 
   const [open, setOpen] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [alertsExpanded, setAlertsExpanded] = useState(false);
+  const [draftExpanded, setDraftExpanded] = useState(false);
+  const [pos, setPos] = useState<{ x: number; y: number } | null>(null);
+  const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+  const panelRef = useRef<HTMLElement | null>(null);
   const [messages, setMessages] = useState<ChatMsg[]>([]);
   const [draft, setDraft] = useState<StageBrainstormDraft | null>(null);
   const [alerts, setAlerts] = useState<StageGlobalAlert[]>([]);
@@ -291,6 +303,35 @@ export default function StageAdvisorDrawer({
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [open]);
+
+  function startDrag(e: React.MouseEvent<HTMLDivElement>) {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const rect = panelRef.current?.getBoundingClientRect();
+    if (!rect) return;
+    e.preventDefault();
+    dragRef.current = {
+      startX: e.clientX,
+      startY: e.clientY,
+      origX: rect.left,
+      origY: rect.top,
+    };
+    const onMove = (ev: MouseEvent) => {
+      const d = dragRef.current;
+      if (!d) return;
+      const w = panelRef.current?.offsetWidth || 420;
+      const h = panelRef.current?.offsetHeight || 560;
+      const nx = Math.max(8, Math.min(window.innerWidth - w - 8, d.origX + (ev.clientX - d.startX)));
+      const ny = Math.max(52, Math.min(window.innerHeight - Math.min(h, 120) - 8, d.origY + (ev.clientY - d.startY)));
+      setPos({ x: nx, y: ny });
+    };
+    const onUp = () => {
+      dragRef.current = null;
+      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('mouseup', onUp);
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onUp);
+  }
 
   function resetCurrentSession() {
     const fresh: ChatMsg[] = [
@@ -390,15 +431,22 @@ export default function StageAdvisorDrawer({
         const docRes = await apiGet<{ content: string }>(
           `/api/projects/${encodeURIComponent(project)}/file?rel=${encodeURIComponent(targetRel)}`,
         );
-        const merged = mergeFieldsIntoS1Markdown(docRes.content || '', draft.fields);
+        const beforeContent = docRes.content || '';
+        const merged = mergeFieldsIntoS1Markdown(beforeContent, draft.fields);
         await apiPost(`/api/projects/${encodeURIComponent(project)}/file/autosave`, {
           rel: targetRel,
           content: merged,
           stepId: 'S1',
         });
+        recordAiEdit(project, targetRel, {
+          before: beforeContent,
+          after: merged,
+          stepId: 'S1',
+          source: roleMeta.roleTitle,
+        });
         await onRefresh();
         setAppliedOnce(true);
-        onNotify('已将 AI 梳理的立项字段应用到立项卡');
+        onNotify('已将 AI 梳理的立项字段应用到立项卡（修改项已高亮标注）');
         return;
       }
 
@@ -411,24 +459,55 @@ export default function StageAdvisorDrawer({
           );
           targetRel = starter.rel;
         }
+        let beforeContent = '';
+        try {
+          const prevRes = await apiGet<{ content: string }>(
+            `/api/projects/${encodeURIComponent(project)}/file?rel=${encodeURIComponent(targetRel)}`,
+          );
+          beforeContent = prevRes.content || '';
+        } catch {
+          beforeContent = '';
+        }
         const md = formatSkeletonToMarkdown(project, draft.skeleton);
         await apiPost(`/api/projects/${encodeURIComponent(project)}/file/autosave`, {
           rel: targetRel,
           content: md,
           stepId: 'S2',
         });
+        recordAiEdit(project, targetRel, {
+          before: beforeContent,
+          after: md,
+          stepId: 'S2',
+          source: roleMeta.roleTitle,
+        });
         await onRefresh();
         setAppliedOnce(true);
-        onNotify('已将故事骨架写回 S2 正文并保存');
+        onNotify('已将故事骨架写回 S2 正文并高亮标注修改内容');
         return;
       }
 
       if (draft.mode === 's8_review_plan' && draft.markdown?.trim()) {
         const revRel = '00_立项/成片复盘与补拍意见_v01.md';
+        let beforeContent = '';
+        try {
+          const prevRes = await apiGet<{ content: string }>(
+            `/api/projects/${encodeURIComponent(project)}/file?rel=${encodeURIComponent(revRel)}`,
+          );
+          beforeContent = prevRes.content || '';
+        } catch {
+          beforeContent = '';
+        }
+        const nextMd = draft.markdown.trim();
         await apiPost(`/api/projects/${encodeURIComponent(project)}/file/autosave`, {
           rel: revRel,
-          content: draft.markdown.trim(),
+          content: nextMd,
           stepId: 'S8',
+        });
+        recordAiEdit(project, revRel, {
+          before: beforeContent,
+          after: nextMd,
+          stepId: 'S8',
+          source: roleMeta.roleTitle,
         });
         await onRefresh();
         setAppliedOnce(true);
@@ -437,13 +516,29 @@ export default function StageAdvisorDrawer({
       }
 
       if (draft.markdown?.trim()) {
+        const nextMd = draft.markdown.trim();
         if (primaryRel) {
+          let beforeContent = '';
+          try {
+            const prevRes = await apiGet<{ content: string }>(
+              `/api/projects/${encodeURIComponent(project)}/file?rel=${encodeURIComponent(primaryRel)}`,
+            );
+            beforeContent = prevRes.content || '';
+          } catch {
+            beforeContent = '';
+          }
           await onSaveVersion(
             primaryRel,
-            draft.markdown.trim(),
+            nextMd,
             stepId,
             `${roleMeta.roleTitle}对话协同生成新版`,
           );
+          recordAiEdit(project, primaryRel, {
+            before: beforeContent,
+            after: nextMd,
+            stepId,
+            source: roleMeta.roleTitle,
+          });
         } else {
           const starter = await apiPost<{ ok: boolean; rel: string }>(
             `/api/projects/${encodeURIComponent(project)}/step-starter`,
@@ -451,13 +546,19 @@ export default function StageAdvisorDrawer({
           );
           await apiPost(`/api/projects/${encodeURIComponent(project)}/file/autosave`, {
             rel: starter.rel,
-            content: draft.markdown.trim(),
+            content: nextMd,
             stepId,
+          });
+          recordAiEdit(project, starter.rel, {
+            before: '',
+            after: nextMd,
+            stepId,
+            source: roleMeta.roleTitle,
           });
         }
         await onRefresh();
         setAppliedOnce(true);
-        onNotify(`已将 ${stepId} 成果写回并保存新版本`);
+        onNotify(`已将 ${stepId} 成果写回并高亮标注修改内容`);
       }
     } catch (e) {
       onNotify(e instanceof Error ? e.message : '写回失败');
@@ -496,90 +597,130 @@ export default function StageAdvisorDrawer({
         (draft.markdown && draft.markdown.trim().length > 0)),
   );
 
-  return createPortal(
-    <>
-      <div data-overlay-scrim aria-hidden="true" onClick={() => setOpen(false)} />
-      <aside
-        aria-label={`${stepId} 悬浮 AI 专业顾问`}
-        data-overlay-panel
-        className="fixed inset-y-0 right-0 w-full sm:w-[440px] border-l border-zinc-800 shadow-2xl flex flex-col"
-      >
-        {/* 顶栏：当前专业角色 + 全局统筹标牌 */}
-        <div className="px-4 py-3 border-b border-zinc-800 bg-[#11131C]/90 flex items-start justify-between gap-2 select-none">
-          <div className="min-w-0 space-y-0.5">
-            <div className="flex items-center gap-2 flex-wrap">
-              <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
-              <span className="text-sm font-semibold text-zinc-100 truncate">
-                {stepId} · {roleMeta.roleTitle}
-              </span>
-              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 border border-amber-500/35 text-amber-300">
-                统筹全剧
-              </span>
-            </div>
-            <p className="text-[11px] text-zinc-400 leading-snug">{roleMeta.subtitle}</p>
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5 text-[10px] text-zinc-500">
-              <button
-                type="button"
-                onClick={onOpenAiChannel}
-                className="hover:text-amber-300 underline underline-offset-2 truncate max-w-[235px]"
-              >
-                通道：{engineUsed || aiEngineLabel || '本地/云端 AI 通道'}
-              </button>
-              {pendingLintCount > 0 && (
-                <span className="text-rose-400 font-medium whitespace-nowrap">· 全局 {pendingLintCount} 项质检待修</span>
-              )}
-            </div>
-          </div>
+  const floatingStyle: React.CSSProperties = pos
+    ? { left: `${pos.x}px`, top: `${pos.y}px` }
+    : { right: '20px', bottom: '20px' };
 
-          <div className="flex items-center gap-1 shrink-0">
+  return createPortal(
+    <aside
+      ref={panelRef}
+      aria-label={`${stepId} 悬浮 AI 专业顾问`}
+      data-overlay-panel
+      data-no-ai-select="true"
+      style={floatingStyle}
+      className={`fixed rounded-2xl border border-zinc-700/80 shadow-[0_24px_72px_rgba(0,0,0,0.78)] flex flex-col overflow-hidden transition-[width,height] duration-150 ${
+        expanded
+          ? 'w-[min(540px,calc(100vw-24px))] h-[min(84vh,800px)]'
+          : 'w-[min(420px,calc(100vw-24px))] h-[min(70vh,640px)]'
+      }`}
+    >
+      {/* 顶栏（可拖拽移动悬浮窗）：当前专业角色 + 全局统筹标牌 */}
+      <div
+        onMouseDown={startDrag}
+        title="按住拖动悬浮窗位置"
+        className="px-4 py-3 border-b border-zinc-800 bg-[#11131C]/90 flex items-start justify-between gap-2 select-none cursor-grab active:cursor-grabbing"
+      >
+        <div className="min-w-0 space-y-0.5">
+          <div className="flex items-center gap-2 flex-wrap">
+            <GripHorizontal className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+            <Sparkles className="w-4 h-4 text-amber-400 shrink-0" />
+            <span className="text-sm font-semibold text-zinc-100 truncate">
+              {stepId} · {roleMeta.roleTitle}
+            </span>
+            <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-amber-500/15 border border-amber-500/35 text-amber-300">
+              统筹全剧
+            </span>
+          </div>
+          <p className="text-[11px] text-zinc-400 leading-snug">{roleMeta.subtitle}</p>
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 pt-0.5 text-[10px] text-zinc-500">
             <button
               type="button"
-              onClick={resetCurrentSession}
-              title="清空本步对话重新聊"
-              className="h-7 w-7 inline-flex items-center justify-center rounded border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900"
+              onClick={onOpenAiChannel}
+              className="hover:text-amber-300 underline underline-offset-2 truncate max-w-[215px]"
             >
-              <RotateCcw className="w-3.5 h-3.5" />
+              通道：{engineUsed || aiEngineLabel || '本地/云端 AI 通道'}
             </button>
-            <button
-              type="button"
-              onClick={() => setOpen(false)}
-              className="h-7 px-2 inline-flex items-center gap-1 rounded border border-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900"
-            >
-              收起
-              <X className="w-3.5 h-3.5" />
-            </button>
+            {pendingLintCount > 0 && (
+              <span className="text-rose-400 font-medium whitespace-nowrap">· 全局 {pendingLintCount} 项质检待修</span>
+            )}
           </div>
         </div>
 
-        {/* 全局统筹跨步遗漏/纠偏警示条 */}
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => setExpanded((v) => !v)}
+            title={expanded ? '恢复标准浮窗尺寸' : '放大浮窗尺寸'}
+            className="h-7 w-7 inline-flex items-center justify-center rounded border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900"
+          >
+            {expanded ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+          </button>
+          <button
+            type="button"
+            onClick={resetCurrentSession}
+            title="清空本步对话重新聊"
+            className="h-7 w-7 inline-flex items-center justify-center rounded border border-zinc-800 text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setOpen(false)}
+            className="h-7 px-2 inline-flex items-center gap-1 rounded border border-zinc-800 text-[11px] text-zinc-400 hover:text-zinc-100 hover:bg-zinc-900"
+          >
+            收起
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
+      </div>
+
+        {/* 全局统筹跨步遗漏/纠偏警示条（默认折叠为单行，防止挤压对话区） */}
         {alerts.length > 0 && (
-          <div className="px-3.5 py-2 border-b border-amber-500/25 bg-amber-500/10 space-y-1.5">
-            {alerts.map((al, i) => (
-              <div key={i} className="flex items-center justify-between gap-2 text-[11px]">
-                <div className="min-w-0 flex items-start gap-1.5 text-amber-200">
-                  <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
-                  <div className="min-w-0">
-                    <div className="font-medium truncate">{al.title}</div>
-                    <div className="text-[10px] text-amber-200/75 truncate">{al.detail}</div>
+          <div className="shrink-0 border-b border-amber-500/25 bg-amber-500/10">
+            <button
+              type="button"
+              onClick={() => setAlertsExpanded((v) => !v)}
+              className="w-full px-3.5 py-2 flex items-center justify-between gap-2 text-[11px] text-amber-200 hover:bg-amber-500/10 transition-colors select-none"
+            >
+              <span className="inline-flex items-center gap-1.5 min-w-0 font-medium">
+                <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                <span className="truncate">全局统筹提示（{alerts.length} 条）</span>
+              </span>
+              <span className="inline-flex items-center gap-1 text-[10px] text-amber-300/90 shrink-0">
+                {alertsExpanded ? '收起' : '展开查看'}
+                {alertsExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              </span>
+            </button>
+            {alertsExpanded && (
+              <div className="px-3.5 pb-2.5 pt-0.5 space-y-1.5 max-h-36 overflow-y-auto border-t border-amber-500/15">
+                {alerts.map((al, i) => (
+                  <div key={i} className="flex items-center justify-between gap-2 text-[11px]">
+                    <div className="min-w-0 flex items-start gap-1.5 text-amber-200">
+                      <AlertTriangle className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+                      <div className="min-w-0">
+                        <div className="font-medium truncate">{al.title}</div>
+                        <div className="text-[10px] text-amber-200/75 truncate">{al.detail}</div>
+                      </div>
+                    </div>
+                    {al.targetStep && al.targetStep !== stepId && (
+                      <button
+                        type="button"
+                        onClick={() => onJumpStep(al.targetStep)}
+                        className="h-6 px-2 inline-flex items-center gap-1 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 text-[10px] font-medium whitespace-nowrap shrink-0"
+                      >
+                        {al.actionLabel || `去 ${al.targetStep}`}
+                        <ArrowRight className="w-3 h-3" />
+                      </button>
+                    )}
                   </div>
-                </div>
-                {al.targetStep && al.targetStep !== stepId && (
-                  <button
-                    type="button"
-                    onClick={() => onJumpStep(al.targetStep)}
-                    className="h-6 px-2 inline-flex items-center gap-1 rounded bg-amber-500/20 hover:bg-amber-500/35 border border-amber-500/40 text-amber-200 text-[10px] font-medium whitespace-nowrap shrink-0"
-                  >
-                    {al.actionLabel || `去 ${al.targetStep}`}
-                    <ArrowRight className="w-3 h-3" />
-                  </button>
-                )}
+                ))}
               </div>
-            ))}
+            )}
           </div>
         )}
 
-        {/* 对话区 */}
-        <div ref={scrollRef} className="flex-1 overflow-y-auto p-4 space-y-3.5">
+        {/* 对话区（保证最低可读高度，不被上下压缩） */}
+        <div ref={scrollRef} className="flex-1 min-h-[180px] overflow-y-auto p-4 space-y-3.5">
           {messages.map((m, idx) => (
             <div key={idx} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'} gap-1.5`}>
               <div
@@ -617,12 +758,23 @@ export default function StageAdvisorDrawer({
           )}
         </div>
 
-        {/* 本阶段可预览与写回区 */}
-        <div className="border-t border-zinc-800 bg-[#10121B]/95 p-3.5 space-y-2.5 max-h-[36vh] overflow-y-auto">
+        {/* 本阶段可预览与写回区（默认折叠详情，避免挤压对话区） */}
+        <div className="shrink-0 border-t border-zinc-800 bg-[#10121B]/95 px-3.5 py-2.5 space-y-2">
           <div className="flex items-center justify-between gap-2 select-none">
-            <span className="text-xs font-semibold text-zinc-200">
-              {stepId} 成果草稿预览
-            </span>
+            <button
+              type="button"
+              disabled={!hasApplicableDraft}
+              onClick={() => setDraftExpanded((v) => !v)}
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-200 disabled:text-zinc-500 hover:text-amber-300 transition-colors min-w-0"
+            >
+              <span className="truncate">{stepId} 成果草稿</span>
+              {hasApplicableDraft && (
+                <span className="inline-flex items-center gap-0.5 text-[10px] font-normal text-amber-300/90 shrink-0">
+                  {draftExpanded ? '收起预览' : '展开预览'}
+                  {draftExpanded ? <ChevronDown className="w-3 h-3" /> : <ChevronUp className="w-3 h-3" />}
+                </span>
+              )}
+            </button>
             <div className="flex items-center gap-1.5">
               {draft?.mode === 's6_image_prompt' && draft.imagePrompt && (
                 <button
@@ -666,8 +818,8 @@ export default function StageAdvisorDrawer({
             </div>
           </div>
 
-          {hasApplicableDraft && draft ? (
-            <div className="space-y-1.5 text-[11px] leading-relaxed text-zinc-300 rounded-lg bg-[#0B0C12] border border-zinc-800/80 p-2.5">
+          {hasApplicableDraft && draft && draftExpanded && (
+            <div className="space-y-1.5 text-[11px] leading-relaxed text-zinc-300 rounded-lg bg-[#0B0C12] border border-zinc-800/80 p-2.5 max-h-[26vh] overflow-y-auto">
               {draft.summary && <div className="text-amber-300 font-medium">{draft.summary}</div>}
               {draft.mode === 's1_fields' && draft.fields && (
                 <div className="space-y-1 pt-1 border-t border-zinc-800/70">
@@ -699,10 +851,6 @@ export default function StageAdvisorDrawer({
                 </pre>
               )}
             </div>
-          ) : (
-            <div className="rounded-lg bg-[#0B0C12] border border-zinc-800/80 p-2.5 text-[11px] text-zinc-500 select-none">
-              跟当前「{roleMeta.roleTitle}」聊几句，这里会整理出只属于 {stepId} 的可执行成果，确认后再写回或出图。
-            </div>
           )}
         </div>
 
@@ -730,8 +878,7 @@ export default function StageAdvisorDrawer({
             发送
           </button>
         </div>
-      </aside>
-    </>,
+      </aside>,
     document.body,
   );
 }

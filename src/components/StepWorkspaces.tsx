@@ -33,6 +33,15 @@ import {
   FolderInput,
 } from 'lucide-react';
 import { apiGet, apiPost, mediaUrl, type ReclassifyPayload } from '../api.ts';
+import {
+  AI_EDIT_EVENT,
+  acknowledgeAiEditKey,
+  clearAiEditRecord,
+  computeLineDiff,
+  countDiffChanges,
+  getAiEditRecord,
+  type AiEditRecord,
+} from '../utils/aiEditTracker.ts';
 import AssetReclassifyModal from './AssetReclassifyModal.tsx';
 import InfoHint from './InfoHint.tsx';
 import MarkdownRenderer from './MarkdownRenderer.tsx';
@@ -798,6 +807,92 @@ export function DocWorkspace({
   );
   const structuredBlocks = useMemo(() => parseStructuredDoc(cleanMarkdownBody), [cleanMarkdownBody]);
 
+  // AI 顾问写回后的修改追踪（阅读态 Diff + 编辑态高亮单元框）
+  const [aiEditRecord, setAiEditRecord] = useState<AiEditRecord | null>(null);
+  const [showAiDiff, setShowAiDiff] = useState(true);
+  const [expandedBeforeKeys, setExpandedBeforeKeys] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    const syncRecord = () => {
+      setAiEditRecord(getAiEditRecord(project, selectedRel));
+    };
+    syncRecord();
+    window.addEventListener(AI_EDIT_EVENT, syncRecord);
+    return () => window.removeEventListener(AI_EDIT_EVENT, syncRecord);
+  }, [project, selectedRel]);
+
+  const aiDiffLines = useMemo(() => {
+    if (!aiEditRecord) return [];
+    const beforeBody = splitFrontMeta(aiEditRecord.before).body;
+    return computeLineDiff(beforeBody, cleanMarkdownBody);
+  }, [aiEditRecord, cleanMarkdownBody]);
+
+  const aiDiffStats = useMemo(() => countDiffChanges(aiDiffLines), [aiDiffLines]);
+  const hasActiveAiDiff = Boolean(aiEditRecord && aiDiffStats.added + aiDiffStats.removed > 0);
+
+  const aiModifiedS1Map = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!aiEditRecord || stepId !== 'S1') return map;
+    const ack = new Set(aiEditRecord.acknowledgedKeys || []);
+    const beforeRows = parseS1Table(aiEditRecord.before);
+    const beforeMap = new Map(beforeRows.map((r) => [r.key, r.value]));
+    for (const row of parseS1Table(content)) {
+      const k = `s1:${row.key}`;
+      if (ack.has(k)) continue;
+      const prev = beforeMap.get(row.key) ?? '';
+      if (prev.trim() !== row.value.trim()) {
+        map.set(row.key, prev);
+      }
+    }
+    return map;
+  }, [aiEditRecord, stepId, content]);
+
+  const aiModifiedBlockMap = useMemo(() => {
+    const map = new Map<string, string>();
+    if (!aiEditRecord || stepId === 'S1') return map;
+    const ack = new Set(aiEditRecord.acknowledgedKeys || []);
+    const beforeBlocks = parseStructuredDoc(splitFrontMeta(aiEditRecord.before).body);
+    const beforeKvByLabel = new Map<string, string>();
+    beforeBlocks.forEach((b) => {
+      if (b.type === 'kv') beforeKvByLabel.set(b.label, b.value);
+    });
+    structuredBlocks.forEach((b, idx) => {
+      if (b.type === 'kv') {
+        const k = `kv:${b.label}`;
+        if (ack.has(k)) return;
+        const prev = beforeKvByLabel.get(b.label) ?? '';
+        if (prev.trim() !== b.value.trim()) {
+          map.set(k, prev);
+        }
+      } else if (b.type === 'paragraph' || b.type === 'quote' || b.type === 'code') {
+        const k = `blk:${idx}`;
+        if (ack.has(k)) return;
+        const pb = beforeBlocks[idx];
+        const prev = pb && (pb.type === 'paragraph' || pb.type === 'quote' || pb.type === 'code') ? pb.value : '';
+        if (prev.trim() !== b.value.trim()) {
+          map.set(k, prev);
+        }
+      }
+    });
+    return map;
+  }, [aiEditRecord, stepId, structuredBlocks]);
+
+  const handleRevertAllAiEdit = useCallback(async () => {
+    if (!aiEditRecord || !selectedRel) return;
+    const beforeMd = aiEditRecord.before;
+    setContent(beforeMd);
+    setDirty(true);
+    clearAiEditRecord(project, selectedRel);
+    await apiPost(`/api/projects/${encodeURIComponent(project)}/file/autosave`, {
+      rel: selectedRel,
+      content: beforeMd,
+      stepId,
+    });
+    setDirty(false);
+    await onRefresh();
+    onNotify('已撤回至 AI 修改前的版本');
+  }, [aiEditRecord, selectedRel, project, stepId, onRefresh, onNotify]);
+
   function updateStructuredBlock(blockIdx: number, updater: (b: StructuredDocBlock) => StructuredDocBlock) {
     const nextBlocks = structuredBlocks.map((b, idx) => (idx === blockIdx ? updater(b) : b));
     const nextMd = serializeStructuredDoc(frontRawMetaLines, nextBlocks);
@@ -1179,6 +1274,11 @@ export function DocWorkspace({
               {String(displayIndex).padStart(2, '0')}
             </span>
             <label className="text-xs font-medium text-zinc-100 truncate">{row.key}</label>
+            {aiModifiedS1Map.has(row.key) && (
+              <span className="px-1.5 py-0.5 rounded border border-cyan-400/50 bg-cyan-500/15 text-[10px] font-medium text-cyan-200 shrink-0">
+                AI 已改
+              </span>
+            )}
             {isCore && isExample && (
               <span className="px-1.5 py-0.5 rounded border border-amber-500/40 bg-amber-500/10 text-[10px] font-medium text-amber-300 shrink-0">
                 AI 起草
@@ -1216,11 +1316,15 @@ export function DocWorkspace({
                 ref={(el) => {
                   fieldInputRefs.current[row.key] = el;
                 }}
+                data-field-label={row.key}
                 value={row.value}
                 readOnly={viewerMode}
                 placeholder={S1_FIELD_PLACEHOLDERS[row.key] || '点击填写…'}
                 onChange={(e) => {
                   const val = e.target.value;
+                  if (aiModifiedS1Map.has(row.key) && selectedRel) {
+                    acknowledgeAiEditKey(project, selectedRel, `s1:${row.key}`);
+                  }
                   const next = s1Rows.map((r) => (r.key === row.key ? { ...r, value: val } : r));
                   const nextMd = applyS1TableToMarkdown(content, next);
                   setContent(nextMd);
@@ -1232,10 +1336,12 @@ export function DocWorkspace({
                     void flushAutoSave(contentRef.current, [row.key]);
                   }
                 }}
-                className={`w-full h-9 rounded-md px-3 text-sm ${
+                className={`w-full h-9 rounded-md px-3 text-sm transition-colors ${
                   viewerMode
                     ? 'bg-transparent border border-transparent text-zinc-200 select-none focus:outline-none'
-                    : SPOTLIGHT_INPUT_CLASS
+                    : aiModifiedS1Map.has(row.key)
+                      ? `${SPOTLIGHT_INPUT_CLASS} !border-cyan-400/75 !bg-cyan-500/[0.11] ring-1 ring-cyan-400/35`
+                      : SPOTLIGHT_INPUT_CLASS
                 }`}
               />
             </div>
@@ -1929,16 +2035,122 @@ export function DocWorkspace({
           /* S7 阅读模式已由上方 GRP 分组卡片完整呈现，此处不再重复渲染一遍全文 */
           null
         ) : (
-          /* S2/S3 及兜底阅读视图：零源码裸奔、零上游路径噪音 */
+          /* S2/S3 及兜底阅读视图：零源码裸奔、零上游路径噪音，并支持 AI 修改 Diff 高亮对比 */
           <div className={SPOTLIGHT_CARD_CLASS}>
+            {hasActiveAiDiff && aiEditRecord && (
+              <div className="px-5 py-2.5 border-b border-cyan-400/25 bg-cyan-500/[0.08] flex items-center justify-between gap-2 flex-wrap select-none">
+                <div className="flex items-center gap-2 text-xs text-cyan-100">
+                  <Sparkles className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                  <span className="font-medium">{aiEditRecord.source} 刚修改了本页</span>
+                  <span className="text-[11px] text-emerald-300">+{aiDiffStats.added} 行</span>
+                  {aiDiffStats.removed > 0 && (
+                    <span className="text-[11px] text-rose-300">-{aiDiffStats.removed} 行</span>
+                  )}
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowAiDiff((v) => !v)}
+                    className={`h-7 px-2.5 rounded-md border text-[11px] font-medium transition-colors ${
+                      showAiDiff
+                        ? 'border-cyan-400/50 bg-cyan-500/20 text-cyan-100'
+                        : 'border-zinc-700 bg-zinc-900/60 text-zinc-300 hover:text-zinc-100'
+                    }`}
+                  >
+                    {showAiDiff ? '纯净阅读' : '查看修改对比'}
+                  </button>
+                  {!viewerMode && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => void handleRevertAllAiEdit()}
+                        className="h-7 px-2.5 rounded-md border border-zinc-700 bg-zinc-900/60 text-[11px] text-zinc-300 hover:text-rose-200 hover:border-rose-500/40"
+                      >
+                        撤回改前
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => selectedRel && clearAiEditRecord(project, selectedRel)}
+                        className="h-7 px-2.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-[11px] text-cyan-100 font-medium"
+                      >
+                        确认已读
+                      </button>
+                    </>
+                  )}
+                </div>
+              </div>
+            )}
             <div className="p-6">
-              <MarkdownRenderer content={cleanMarkdownBody || content} readOnly />
+              {hasActiveAiDiff && showAiDiff ? (
+                <div className="space-y-1 text-sm leading-relaxed">
+                  {aiDiffLines.map((line, idx) => {
+                    if (!line.text.trim()) {
+                      return <div key={idx} className="h-2" />;
+                    }
+                    if (line.type === 'remove') {
+                      return (
+                        <div
+                          key={idx}
+                          className="flex items-start gap-2 rounded-md px-3 py-1 bg-rose-500/12 border-l-2 border-rose-400/80 text-rose-200/85 line-through"
+                        >
+                          <span className="font-mono text-xs text-rose-400 select-none shrink-0 mt-0.5">−</span>
+                          <span className="whitespace-pre-wrap">{stripInlineMd(line.text)}</span>
+                        </div>
+                      );
+                    }
+                    if (line.type === 'add') {
+                      return (
+                        <div
+                          key={idx}
+                          className="flex items-start gap-2 rounded-md px-3 py-1.5 bg-emerald-500/14 border-l-2 border-emerald-400 text-emerald-50"
+                        >
+                          <span className="font-mono text-xs text-emerald-400 select-none shrink-0 mt-0.5">+</span>
+                          <span className="whitespace-pre-wrap">{stripInlineMd(line.text)}</span>
+                        </div>
+                      );
+                    }
+                    return (
+                      <div key={idx} className="px-3 py-0.5 text-zinc-300 whitespace-pre-wrap">
+                        {stripInlineMd(line.text)}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <MarkdownRenderer content={cleanMarkdownBody || content} readOnly />
+              )}
             </div>
           </div>
         )
       ) : (
-        /* S2/S3/S4/S7 结构化可视化表单编辑视图：零 # / ** / > / .md 路径 / _v01 裸露，只读标题禁选、字段独立输入框 + 左侧琥珀竖条 */
+        /* S2/S3/S4/S7 结构化可视化表单编辑视图：AI 修改过的单元框自动区别色高亮 + 任意框划选可触发浮动 AI 精修条 */
         <div className={SPOTLIGHT_CARD_CLASS}>
+          {hasActiveAiDiff && aiEditRecord && (
+            <div className="px-5 py-2.5 border-b border-cyan-400/25 bg-cyan-500/[0.08] flex items-center justify-between gap-2 flex-wrap select-none">
+              <div className="flex items-center gap-2 text-xs text-cyan-100">
+                <Sparkles className="w-3.5 h-3.5 text-cyan-300 shrink-0" />
+                <span>
+                  青色高亮框为 <strong className="text-cyan-200">{aiEditRecord.source}</strong> 刚修改的单元（选中任意框内文字可继续 AI 局部润色）
+                </span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => void handleRevertAllAiEdit()}
+                  className="h-7 px-2.5 rounded-md border border-zinc-700 bg-zinc-900/60 text-[11px] text-zinc-300 hover:text-rose-200 hover:border-rose-500/40"
+                >
+                  整页撤回
+                </button>
+                <button
+                  type="button"
+                  onClick={() => selectedRel && clearAiEditRecord(project, selectedRel)}
+                  className="h-7 px-2.5 rounded-md bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-[11px] text-cyan-100 font-medium"
+                >
+                  全部已读
+                </button>
+              </div>
+            </div>
+          )}
           <div className="p-5 sm:p-6 space-y-4">
             {structuredBlocks.length === 0 ? (
               <textarea
@@ -2008,26 +2220,87 @@ export function DocWorkspace({
 
                 if (block.type === 'kv') {
                   const rows = Math.max(2, Math.min(6, Math.ceil((block.value.length || 1) / 36)));
+                  const blockKey = `kv:${block.label}`;
+                  const isAiMod = aiModifiedBlockMap.has(blockKey);
+                  const beforeVal = aiModifiedBlockMap.get(blockKey) ?? '';
+                  const showBefore = Boolean(expandedBeforeKeys[blockKey]);
                   return (
                     <div key={bIdx} className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-start">
-                      <label className="md:col-span-3 md:pt-2 text-xs font-medium text-zinc-300 select-none">
-                        {block.label}
-                      </label>
-                      <div className="md:col-span-9 min-w-0">
+                      <div className="md:col-span-3 md:pt-2 flex items-center gap-1.5 flex-wrap select-none">
+                        <label className="text-xs font-medium text-zinc-300">
+                          {block.label}
+                        </label>
+                        {isAiMod && (
+                          <span className="px-1.5 py-0.5 rounded border border-cyan-400/50 bg-cyan-500/15 text-[10px] font-medium text-cyan-200">
+                            AI 已改
+                          </span>
+                        )}
+                      </div>
+                      <div className="md:col-span-9 min-w-0 space-y-1.5">
                         <textarea
+                          data-field-label={block.label}
                           value={block.value}
                           readOnly={viewerMode}
                           rows={rows}
                           placeholder={`填写「${block.label}」…`}
                           onChange={(e) => {
                             const val = e.target.value.replace(/\r?\n/g, ' ');
+                            if (isAiMod && selectedRel) {
+                              acknowledgeAiEditKey(project, selectedRel, blockKey);
+                            }
                             updateStructuredBlock(bIdx, (cur) => (cur.type === 'kv' ? { ...cur, value: val } : cur));
                           }}
                           onBlur={() => {
                             if (dirtyRef.current) void flushAutoSave(contentRef.current);
                           }}
-                          className={`w-full rounded-md px-3 py-2 text-sm leading-relaxed resize-y ${SPOTLIGHT_INPUT_CLASS}`}
+                          className={`w-full rounded-md px-3 py-2 text-sm leading-relaxed resize-y transition-colors ${
+                            isAiMod
+                              ? `${SPOTLIGHT_INPUT_CLASS} !border-cyan-400/75 !bg-cyan-500/[0.11] ring-1 ring-cyan-400/35 shadow-[0_0_22px_-10px_rgba(34,211,238,0.45)]`
+                              : SPOTLIGHT_INPUT_CLASS
+                          }`}
                         />
+                        {isAiMod && !viewerMode && (
+                          <div className="flex items-center justify-between gap-2 text-[11px] select-none">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedBeforeKeys((prev) => ({ ...prev, [blockKey]: !prev[blockKey] }))
+                              }
+                              className="text-cyan-300/90 hover:text-cyan-200 underline underline-offset-2"
+                            >
+                              {showBefore ? '收起改前原文' : '查看改前原文'}
+                            </button>
+                            <div className="flex items-center gap-2">
+                              {beforeVal && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    updateStructuredBlock(bIdx, (cur) =>
+                                      cur.type === 'kv' ? { ...cur, value: beforeVal } : cur,
+                                    );
+                                    if (selectedRel) acknowledgeAiEditKey(project, selectedRel, blockKey);
+                                  }}
+                                  className="text-zinc-400 hover:text-rose-300"
+                                >
+                                  还原此框
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => selectedRel && acknowledgeAiEditKey(project, selectedRel, blockKey)}
+                                className="inline-flex items-center gap-0.5 text-cyan-200 hover:text-white"
+                              >
+                                <Check className="w-3 h-3" />
+                                已读
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                        {isAiMod && showBefore && (
+                          <div className="rounded-md bg-rose-500/10 border border-rose-500/25 px-3 py-1.5 text-xs text-rose-200/85 line-through whitespace-pre-wrap">
+                            {beforeVal || '（改前为空）'}
+                          </div>
+                        )}
                       </div>
                     </div>
                   );
@@ -2085,8 +2358,56 @@ export function DocWorkspace({
                   const textVal = block.value;
                   const lineCount = textVal.split(/\r?\n/).length;
                   const rows = Math.max(2, Math.min(12, Math.max(lineCount, Math.ceil((textVal.length || 1) / 48))));
+                  const blockKey = `blk:${bIdx}`;
+                  const isAiMod = aiModifiedBlockMap.has(blockKey);
+                  const beforeVal = aiModifiedBlockMap.get(blockKey) ?? '';
+                  const showBefore = Boolean(expandedBeforeKeys[blockKey]);
                   return (
-                    <div key={bIdx} className="min-w-0">
+                    <div key={bIdx} className="min-w-0 space-y-1.5">
+                      {isAiMod && (
+                        <div className="flex items-center justify-between gap-2 text-[11px] select-none">
+                          <span className="px-1.5 py-0.5 rounded border border-cyan-400/50 bg-cyan-500/15 text-[10px] font-medium text-cyan-200">
+                            AI 已改段落
+                          </span>
+                          {!viewerMode && (
+                            <div className="flex items-center gap-2">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedBeforeKeys((prev) => ({ ...prev, [blockKey]: !prev[blockKey] }))
+                                }
+                                className="text-cyan-300/90 hover:text-cyan-200 underline underline-offset-2"
+                              >
+                                {showBefore ? '收起改前原文' : '查看改前原文'}
+                              </button>
+                              {beforeVal && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    updateStructuredBlock(bIdx, (cur) =>
+                                      cur.type === 'code' || cur.type === 'quote' || cur.type === 'paragraph'
+                                        ? { ...cur, value: beforeVal }
+                                        : cur,
+                                    );
+                                    if (selectedRel) acknowledgeAiEditKey(project, selectedRel, blockKey);
+                                  }}
+                                  className="text-zinc-400 hover:text-rose-300"
+                                >
+                                  还原此框
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => selectedRel && acknowledgeAiEditKey(project, selectedRel, blockKey)}
+                                className="inline-flex items-center gap-0.5 text-cyan-200 hover:text-white"
+                              >
+                                <Check className="w-3 h-3" />
+                                已读
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      )}
                       <textarea
                         value={textVal}
                         readOnly={viewerMode}
@@ -2094,6 +2415,9 @@ export function DocWorkspace({
                         placeholder="在此输入内容…"
                         onChange={(e) => {
                           const val = e.target.value;
+                          if (isAiMod && selectedRel) {
+                            acknowledgeAiEditKey(project, selectedRel, blockKey);
+                          }
                           updateStructuredBlock(bIdx, (cur) => {
                             if (cur.type === 'code' || cur.type === 'quote' || cur.type === 'paragraph') {
                               return { ...cur, value: val };
@@ -2104,8 +2428,17 @@ export function DocWorkspace({
                         onBlur={() => {
                           if (dirtyRef.current) void flushAutoSave(contentRef.current);
                         }}
-                        className={`w-full rounded-md px-3.5 py-2.5 text-sm leading-relaxed resize-y ${SPOTLIGHT_INPUT_CLASS}`}
+                        className={`w-full rounded-md px-3.5 py-2.5 text-sm leading-relaxed resize-y transition-colors ${
+                          isAiMod
+                            ? `${SPOTLIGHT_INPUT_CLASS} !border-cyan-400/75 !bg-cyan-500/[0.11] ring-1 ring-cyan-400/35 shadow-[0_0_22px_-10px_rgba(34,211,238,0.45)]`
+                            : SPOTLIGHT_INPUT_CLASS
+                        }`}
                       />
+                      {isAiMod && showBefore && (
+                        <div className="rounded-md bg-rose-500/10 border border-rose-500/25 px-3 py-1.5 text-xs text-rose-200/85 line-through whitespace-pre-wrap">
+                          {beforeVal || '（改前为空）'}
+                        </div>
+                      )}
                     </div>
                   );
                 }
@@ -2678,7 +3011,7 @@ export function StoryboardCsvView({
               </button>
             ))}
 
-          <div className="inline-flex p-0.5 rounded-md bg-[#111116] border border-zinc-800/90 select-none">
+          <div className="inline-flex flex-wrap max-w-full p-0.5 rounded-md bg-[#111116] border border-zinc-800/90 select-none">
             <button
               type="button"
               onClick={() => setS5Tab('cards')}
@@ -2718,7 +3051,7 @@ export function StoryboardCsvView({
               }`}
             >
               <Table2 className="w-3.5 h-3.5" />
-              表格精编
+              高级制作数据（表格）
             </button>
           </div>
 

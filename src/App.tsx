@@ -33,6 +33,7 @@ import {
   Zap,
 } from 'lucide-react';
 import {
+  apiAiFixLint,
   apiDeleteProject,
   apiGet,
   apiPost,
@@ -44,6 +45,7 @@ import {
   type FolderImportResponse,
   type ReclassifyPayload,
 } from './api.ts';
+import { recordAiEdit } from './utils/aiEditTracker.ts';
 import CanvasBoard from './components/CanvasBoard.tsx';
 import InfoHint from './components/InfoHint.tsx';
 import ProjectProgressBoard from './components/ProjectProgressBoard.tsx';
@@ -54,7 +56,11 @@ import S6ShotKeyframesBoard from './components/S6ShotKeyframesBoard.tsx';
 import { DocWorkspace, StoryboardCsvView, VideoGalleryView } from './components/StepWorkspaces.tsx';
 import { LedgerView, AuditView, SettingsConnectModal, AiChannelConfigModal } from './components/LedgerAndMcpViews.tsx';
 import SkillEvolutionView from './components/SkillEvolutionView.tsx';
+import ReverseLabView from './components/ReverseLabView.tsx';
+import GuidedDirectorView from './components/GuidedDirectorView.tsx';
+import AssetTaskQueuePanel from './components/AssetTaskQueuePanel.tsx';
 import StageAdvisorDrawer from './components/StageAdvisorDrawer.tsx';
+import SelectionAiToolbar from './components/SelectionAiToolbar.tsx';
 import type {
   AiChannelConfigView,
   AssetLinkageItem,
@@ -65,7 +71,7 @@ import type {
   SystemInfo,
 } from './types.ts';
 
-type TopTab = 'workbench' | 'ledger' | 'audit' | 'evolution';
+type TopTab = 'workbench' | 'ledger' | 'audit' | 'evolution' | 'reverse' | 'guided';
 
 interface PreviewFileState {
   rel: string;
@@ -93,12 +99,19 @@ export default function App() {
   const params = new URLSearchParams(window.location.search);
   const initialViewer = params.get('mode') === 'viewer';
   const urlProject = params.get('project') || '';
+  const savedProject = (() => {
+    try {
+      return localStorage.getItem('aistudio_active_project_v1') || '';
+    } catch {
+      return '';
+    }
+  })();
 
   const [viewerMode, setViewerMode] = useState(initialViewer);
-  const [topTab, setTopTab] = useState<TopTab>('workbench');
+  const [topTab, setTopTab] = useState<TopTab>(initialViewer ? 'workbench' : 'guided');
   const [sys, setSys] = useState<SystemInfo | null>(null);
   const [projects, setProjects] = useState<ProjectSummary[]>([]);
-  const [activeProject, setActiveProject] = useState(urlProject);
+  const [activeProject, setActiveProject] = useState(urlProject || savedProject);
   const [projData, setProjData] = useState<ProjectDetail | null>(null);
   const [activeStep, setActiveStep] = useState(initialViewer ? 'S8' : 'S1');
   const [activeEpisode, setActiveEpisode] = useState<string>('ALL');
@@ -136,6 +149,33 @@ export default function App() {
   const [focusFieldNonce, setFocusFieldNonce] = useState(0);
   const [s1ExtrasExpanded, setS1ExtrasExpanded] = useState(false);
   const [showIssueTechDetails, setShowIssueTechDetails] = useState(false);
+  const [aiFixingLint, setAiFixingLint] = useState(false);
+
+  async function handleAiFixCurrentStepLint() {
+    if (!activeProject || aiFixingLint) return;
+    setAiFixingLint(true);
+    try {
+      const res = await apiAiFixLint(activeProject, { stepId: activeStep });
+      for (const f of res.fixedFiles || []) {
+        recordAiEdit(activeProject, f.rel, {
+          before: f.before,
+          after: f.after,
+          stepId: activeStep,
+          source: `${activeStep} 在线 AI 质检修复`,
+        });
+      }
+      await loadProject(activeProject);
+      if (res.remainingCount === 0) {
+        notify(`在线 AI 已修复全部 ${res.fixedCount} 项质检问题（修改处已高亮标注）`);
+      } else {
+        notify(`在线 AI 已修复 ${res.fixedCount} 项，仍有 ${res.remainingCount} 项需进一步调整`);
+      }
+    } catch (e) {
+      notify(e instanceof Error ? e.message : '在线 AI 自动修复失败，请检查 AI 调试通道');
+    } finally {
+      setAiFixingLint(false);
+    }
+  }
 
   const [copiedShare, setCopiedShare] = useState(false);
   const [toast, setToast] = useState('');
@@ -175,6 +215,11 @@ export default function App() {
     setShowIssueTechDetails(false);
     setS1ExtrasExpanded(false);
     if (activeProject) {
+      try {
+        localStorage.setItem('aistudio_active_project_v1', activeProject);
+      } catch {
+        // ignore storage error
+      }
       loadProject(activeProject).catch(() => {});
     } else {
       setProjData(null);
@@ -655,9 +700,9 @@ export default function App() {
 
   return (
     <div className="min-h-screen w-full max-w-full overflow-x-hidden flex flex-col bg-[#030305] text-zinc-100">
-      {/* 极简暗化顶栏：外围整体压暗一档，让中央聚光灯表单卡成为全场唯一亮点 */}
-      <header className="h-13 px-3 sm:px-5 border-b border-zinc-900/60 bg-[#050507]/95 flex items-center justify-between gap-3 sticky top-0 z-30 select-none opacity-75 hover:opacity-100 transition-opacity duration-200">
-        <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
+      {/* 自适应顶栏：支持窄屏优雅换行，彻底避免项目名称与导航按钮重叠或被挤出可视区 */}
+      <header className="min-h-13 py-1.5 px-3 sm:px-5 border-b border-zinc-900/60 bg-[#050507]/95 flex flex-wrap items-center justify-between gap-x-3 gap-y-2 sticky top-0 z-30 select-none">
+        <div className="flex items-center gap-2 min-w-0 flex-1 basis-[210px]">
           {topTab === 'workbench' && activeProject && projData && (
             <button
               type="button"
@@ -671,17 +716,17 @@ export default function App() {
           )}
           <button
             type="button"
-            onClick={() => setTopTab('workbench')}
-            className="text-sm font-semibold tracking-tight text-zinc-400 hover:text-zinc-100 whitespace-nowrap shrink-0 transition-colors"
+            onClick={() => setTopTab(viewerMode ? 'workbench' : 'guided')}
+            className="text-sm font-semibold tracking-tight text-zinc-200 hover:text-white whitespace-nowrap shrink-0 transition-colors"
           >
             AI 短剧导演台
           </button>
-          <span className="text-zinc-800" aria-hidden="true">/</span>
+          <span className="text-zinc-800 shrink-0" aria-hidden="true">/</span>
           <select
             aria-label="选择当前短剧项目"
             value={activeProject}
             onChange={(e) => setActiveProject(e.target.value)}
-            className="h-8 max-w-[140px] sm:max-w-[200px] bg-[#0A0A0E] border border-zinc-900 hover:border-zinc-700 rounded-md px-2 text-xs font-medium text-zinc-300 truncate focus:outline-none focus:border-amber-400"
+            className="h-8 min-w-[110px] w-full max-w-[220px] bg-[#0A0A0E] border border-zinc-800 hover:border-zinc-700 rounded-md px-2 text-xs font-medium text-zinc-200 truncate focus:outline-none focus:border-amber-400"
           >
             {projects.length === 0 && <option value="">暂无剧目</option>}
             {projects.map((p) => (
@@ -690,20 +735,50 @@ export default function App() {
               </option>
             ))}
           </select>
-
-          {topTab !== 'workbench' && (
-            <button
-              type="button"
-              onClick={() => setTopTab('workbench')}
-              className="ml-1 h-8 px-2.5 inline-flex items-center gap-1 rounded-md border border-zinc-800 bg-[#111116] hover:bg-zinc-900 text-xs text-zinc-300 whitespace-nowrap"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              返回工作台
-            </button>
-          )}
         </div>
 
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap justify-end shrink-0 max-w-full">
+          {/* 主模式清晰切换：AI 导演（默认） / 专业工作台（原 S1-S8） / 爆款反推 */}
+          {!viewerMode && (
+            <button
+              type="button"
+              onClick={() => setTopTab('guided')}
+              className={`h-8 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-md border text-xs font-medium whitespace-nowrap transition-colors ${
+                topTab === 'guided'
+                  ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                  : 'border-zinc-800/90 bg-[#111116] hover:border-zinc-700 hover:text-zinc-100 text-zinc-300'
+              }`}
+            >
+              <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+              <span>AI 导演</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setTopTab('workbench');
+              if (activeProject) void loadProject(activeProject);
+            }}
+            className={`h-8 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-md border text-xs font-medium whitespace-nowrap transition-colors ${
+              topTab === 'workbench'
+                ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                : 'border-zinc-800/90 bg-[#111116] hover:border-zinc-700 hover:text-zinc-100 text-zinc-300'
+            }`}
+          >
+            <span>专业工作台</span>
+          </button>
+          <button
+            type="button"
+            onClick={() => setTopTab(topTab === 'reverse' ? 'guided' : 'reverse')}
+            className={`h-8 px-2.5 sm:px-3 inline-flex items-center gap-1.5 rounded-md border text-xs font-medium whitespace-nowrap transition-colors ${
+              topTab === 'reverse'
+                ? 'border-amber-400/70 bg-amber-500/20 text-amber-200'
+                : 'border-zinc-800/90 bg-[#111116] hover:border-amber-500/50 hover:text-amber-200 text-zinc-300'
+            }`}
+          >
+            <span>爆款反推</span>
+          </button>
+
           {/* 统一「更多」菜单：悬停预显条目，避免黑盒入口；点击展开操作 */}
           <div className="relative group/navmore">
             <button
@@ -1246,24 +1321,40 @@ export default function App() {
                             {showIssueTechDetails ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
                           </button>
                           {!viewerMode && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                sendInbox(
-                                  'reject_and_revise',
-                                  { file: visibleStepIssues[0].loc },
-                                  {
-                                    reason: `本步 ${visibleStepIssues.length} 项待修改`,
-                                    fix_request: visibleStepIssues
-                                      .map((i) => `${i.problem}（建议：${i.fix}）`)
-                                      .join('\n'),
-                                  },
-                                )
-                              }
-                              className="h-7 px-3 rounded-md bg-rose-600 hover:bg-rose-500 text-white text-xs font-medium whitespace-nowrap"
-                            >
-                              打包交给本地助手修
-                            </button>
+                            <>
+                              <button
+                                type="button"
+                                disabled={aiFixingLint}
+                                onClick={() => void handleAiFixCurrentStepLint()}
+                                className="h-7 px-3 inline-flex items-center gap-1 rounded-md bg-amber-500 hover:bg-amber-400 disabled:bg-amber-500/40 text-zinc-950 text-xs font-semibold whitespace-nowrap transition-colors"
+                              >
+                                {aiFixingLint ? (
+                                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                ) : (
+                                  <Zap className="w-3.5 h-3.5" />
+                                )}
+                                {aiFixingLint ? 'AI 修复中…' : 'AI 直接修'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={aiFixingLint}
+                                onClick={() =>
+                                  sendInbox(
+                                    'reject_and_revise',
+                                    { file: visibleStepIssues[0].loc },
+                                    {
+                                      reason: `本步 ${visibleStepIssues.length} 项待修改`,
+                                      fix_request: visibleStepIssues
+                                        .map((i) => `${i.problem}（建议：${i.fix}）`)
+                                        .join('\n'),
+                                    },
+                                  )
+                                }
+                                className="h-7 px-2.5 rounded-md border border-rose-500/50 bg-rose-950/50 hover:bg-rose-900/60 text-rose-200 text-xs font-medium whitespace-nowrap"
+                              >
+                                交给本地助手
+                              </button>
+                            </>
                           )}
                         </div>
                       </div>
@@ -1399,6 +1490,14 @@ export default function App() {
 
                   {activeStep === 'S4' && (
                     <div className="space-y-6">
+                      {/* 跨页面共享的后台生图任务队列：从 AI 导演台启动的任务在专业工作台 S4 实时同步 */}
+                      <AssetTaskQueuePanel
+                        project={activeProject}
+                        onTaskSucceeded={() => {
+                          void loadProject(activeProject);
+                        }}
+                        onNotify={notify}
+                      />
                       {/* S4 首屏优先展示角色与场景资产卡片，参考图对比区下置且空态折叠为单行 */}
                       <div className="space-y-3">
                         <div className="inline-flex items-center gap-2 select-none">
@@ -1876,7 +1975,39 @@ export default function App() {
         <div className="py-24 text-center text-xs text-zinc-500 select-none">请先新建或选择一个剧目查看审核记录</div>
       )}
 
+      {topTab === 'guided' && !viewerMode && (
+        <GuidedDirectorView
+          projects={projects}
+          activeProject={activeProject}
+          onSelectProject={(name) => setActiveProject(name)}
+          onProjectCreated={async (name) => {
+            await loadMeta();
+            setActiveProject(name);
+            await loadProject(name);
+          }}
+          onSwitchToWorkbench={(stepId) => {
+            if (stepId) setActiveStep(stepId);
+            if (activeProject) void loadProject(activeProject);
+            setTopTab('workbench');
+          }}
+          onNotify={notify}
+        />
+      )}
+
       {topTab === 'evolution' && <SkillEvolutionView onNotify={notify} />}
+
+      {topTab === 'reverse' && (
+        <ReverseLabView
+          onNotify={notify}
+          onOpenProject={async (projName) => {
+            await loadMeta();
+            setActiveProject(projName);
+            await loadProject(projName);
+            setActiveStep('S1');
+            setTopTab('workbench');
+          }}
+        />
+      )}
 
       {/* AI 调试通道配置弹窗 */}
       {aiChannelOpen && (
@@ -1890,23 +2021,31 @@ export default function App() {
 
       {/* 全局悬浮 AI 专业顾问（随 S1–S8 自动切换工种角色并统筹全剧） */}
       {!viewerMode && topTab === 'workbench' && activeProject && projData && (
-        <StageAdvisorDrawer
-          project={activeProject}
-          stepId={activeStep}
-          files={projData.files}
-          aspectRatio={projData.aspectRatio}
-          pendingLintCount={totalActiveAlerts}
-          aiEngineLabel={
-            activeAiChannel?.enabled
-              ? `${activeAiChannel.label} · ${activeAiChannel.textModel}`
-              : '未启用调试通道（可在更多中配置）'
-          }
-          onJumpStep={(sid) => setActiveStep(sid)}
-          onSaveVersion={handleSaveVersion}
-          onRefresh={() => loadProject(activeProject)}
-          onNotify={notify}
-          onOpenAiChannel={() => setAiChannelOpen(true)}
-        />
+        <>
+          <StageAdvisorDrawer
+            project={activeProject}
+            stepId={activeStep}
+            files={projData.files}
+            aspectRatio={projData.aspectRatio}
+            pendingLintCount={totalActiveAlerts}
+            aiEngineLabel={
+              activeAiChannel?.enabled
+                ? `${activeAiChannel.label} · ${activeAiChannel.textModel}`
+                : '未启用调试通道（可在更多中配置）'
+            }
+            onJumpStep={(sid) => setActiveStep(sid)}
+            onSaveVersion={handleSaveVersion}
+            onRefresh={() => loadProject(activeProject)}
+            onNotify={notify}
+            onOpenAiChannel={() => setAiChannelOpen(true)}
+          />
+          <SelectionAiToolbar
+            project={activeProject}
+            stepId={activeStep}
+            disabled={viewerMode}
+            onNotify={notify}
+          />
+        </>
       )}
 
       {/* 接入我的电脑 · 设置弹窗（3 步向导 + 折叠高级区） */}

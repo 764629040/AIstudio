@@ -4,7 +4,13 @@ import http from 'node:http';
 import https from 'node:https';
 import { GoogleGenAI } from '@google/genai';
 import { extractPitchFieldsFromText } from './importer.ts';
-import { pickLatestLogicalUnitFiles, type LintReport } from './linter.ts';
+import {
+  pickLatestLogicalUnitFiles,
+  FORBIDDEN_EMOTIONS,
+  RELATIVE_DIRS,
+  EMPTY_BUZZWORDS,
+  type LintReport,
+} from './linter.ts';
 
 export type AiChannelProvider = 'openai-compatible' | 'gemini';
 
@@ -398,6 +404,54 @@ export async function callStudioImageAI(params: {
     mimeType: 'image/png',
     engine: `${cfg.label} (${cfg.imageModel})`,
   };
+}
+
+/**
+ * 统一输出符合 short-drama-director 技能与 16-审核.md Linter 机审闸门的硬性红线，
+ * 供悬浮 AI 顾问、划选局部润色、以及 AI 一键修复共同遵守，彻底杜绝“AI 写完反被质检拦截”。
+ */
+export function buildStepSkillHardRules(stepId: string): string {
+  const sid = (stepId || 'S2').toUpperCase();
+  const emotions = FORBIDDEN_EMOTIONS.join('、');
+  const relDirs = RELATIVE_DIRS.join('、');
+  const buzzwords = EMPTY_BUZZWORDS.join('、');
+
+  const common = [
+    `【全流程技能与机审硬红线（严禁触犯，否则直接拦截）】`,
+    `1. 严禁直接命名抽象情绪词：${emotions}。必须用可拍摄的白描动作、微表情、肢体停顿、视线移动或物件状态来传达情绪（例：禁止写"不舍"，改写为"她松开衣袖又折返半步，指尖摩挲着门框迟迟未落"）。`,
+    `2. 严禁使用空泛审美/营销词：${buzzwords}。必须写成具体光影、焦段、材质、动作或环境细节。`,
+    `3. 严禁使用相对模糊方位词：${relDirs}。必须用画面锚点/绝对位置（画面左侧前景、人物右肩后方、门廊北侧等）。`,
+    `4. 严禁留"待填/TBD/待补充/……"等占位符，所有交付项必须给出具体、可执行、自洽的内容。`,
+  ];
+
+  const stepSpecific: Record<string, string[]> = {
+    S1: [
+      `5. [S1 立项红线] 必须对齐 16 项立项卡中文字段，尤其确保「暂定片名」「组合逻辑（一句）」「集数 × 单集时长」「画幅 / 平台」「画面基座」「视觉风格」「合规红线」完整具体、上下自洽。`,
+    ],
+    S2: [
+      `5. [S2 骨架红线] 必须完整包含「一句话故事」「门槛1（主角是谁、想要什么、卡在哪）」「门槛2（障碍与冲突升级）」「门槛3（结局反转与钩子）」及「第一段(0-15s)/第二段(15-60s)/第三段(60-90s)」三段结构，每段都要有明确视觉动作与情绪转折，严禁出现上述情绪词与空泛词。`,
+    ],
+    S3: [
+      `5. [S3 剧本红线] 坚持纯白描动作 + 口语潜台词（允许抢话/停顿/反问，杜绝书面腔和播音腔）；严禁把景别/运镜/焦段/提示词塞进剧本正文；严禁出现任何情绪词（${emotions}），每场必须可拍可见。`,
+    ],
+    S4: [
+      `5. [S4 资产红线] 严禁出现 #十六进制色号（如 #FFAA00）和空泛形容词（${buzzwords}）；必须使用自然语言物理材质、服装廓形、主辅色调、发型特征与固定空间锚点；对照 S3 剧本不漏掉任何出场角色、场景与关键道具。`,
+    ],
+    S5: [
+      `5. [S5 分镜红线] 严格保留原表头结构（CSV 或 Markdown 表格）；每镜必须明确镜号、时长、景别、运镜、画面内容与关联 S4 资产；前 3 秒必须有强视觉钩子；严禁使用相对方位词（${relDirs}）与抽象情绪词。`,
+    ],
+    S6: [
+      `5. [S6 分镜图红线] 只输出静帧画面描述（构图压力、光线方向、材质质感、人物神态动作），严格对齐 S4 参考图与文字锁防止换脸换装；禁止堆砌画质空词（${buzzwords}）与画幅比例参数。`,
+    ],
+    S7: [
+      `5. [S7 视频提示词红线] 严格遵守当前协议格式（如豆包五段式或精简运镜协议）；严防物理穿帮（人物离场/镜头拉远时必须写明转身背对镜头迈步，禁止面朝镜头倒退）；严禁空泛词（${buzzwords}）与相对方位词（${relDirs}）。`,
+    ],
+    S8: [
+      `5. [S8 成片复盘红线] 按 S7 片段清单逐一核对缺口、节奏与音画卡点，发现硬伤必须指明精确回溯步骤（S3/S4/S5/S6/S7）与可执行补拍方案。`,
+    ],
+  };
+
+  return [...common, ...(stepSpecific[sid] || [])].join('\n');
 }
 
 export interface StageAdvisorRoleSpec {

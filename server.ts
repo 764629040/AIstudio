@@ -10,6 +10,7 @@ import multer from 'multer';
 import {
   STAGE_ADVISOR_SPECS,
   buildGlobalContextForAdvisor,
+  buildStepSkillHardRules,
   callStudioImageAI,
   callStudioTextAI,
   loadAiChannelConfig,
@@ -18,6 +19,53 @@ import {
   toPublicAiChannelView,
   type AiChannelConfig,
 } from './server/ai-channel.ts';
+import {
+  aiAssistReverseLab,
+  analyzeVideoIntoReverseLab,
+  applyUpdatedShotsToReverseItem,
+  deleteIndependentSkill,
+  deleteReverseItem,
+  getIndependentSkillContent,
+  listIndependentSkills,
+  listReverseItems,
+  remixProjectFromReverseItem,
+  restoreOriginalShotsOfReverseItem,
+  reverseLabRoot,
+  saveReverseItemAsIndependentSkill,
+} from './server/reverse-lab.ts';
+import {
+  GuidedLintBlockedError,
+  loadGuidedProjectState,
+  runGuidedConfirmScript,
+  runGuidedExtractAssets,
+  runGuidedGenerateAssetImage,
+  runGuidedIdeaStage,
+  runGuidedPreferStory,
+  runGuidedRefineStories,
+  runGuidedReviseScript,
+  runGuidedSelectStory,
+} from './server/guided-director.ts';
+import {
+  assetTaskScheduler,
+  cancelAssetTask,
+  enqueueAssetTasks,
+  listProjectAssetTasks,
+  recoverAssetTasksOnStartup,
+  retryAssetTasks,
+  type AssetTaskType,
+} from './server/asset-task-queue.ts';
+import {
+  bindVideoToShot,
+  buildAndSavePromptPack,
+  checkFfmpegEnvironment,
+  confirmStoryboard,
+  exportFinalCutMp4,
+  generateStoryboardFromScript,
+  loadShotProductionState,
+  saveFinalCutOrder,
+  updatePromptPackShot,
+  updateSingleShotText,
+} from './server/shot-production.ts';
 
 import {
   STEPS,
@@ -2552,7 +2600,11 @@ async function handleStageBrainstorm(req: Request, res: Response, forcedStepId?:
     const spec = STAGE_ADVISOR_SPECS[stepId] || STAGE_ADVISOR_SPECS.S2;
     const pDir = safeProjectPath(name);
     const files = listFilesRecursive(pDir, pDir);
-    const state = readJsonSafe<{ s7Protocol?: S7Protocol }>(path.join(pDir, '.pipeline/state.json'), {});
+    const state = readJsonSafe<{ s7Protocol?: S7Protocol; activeSkillSlug?: string }>(
+      path.join(pDir, '.pipeline/state.json'),
+      {},
+    );
+    const activeSkillDoc = state.activeSkillSlug ? getIndependentSkillContent(state.activeSkillSlug) : '';
     const rootInfo = checkRoot();
 
     // 快速汇总各阶段 Linter 拦截状况供全局统筹引用
@@ -2645,9 +2697,13 @@ ${spec.roleRules}
   }
 }`;
 
+    const stepHardRules = buildStepSkillHardRules(stepId);
+    const mountedSkillNote = activeSkillDoc
+      ? `\n\n=== 本项目显式挂载的独立专项技能【${state.activeSkillSlug}】（优先遵循） ===\n${activeSkillDoc.slice(0, 2600)}`
+      : '';
     const aiRes = await callStudioTextAI({
       activeRoot,
-      systemInstruction: `你是 AI 短剧导演台的全局悬浮 AI 顾问，当前阶段化身【${spec.roleTitle}】。坚持白描动作与可执行镜头语言，不写空词；严守当前阶段分工不越权乱改其他阶段，但一旦发现全局上下游遗漏/吃书必须通过 globalAlerts 提醒导演统筹处理。`,
+      systemInstruction: `你是 AI 短剧导演台的全局悬浮 AI 顾问，当前阶段化身【${spec.roleTitle}】。坚持白描动作与可执行镜头语言，不写空词；严守当前阶段分工不越权乱改其他阶段，但一旦发现全局上下游遗漏/吃书必须通过 globalAlerts 提醒导演统筹处理。\n\n${stepHardRules}${mountedSkillNote}`,
       prompt,
       jsonMode: true,
     });
@@ -2659,10 +2715,46 @@ ${spec.roleRules}
       draft?: Record<string, unknown> | null;
     };
 
+    // 服务端对 AI 生成的草稿自动做一次 Linter 硬红线自检，避免把带违禁词的稿子静默放行
+    const draftLintAlerts: { targetStep: string; title: string; detail: string; actionLabel: string }[] = [];
+    if (parsed.draft && ['S2', 'S3', 'S4', 'S5', 'S7'].includes(stepId)) {
+      let draftTextToCheck = '';
+      if (typeof parsed.draft.markdown === 'string') {
+        draftTextToCheck = parsed.draft.markdown;
+      } else if (stepId === 'S2' && parsed.draft.skeleton && typeof parsed.draft.skeleton === 'object') {
+        const sk = parsed.draft.skeleton as Record<string, string>;
+        draftTextToCheck = [sk.oneLine, sk.gate1, sk.gate2, sk.gate3, sk.act1, sk.act2, sk.act3]
+          .filter(Boolean)
+          .join('\n');
+      }
+      if (draftTextToCheck.trim()) {
+        const selfLint = runStepLint({
+          step: stepId,
+          filePath: resolvedRel || `${stepId}_draft.md`,
+          content: draftTextToCheck,
+          rootOk: rootInfo.ok,
+          strictPrimary: false,
+          s7Protocol: state.s7Protocol === 'compact' ? 'compact' : 'doubao-five-part',
+        });
+        if (selfLint.issues.length > 0) {
+          draftLintAlerts.push({
+            targetStep: stepId,
+            title: `本轮 AI 草稿检测到 ${selfLint.issues.length} 项红线提示（写回后可点红框一键自动修）`,
+            detail: selfLint.issues
+              .slice(0, 2)
+              .map((i) => `${i.problem}（${i.fix}）`)
+              .join('；'),
+            actionLabel: `检查 ${stepId}`,
+          });
+        }
+      }
+    }
+
     const mergedAlerts = [
+      ...draftLintAlerts,
       ...globalCtx.autoAlerts,
       ...(Array.isArray(parsed.globalAlerts) ? parsed.globalAlerts : []),
-    ].slice(0, 3);
+    ].slice(0, 4);
 
     res.json({
       ok: true,
@@ -2688,6 +2780,769 @@ app.post('/api/projects/:name/stage-brainstorm', (req: Request, res: Response) =
 
 app.post('/api/projects/:name/s2-brainstorm', (req: Request, res: Response) => {
   void handleStageBrainstorm(req, res, 'S2');
+});
+
+// 全阶段编辑框选中文本局部 AI 润色 / 扩写 / 精简 / 强冲突 / 自定义改写
+app.post('/api/projects/:name/inline-rewrite', async (req: Request, res: Response) => {
+  try {
+    const projectName = String(req.params.name || '').trim();
+    const stepId = String(req.body?.stepId || 'S2').toUpperCase();
+    const fieldLabel = String(req.body?.fieldLabel || '').trim();
+    const selectedText = String(req.body?.selectedText || '').trim();
+    const contextText = String(req.body?.contextText || '').trim();
+    const action = String(req.body?.action || 'polish').trim();
+    const customInstruction = String(req.body?.customInstruction || '').trim();
+
+    if (!selectedText) {
+      res.status(400).json({ error: '请先选中需要优化的文字片段' });
+      return;
+    }
+
+    const actionGuides: Record<string, string> = {
+      polish: '润色文字：让表达更凝练、有画面感和专业短剧工业质感，不偏离原意，字数与原片段相近。',
+      expand: '扩写丰富：补充具体的视觉细节、动作抓手或情绪张力，让内容更丰满可拍，避免空泛套话。',
+      shorten: '精简提炼：砍掉冗余修饰和废话，保留最核心的冲突、钩子或信息点，让节奏更利落。',
+      dramatize: '强化冲突与钩子：增强戏剧张力、悬念感、情绪反差或爽点，更契合爆款短剧节奏。',
+      custom: customInstruction || '按导演要求优化这段文字，使其更专业且可直接落盘。',
+    };
+    const taskGuide = actionGuides[action] || actionGuides.polish;
+
+    const systemInstruction = `你是 AI 短剧导演台的「${stepId}」阶段专业文字精修编辑。
+你的唯一任务是对用户选中的一小段文本做原地局部优化。
+严格输出规则：
+1. 只输出替换后的最终文本正文，不要加任何解释、前缀、引号、序号或 Markdown 围栏；
+2. 保持与原片段相匹配的语法位置和语境，可直接无缝替换回原编辑框；
+3. 严禁虚构与上下文矛盾的新设定。
+
+${buildStepSkillHardRules(stepId)}`;
+
+    const prompt = `【剧目】${projectName || '当前短剧'}
+【阶段】${stepId}${fieldLabel ? ` · 字段「${fieldLabel}」` : ''}
+【优化目标】${taskGuide}${customInstruction && action !== 'custom' ? `\n【补充要求】${customInstruction}` : ''}
+${contextText && contextText !== selectedText ? `\n【所在编辑框上下文（仅作参考，不要输出整段，只改选中片段）】\n${contextText.slice(0, 1200)}\n` : ''}
+【需要替换的选中片段】
+${selectedText}
+
+请直接输出替换后的纯文本：`;
+
+    const aiRes = await callStudioTextAI({
+      activeRoot,
+      systemInstruction,
+      prompt,
+      jsonMode: false,
+    });
+
+    const cleaned = aiRes.text
+      .trim()
+      .replace(/^```[a-z]*\r?\n?/i, '')
+      .replace(/\r?\n?```$/, '')
+      .replace(/^["「『“]+|["」』”]+$/g, '')
+      .trim();
+
+    res.json({
+      ok: true,
+      rewritten: cleaned || selectedText,
+      engine: aiRes.engine,
+    });
+  } catch (e) {
+    res.status(500).json({
+      error: e instanceof Error ? e.message : '局部 AI 优化失败，请检查 AI 调试通道配置',
+    });
+  }
+});
+
+// 在线 AI 一键修复当前步骤的 Linter 质检拦截项，修复后自动复跑 Linter 复验并写回
+app.post('/api/projects/:name/ai-fix-lint', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name || '').trim();
+    const stepId = String(req.body?.stepId || 'S3').toUpperCase();
+    const pDir = safeProjectPath(name);
+    const files = listFilesRecursive(pDir, pDir);
+    const state = readJsonSafe<{ s7Protocol?: S7Protocol; activeSkillSlug?: string }>(
+      path.join(pDir, '.pipeline/state.json'),
+      {},
+    );
+    const activeSkillDoc = state.activeSkillSlug ? getIndependentSkillContent(state.activeSkillSlug) : '';
+    const rootInfo = checkRoot();
+    const s7Protocol = state.s7Protocol === 'compact' ? 'compact' : 'doubao-five-part';
+
+    const unitFiles = pickLatestLogicalUnitFiles(files, stepId);
+    if (unitFiles.length === 0) {
+      res.status(400).json({ error: `${stepId} 当前没有可修复的交付文档` });
+      return;
+    }
+
+    const targets: { rel: string; abs: string; before: string; issues: LintReport['issues'] }[] = [];
+    for (const u of unitFiles) {
+      const abs = path.join(pDir, u.rel);
+      if (!fs.existsSync(abs)) continue;
+      const before = fs.readFileSync(abs, 'utf8');
+      const report = runStepLint({
+        step: stepId,
+        filePath: u.rel,
+        content: before,
+        rootOk: rootInfo.ok,
+        strictPrimary: false,
+        s7Protocol,
+      });
+      if (report.issues.length > 0) {
+        targets.push({ rel: u.rel, abs, before, issues: report.issues });
+      }
+    }
+
+    if (targets.length === 0) {
+      res.json({
+        ok: true,
+        stepId,
+        engine: '',
+        fixedFiles: [],
+        fixedCount: 0,
+        remainingCount: 0,
+        message: '本步当前已无待修复质检项',
+      });
+      return;
+    }
+
+    const stepHardRules = buildStepSkillHardRules(stepId);
+    let lastEngine = '';
+    let fixedCount = 0;
+    let remainingCount = 0;
+    const fixedFiles: {
+      rel: string;
+      before: string;
+      after: string;
+      beforeIssueCount: number;
+      afterIssueCount: number;
+      remainingIssues: LintReport['issues'];
+    }[] = [];
+
+    for (const t of targets) {
+      const issueBullets = t.issues
+        .map(
+          (iss, idx) =>
+            `${idx + 1}. [${iss.code}] 位置：${iss.loc}\n   问题：${iss.problem}\n   原文摘录：${iss.excerpt || '（无）'}\n   建议改法：${iss.fix}`,
+        )
+        .join('\n');
+
+      const systemInstruction = `你是 AI 短剧导演台的「${stepId}」质检精修专家。
+你的任务是严格修复下方文档中列出的全部机审质检违规项，同时最大限度保留原文其余所有段落、结构、表头、场号与元信息不被破坏。
+
+${stepHardRules}
+
+严格输出要求：
+1. 直接输出修复后的完整文档正文（保留原有开头 \`> 状态：...\` 等元信息行与 Markdown/CSV 表格结构）；
+2. 严禁输出任何解释、开场白、总结或外层 \`\`\`markdown 代码围栏；
+3. 确保所有列出的违规词和缺失项都已彻底改写为合规、可拍摄的白描动作或具体设定。`;
+
+      const prompt = `【剧目】${name}
+【阶段】${stepId}
+【目标文件】${t.rel}
+
+【本次必须彻底修复的质检拦截项（共 ${t.issues.length} 项）】
+${issueBullets}
+
+【原始文档全文】
+${t.before}
+
+请直接输出修复后的完整文档正文：`;
+
+      const aiRes = await callStudioTextAI({
+        activeRoot,
+        systemInstruction,
+        prompt,
+        jsonMode: false,
+      });
+      lastEngine = aiRes.engine;
+
+      const after = aiRes.text
+        .trim()
+        .replace(/^```(?:markdown|md|csv|text)?\r?\n/i, '')
+        .replace(/\r?\n```$/, '')
+        .trim();
+
+      if (!after || after.length < Math.min(40, t.before.length * 0.3)) {
+        throw new Error(`AI 返回的修复正文异常过短，已中止写回 ${t.rel} 以保护原文`);
+      }
+
+      const afterContent = after.endsWith('\n') ? after : `${after}\n`;
+      fs.writeFileSync(t.abs, afterContent, 'utf8');
+      broadcast('fs-change', { event: 'change', project: name, rel: t.rel, autosave: true, ts: Date.now() });
+
+      const verifyReport = runStepLint({
+        step: stepId,
+        filePath: t.rel,
+        content: afterContent,
+        rootOk: rootInfo.ok,
+        strictPrimary: false,
+        s7Protocol,
+      });
+
+      const resolvedHere = Math.max(0, t.issues.length - verifyReport.issues.length);
+      fixedCount += resolvedHere;
+      remainingCount += verifyReport.issues.length;
+      fixedFiles.push({
+        rel: t.rel,
+        before: t.before,
+        after: afterContent,
+        beforeIssueCount: t.issues.length,
+        afterIssueCount: verifyReport.issues.length,
+        remainingIssues: verifyReport.issues,
+      });
+    }
+
+    res.json({
+      ok: true,
+      stepId,
+      engine: lastEngine,
+      fixedFiles,
+      fixedCount,
+      remainingCount,
+    });
+  } catch (e) {
+    res.status(500).json({
+      error: e instanceof Error ? e.message : 'AI 一键修复质检项失败',
+    });
+  }
+});
+
+// ================= 爆款反推 & 独立专项技能板块 API =================
+
+app.get('/api/reverse-lab/items', (_req: Request, res: Response) => {
+  try {
+    const items = listReverseItems(activeRoot);
+    const independentSkills = listIndependentSkills();
+    res.json({ ok: true, items, independentSkills });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '读取爆款反推库失败' });
+  }
+});
+
+app.get('/api/reverse-lab/media/:id/:file', (req: Request, res: Response) => {
+  const safeId = path.basename(String(req.params.id || ''));
+  const safeFile = path.basename(String(req.params.file || ''));
+  const abs = path.join(reverseLabRoot(activeRoot), safeId, safeFile);
+  if (!fs.existsSync(abs)) {
+    res.status(404).send('Not Found');
+    return;
+  }
+  res.sendFile(abs);
+});
+
+app.post('/api/reverse-lab/analyze', upload.single('video'), async (req: Request, res: Response) => {
+  const tmpFile = req.file?.path;
+  try {
+    const sourceUrl = typeof req.body?.sourceUrl === 'string' ? req.body.sourceUrl : '';
+    const titleHint = typeof req.body?.titleHint === 'string' ? req.body.titleHint : '';
+    const userNotes = typeof req.body?.userNotes === 'string' ? req.body.userNotes : '';
+    const out = await analyzeVideoIntoReverseLab(activeRoot, {
+      sourceUrl,
+      uploadedVideoPath: tmpFile,
+      titleHint,
+      userNotes,
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '爆款反推分析失败' });
+  } finally {
+    if (tmpFile && fs.existsSync(tmpFile)) {
+      try {
+        fs.unlinkSync(tmpFile);
+      } catch {
+        // ignore
+      }
+    }
+  }
+});
+
+app.delete('/api/reverse-lab/items/:id', (req: Request, res: Response) => {
+  try {
+    const ok = deleteReverseItem(activeRoot, String(req.params.id || ''));
+    res.json({ ok });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '删除反推档案失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/save-skill', (req: Request, res: Response) => {
+  try {
+    const skill = saveReverseItemAsIndependentSkill(activeRoot, String(req.params.id || ''), {
+      slug: typeof req.body?.slug === 'string' ? req.body.slug : undefined,
+      title: typeof req.body?.title === 'string' ? req.body.title : undefined,
+      description: typeof req.body?.description === 'string' ? req.body.description : undefined,
+    });
+    res.json({ ok: true, skill });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '保存独立技能失败' });
+  }
+});
+
+app.delete('/api/reverse-lab/skills/:slug', (req: Request, res: Response) => {
+  try {
+    const ok = deleteIndependentSkill(String(req.params.slug || ''));
+    res.json({ ok });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '删除独立技能失败' });
+  }
+});
+
+app.post('/api/reverse-lab/remix', async (req: Request, res: Response) => {
+  try {
+    const result = await remixProjectFromReverseItem(activeRoot, {
+      itemId: String(req.body?.itemId || ''),
+      projectName: String(req.body?.projectName || ''),
+      newPremise: String(req.body?.newPremise || ''),
+      relationTwist: typeof req.body?.relationTwist === 'string' ? req.body.relationTwist : undefined,
+      punchlineHint: typeof req.body?.punchlineHint === 'string' ? req.body.punchlineHint : undefined,
+      skillMode: req.body?.skillMode === 'default' ? 'default' : 'independent',
+      skillSlug: typeof req.body?.skillSlug === 'string' ? req.body.skillSlug : undefined,
+      aspectRatio: req.body?.aspectRatio === '9:16' ? '9:16' : '16:9',
+    });
+    broadcast('project-created', { name: result.projectName, ts: Date.now() });
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '复用母版建剧失败' });
+  }
+});
+
+app.post('/api/reverse-lab/ai-assist', async (req: Request, res: Response) => {
+  try {
+    const out = await aiAssistReverseLab(activeRoot, {
+      itemId: String(req.body?.itemId || ''),
+      mode: req.body?.mode === 'ideas' ? 'ideas' : 'chat',
+      messages: Array.isArray(req.body?.messages) ? req.body.messages : undefined,
+      directionHint: typeof req.body?.directionHint === 'string' ? req.body.directionHint : undefined,
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '爆款反推 AI 辅助失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/apply-shots', (req: Request, res: Response) => {
+  try {
+    const item = applyUpdatedShotsToReverseItem(
+      activeRoot,
+      String(req.params.id || ''),
+      Array.isArray(req.body?.updatedShots) ? req.body.updatedShots : [],
+    );
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '应用修改后的提示词失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/restore-shots', (req: Request, res: Response) => {
+  try {
+    const item = restoreOriginalShotsOfReverseItem(activeRoot, String(req.params.id || ''));
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '恢复原版提示词失败' });
+  }
+});
+
+// ================= AI 对话导演模式（阶段 A：聊想法 → 3方案 → 选故事 → 第1集剧本与修订） =================
+
+app.get('/api/guided/state', (req: Request, res: Response) => {
+  try {
+    const project = String(req.query?.project || '').trim();
+    if (!project) {
+      res.status(400).json({ error: '缺少 project 参数' });
+      return;
+    }
+    const out = loadGuidedProjectState(activeRoot, project);
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '读取导演模式状态失败' });
+  }
+});
+
+app.post('/api/guided/idea', async (req: Request, res: Response) => {
+  try {
+    const out = await runGuidedIdeaStage(activeRoot, {
+      idea: String(req.body?.idea || ''),
+      projectName: typeof req.body?.projectName === 'string' ? req.body.projectName : undefined,
+      requestId: typeof req.body?.requestId === 'string' ? req.body.requestId : undefined,
+      aspectRatio: req.body?.aspectRatio === '16:9' ? '16:9' : '9:16',
+      messages: Array.isArray(req.body?.messages) ? req.body.messages : undefined,
+    });
+    if (out.status === 'stories_ready' && out.projectName && !out.idempotentHit) {
+      broadcast('project-created', { name: out.projectName, ts: Date.now() });
+    }
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '创意理解与建剧失败' });
+  }
+});
+
+app.post('/api/guided/prefer-story', async (req: Request, res: Response) => {
+  try {
+    const out = await runGuidedPreferStory(activeRoot, {
+      project: String(req.body?.project || ''),
+      storyId: typeof req.body?.storyId === 'string' && req.body.storyId.trim() ? req.body.storyId.trim() : null,
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '更新倾向故事方向失败' });
+  }
+});
+
+app.post('/api/guided/refine-stories', async (req: Request, res: Response) => {
+  try {
+    const out = await runGuidedRefineStories(activeRoot, {
+      project: String(req.body?.project || ''),
+      feedback: String(req.body?.feedback || ''),
+      preferredStoryId:
+        typeof req.body?.preferredStoryId === 'string'
+          ? req.body.preferredStoryId
+          : req.body?.preferredStoryId === null
+            ? null
+            : undefined,
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '调整故事方案失败' });
+  }
+});
+
+app.post('/api/guided/select-story', async (req: Request, res: Response) => {
+  try {
+    const out = await runGuidedSelectStory(activeRoot, {
+      project: String(req.body?.project || ''),
+      storyId: String(req.body?.storyId || ''),
+      customFeedback: typeof req.body?.customFeedback === 'string' ? req.body.customFeedback : undefined,
+      requestId: typeof req.body?.requestId === 'string' ? req.body.requestId : undefined,
+    });
+    if (!out.idempotentHit) {
+      broadcast('fs-change', { event: 'add', project: out.projectName, rel: out.scriptWrite.rel, ts: Date.now() });
+    }
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    if (e instanceof GuidedLintBlockedError) {
+      res.status(422).json({
+        ok: false,
+        blockedByLint: true,
+        code: e.code,
+        step: e.step,
+        autoRepaired: e.autoRepaired,
+        error: e.message,
+        lint: e.lint,
+      });
+      return;
+    }
+    res.status(500).json({ error: e instanceof Error ? e.message : '选定故事并生成剧本失败' });
+  }
+});
+
+app.post('/api/guided/confirm-script', async (req: Request, res: Response) => {
+  try {
+    const out = await runGuidedConfirmScript(activeRoot, {
+      project: String(req.body?.project || ''),
+      confirmText: typeof req.body?.confirmText === 'string' ? req.body.confirmText : undefined,
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    if (e instanceof GuidedLintBlockedError) {
+      res.status(422).json({
+        ok: false,
+        blockedByLint: true,
+        code: e.code,
+        step: e.step,
+        autoRepaired: e.autoRepaired,
+        error: e.message,
+        lint: e.lint,
+      });
+      return;
+    }
+    res.status(400).json({ error: e instanceof Error ? e.message : '确认剧本失败' });
+  }
+});
+
+app.post('/api/guided/extract-assets', async (req: Request, res: Response) => {
+  try {
+    const out = await runGuidedExtractAssets(activeRoot, {
+      project: String(req.body?.project || ''),
+    });
+    broadcast('fs-change', { event: 'add', project: out.projectName, rel: out.assetDocWrite.rel, ts: Date.now() });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '从剧本提取角色与场景失败' });
+  }
+});
+
+app.post('/api/guided/generate-asset-image', async (req: Request, res: Response) => {
+  try {
+    const rawType = String(req.body?.assetType || 'character');
+    const assetType: 'character' | 'scene' | 'prop' =
+      rawType === 'scene' ? 'scene' : rawType === 'prop' ? 'prop' : 'character';
+    const out = await runGuidedGenerateAssetImage(activeRoot, {
+      project: String(req.body?.project || ''),
+      assetType,
+      assetId: String(req.body?.assetId || ''),
+      assetName: String(req.body?.assetName || ''),
+      prompt: String(req.body?.prompt || ''),
+      aspectRatio:
+        req.body?.aspectRatio === '16:9'
+          ? '16:9'
+          : req.body?.aspectRatio === '9:16'
+            ? '9:16'
+            : undefined,
+    });
+    broadcast('fs-change', { event: 'add', project: out.projectName, rel: out.rel, ts: Date.now() });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '资产图生成失败';
+    const status = msg.includes('尚未确认') || msg.includes('缺少生图描述') ? 400 : 500;
+    res.status(status).json({ ok: false, error: msg });
+  }
+});
+
+app.post('/api/guided/revise-script', async (req: Request, res: Response) => {
+  try {
+    const out = await runGuidedReviseScript(activeRoot, {
+      project: String(req.body?.project || ''),
+      instruction: String(req.body?.instruction || ''),
+    });
+    broadcast('fs-change', { event: 'add', project: out.projectName, rel: out.newRel, ts: Date.now() });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    if (e instanceof GuidedLintBlockedError) {
+      res.status(422).json({
+        ok: false,
+        blockedByLint: true,
+        code: e.code,
+        step: e.step,
+        autoRepaired: e.autoRepaired,
+        error: e.message,
+        lint: e.lint,
+      });
+      return;
+    }
+    res.status(500).json({ error: e instanceof Error ? e.message : '修改剧本失败' });
+  }
+});
+
+// ================= 统一持久化资产生成任务队列（脱离前端页面生命周期，AI 导演台与专业工作台共享） =================
+
+app.get('/api/projects/:name/asset-tasks', (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const out = listProjectAssetTasks(activeRoot, name);
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e instanceof Error ? e.message : '读取任务列表失败' });
+  }
+});
+
+app.post('/api/projects/:name/asset-tasks/enqueue', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const items = Array.isArray(req.body?.items) ? req.body.items : [];
+    const out = await enqueueAssetTasks(activeRoot, name, items);
+    broadcast('asset-task-update', { project: out.projectName, summary: out.summary, ts: Date.now() });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '提交资产生成任务失败';
+    const status = msg.includes('尚未确认') || msg.includes('至少选择') ? 400 : 500;
+    res.status(status).json({ ok: false, error: msg });
+  }
+});
+
+app.post('/api/projects/:name/asset-tasks/:taskId/cancel', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const taskId = decodeURIComponent(req.params.taskId);
+    const out = await cancelAssetTask(activeRoot, name, taskId);
+    broadcast('asset-task-update', { project: name, taskId, summary: out.summary, ts: Date.now() });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e instanceof Error ? e.message : '取消任务失败' });
+  }
+});
+
+app.post('/api/projects/:name/asset-tasks/retry', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const taskId = typeof req.body?.taskId === 'string' && req.body.taskId.trim() ? req.body.taskId.trim() : undefined;
+    const rawType = req.body?.assetType;
+    const assetType: AssetTaskType | undefined =
+      rawType === 'character' || rawType === 'scene' || rawType === 'prop' || rawType === 'storyboard'
+        ? rawType
+        : undefined;
+    const out = await retryAssetTasks(activeRoot, name, { taskId, assetType });
+    broadcast('asset-task-update', { project: out.projectName, summary: out.summary, ts: Date.now() });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '重试任务失败';
+    const status = msg.includes('尚未确认') ? 400 : 500;
+    res.status(status).json({ ok: false, error: msg });
+  }
+});
+
+// ================= 第二批核心生产链路（P1-1 镜头元数据 / P1-2 分镜生成 / P1-3 批量分镜图 / P1-4 完整提示词包 / P1-5 成片 MP4） =================
+
+app.get('/api/projects/:name/shot-production', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const data = loadShotProductionState(activeRoot, name);
+    const ffmpegEnv = await checkFfmpegEnvironment();
+    res.json({ ok: true, ...data, ffmpeg: ffmpegEnv });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e instanceof Error ? e.message : '读取镜头生产元数据失败' });
+  }
+});
+
+app.post('/api/projects/:name/storyboard/generate', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const out = await generateStoryboardFromScript(activeRoot, name, {
+      confirmNewVersion: Boolean(req.body?.confirmNewVersion),
+      reason: typeof req.body?.reason === 'string' ? req.body.reason : undefined,
+    });
+    broadcast('fs-change', { event: 'add', project: out.projectName, rel: out.storyboardRel, ts: Date.now() });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '自动生成文字分镜失败';
+    const status = msg.includes('尚未确认') || msg.includes('二次确认') ? 400 : 500;
+    res.status(status).json({ ok: false, error: msg });
+  }
+});
+
+app.post('/api/projects/:name/storyboard/confirm', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const out = await confirmStoryboard(activeRoot, name);
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e instanceof Error ? e.message : '确认文字分镜失败' });
+  }
+});
+
+app.post('/api/projects/:name/shots/:shotId/update', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const shotId = decodeURIComponent(req.params.shotId);
+    const out = await updateSingleShotText(activeRoot, name, shotId, req.body || {});
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e instanceof Error ? e.message : '更新单镜分镜失败' });
+  }
+});
+
+app.post('/api/projects/:name/shots/:shotId/bind-video', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const shotId = decodeURIComponent(req.params.shotId);
+    const videoRel = String(req.body?.videoRel || '').trim();
+    const note = typeof req.body?.note === 'string' ? req.body.note : undefined;
+    const out = await bindVideoToShot(activeRoot, name, shotId, videoRel, note);
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e instanceof Error ? e.message : '绑定镜头视频失败' });
+  }
+});
+
+app.post('/api/projects/:name/storyboard/batch-images', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const shotIdsFilter: string[] | null = Array.isArray(req.body?.shotIds)
+      ? req.body.shotIds.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+      : null;
+    const forceRegenerate = Boolean(req.body?.forceRegenerate);
+
+    const loaded = loadShotProductionState(activeRoot, name);
+    const guidedLoaded = loadGuidedProjectState(activeRoot, name);
+    const aspectRatio = guidedLoaded.guided?.aspectRatio || '9:16';
+
+    const targets = loaded.store.shots.filter((s) => {
+      if (shotIdsFilter && shotIdsFilter.length > 0) {
+        return shotIdsFilter.includes(s.shotId);
+      }
+      // 批量模式：已有未过期分镜图的镜头不重复生成，仅生成待生成或已过期镜头
+      if (!forceRegenerate && s.activeStoryboardImageRel && s.generationStatus.image === 'done') {
+        return false;
+      }
+      return Boolean(s.visual.trim());
+    });
+
+    if (targets.length === 0) {
+      res.status(400).json({ ok: false, error: '当前没有待生成的分镜图片（已有未过期图片的镜头不会重复生成）' });
+      return;
+    }
+
+    const items = targets.map((s) => {
+      const refDesc =
+        s.adoptedReferenceAssets.length > 0
+          ? `参考已定稿视觉资产：${s.adoptedReferenceAssets.map((r, i) => `<图${i + 1}>${r.assetName}(${r.assetId})`).join('、')}。`
+          : '';
+      const prompt = `${aspectRatio}电影级实拍分镜静帧，${s.shotScale}，${s.cameraMove}，场景：${s.sceneName}。${s.visual}。动作：${s.action}。${refDesc}无字幕、无水印、无文字。`;
+      return {
+        assetType: 'storyboard' as const,
+        assetId: s.shotId,
+        assetName: `${s.shotId} ${s.sceneName}`,
+        episodeId: s.episodeId,
+        shotId: s.shotId,
+        refImageRels: s.adoptedReferenceAssets.map((r) => r.rel),
+        prompt,
+        aspectRatio,
+      };
+    });
+
+    const out = await enqueueAssetTasks(activeRoot, name, items);
+    broadcast('asset-task-update', { project: out.projectName, summary: out.summary, ts: Date.now() });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '提交批量分镜生图失败';
+    const status = msg.includes('尚未确认') ? 400 : 500;
+    res.status(status).json({ ok: false, error: msg });
+  }
+});
+
+app.post('/api/projects/:name/prompt-pack/generate', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const out = await buildAndSavePromptPack(activeRoot, name);
+    broadcast('fs-change', { event: 'add', project: out.projectName, rel: out.exportMdRel, ts: Date.now() });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e instanceof Error ? e.message : '生成完整提示词包失败' });
+  }
+});
+
+app.post('/api/projects/:name/prompt-pack/shots/:shotId', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const shotId = decodeURIComponent(req.params.shotId);
+    const out = await updatePromptPackShot(activeRoot, name, shotId, req.body || {});
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e instanceof Error ? e.message : '更新单镜提示词失败' });
+  }
+});
+
+app.post('/api/projects/:name/final-cut/order', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const out = await saveFinalCutOrder(activeRoot, name, {
+      orderedShotIds: Array.isArray(req.body?.orderedShotIds) ? req.body.orderedShotIds : [],
+      excludedShotIds: Array.isArray(req.body?.excludedShotIds) ? req.body.excludedShotIds : [],
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ ok: false, error: e instanceof Error ? e.message : '保存成片排序失败' });
+  }
+});
+
+app.post('/api/projects/:name/final-cut/export-mp4', async (req: Request, res: Response) => {
+  try {
+    const name = decodeURIComponent(req.params.name);
+    const out = await exportFinalCutMp4(activeRoot, name);
+    broadcast('fs-change', { event: 'add', project: out.projectName, rel: out.exportMeta.rel, ts: Date.now() });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : '合成导出 MP4 失败';
+    const status = msg.includes('未安装') || msg.includes('没有已绑定') ? 400 : 500;
+    res.status(status).json({ ok: false, error: msg });
+  }
 });
 
 // 直连本地 AI 调试网关一键生图并按版本落盘到 S4 资产或 S6 关键帧目录
@@ -2900,6 +3755,27 @@ async function startServer() {
     app.use(express.static(distDir));
     app.get('*', (_req, res) => res.sendFile(path.join(distDir, 'index.html')));
   }
+
+  assetTaskScheduler.setOnUpdate((projectName, task) => {
+    broadcast('asset-task-update', {
+      project: projectName,
+      taskId: task.taskId,
+      assetId: task.assetId,
+      status: task.status,
+      resultPath: task.resultPath || '',
+      ts: Date.now(),
+    });
+    if (task.status === 'succeeded' && task.resultPath) {
+      broadcast('fs-change', { event: 'add', project: projectName, rel: task.resultPath, ts: Date.now() });
+    }
+  });
+  void recoverAssetTasksOnStartup(activeRoot).then((rec) => {
+    if (rec.recoveredQueued > 0 || rec.markedInterrupted > 0) {
+      console.log(
+        `[asset-task-queue] 启动恢复：继续调度 ${rec.recoveredQueued} 个排队任务，标记 ${rec.markedInterrupted} 个中断任务待重试`,
+      );
+    }
+  });
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`AI 短剧引导式导演台已启动: http://localhost:${PORT} (剧库: ${activeRoot})`);

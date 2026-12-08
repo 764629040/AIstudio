@@ -7,7 +7,7 @@
  * - 按逻辑单元（去 _vNN 版本号）挑选每集/每组最新版本，避免漏审多文件或重复报旧版错
  */
 
-const FORBIDDEN_EMOTIONS = [
+export const FORBIDDEN_EMOTIONS = [
   '愤怒',
   '悲伤',
   '委屈',
@@ -21,9 +21,9 @@ const FORBIDDEN_EMOTIONS = [
   '悲伤欲绝',
 ];
 
-const RELATIVE_DIRS = ['左边', '右边', '旁边', '对面', '身后'];
+export const RELATIVE_DIRS = ['左边', '右边', '旁边', '对面', '身后'];
 
-const EMPTY_BUZZWORDS = [
+export const EMPTY_BUZZWORDS = [
   '电影感',
   '4K',
   '8K',

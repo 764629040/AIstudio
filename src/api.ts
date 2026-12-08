@@ -232,3 +232,965 @@ export async function apiGenerateImageDebug(
     payload,
   );
 }
+
+export async function apiInlineRewrite(
+  project: string,
+  payload: {
+    stepId: string;
+    fieldLabel?: string;
+    selectedText: string;
+    contextText?: string;
+    action: 'polish' | 'expand' | 'shorten' | 'dramatize' | 'custom';
+    customInstruction?: string;
+  },
+) {
+  return apiPost<{ ok: boolean; rewritten: string; engine: string }>(
+    `/api/projects/${encodeURIComponent(project)}/inline-rewrite`,
+    payload,
+  );
+}
+
+export async function apiAiFixLint(
+  project: string,
+  payload: { stepId: string },
+) {
+  return apiPost<{
+    ok: boolean;
+    stepId: string;
+    engine: string;
+    fixedCount: number;
+    remainingCount: number;
+    message?: string;
+    fixedFiles: {
+      rel: string;
+      before: string;
+      after: string;
+      beforeIssueCount: number;
+      afterIssueCount: number;
+    }[];
+  }>(`/api/projects/${encodeURIComponent(project)}/ai-fix-lint`, payload);
+}
+
+export interface ReverseShotItemView {
+  shotId: string;
+  timeRange: string;
+  dialogue: string;
+  cameraAndLight: string;
+  videoPrompt: string;
+  clipId?: string;
+  generationMode?: 'single_shot' | 'multi_shot_merge' | 'editor_title_card';
+  generationModeLabel?: string;
+  generateDurationSec?: number;
+  aspectRatio?: string;
+  formatSpec?: string;
+  recommendedModel?: string;
+  editUsageNote?: string;
+  copyReadyPrompt?: string;
+}
+
+export interface ReverseProductionPlanView {
+  strategy: 'hybrid_merge' | 'per_shot' | 'one_take_merge';
+  strategyTitle: string;
+  explanation: string;
+  totalAiClips: number;
+  totalGenerateSec: number;
+  targetFormat: string;
+  assemblyOrder: string[];
+}
+
+export interface ReverseLabItemView {
+  id: string;
+  title: string;
+  author: string;
+  sourceUrl: string;
+  awemeId?: string;
+  createdAt: string;
+  styleTag: string;
+  stats?: { digg?: number; comment?: number; share?: number; collect?: number };
+  probe: {
+    width: number;
+    height: number;
+    duration: number;
+    fps: number;
+    shotCount: number;
+    avgShotLen: number;
+    shotDurs: number[];
+  };
+  contactSheetRel?: string;
+  videoRel?: string;
+  productionPlan?: ReverseProductionPlanView;
+  dimensions: { dimension: string; extracted: string; directorIntent: string }[];
+  shots: ReverseShotItemView[];
+  originalShots?: ReverseShotItemView[];
+  aiModifiedShotIds?: string[];
+  reusableFormula: {
+    name: string;
+    summary: string;
+    bestFor: string[];
+    beats: string[];
+    antiDriftRules: string[];
+  };
+  linkedSkillSlug?: string;
+}
+
+export interface ReverseRemixIdeaView {
+  projectName: string;
+  newPremise: string;
+  relationTwist: string;
+  punchlineHint: string;
+  whyViral: string;
+}
+
+export interface IndependentSkillView {
+  slug: string;
+  title: string;
+  description: string;
+  sourceWork?: string;
+  skillPath: string;
+  symlinked: boolean;
+  updatedAt: string;
+}
+
+export async function apiGetReverseLab() {
+  return apiGet<{
+    ok: boolean;
+    items: ReverseLabItemView[];
+    independentSkills: IndependentSkillView[];
+  }>('/api/reverse-lab/items');
+}
+
+export async function apiAnalyzeReverseVideo(payload: {
+  sourceUrl?: string;
+  titleHint?: string;
+  userNotes?: string;
+  videoFile?: File | null;
+}) {
+  const fd = new FormData();
+  if (payload.sourceUrl) fd.append('sourceUrl', payload.sourceUrl);
+  if (payload.titleHint) fd.append('titleHint', payload.titleHint);
+  if (payload.userNotes) fd.append('userNotes', payload.userNotes);
+  if (payload.videoFile) fd.append('video', payload.videoFile);
+  const res = await fetch('/api/reverse-lab/analyze', { method: 'POST', body: fd });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || '爆款反推分析失败');
+  }
+  return res.json() as Promise<{ ok: boolean; item: ReverseLabItemView; engine: string }>;
+}
+
+export async function apiDeleteReverseItem(id: string) {
+  const res = await fetch(`/api/reverse-lab/items/${encodeURIComponent(id)}`, { method: 'DELETE' });
+  if (!res.ok) throw new Error('删除反推档案失败');
+  return res.json() as Promise<{ ok: boolean }>;
+}
+
+export async function apiSaveIndependentSkill(
+  itemId: string,
+  payload: { slug?: string; title?: string; description?: string },
+) {
+  return apiPost<{ ok: boolean; skill: IndependentSkillView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/save-skill`,
+    payload,
+  );
+}
+
+export async function apiDeleteIndependentSkill(slug: string) {
+  const res = await fetch(`/api/reverse-lab/skills/${encodeURIComponent(slug)}`, { method: 'DELETE' });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || '删除独立技能失败');
+  }
+  return res.json() as Promise<{ ok: boolean }>;
+}
+
+export async function apiRemixFromReverse(payload: {
+  itemId: string;
+  projectName: string;
+  newPremise: string;
+  relationTwist?: string;
+  punchlineHint?: string;
+  skillMode: 'default' | 'independent';
+  skillSlug?: string;
+  aspectRatio?: '16:9' | '9:16';
+}) {
+  return apiPost<{
+    ok: boolean;
+    projectName: string;
+    createdFiles: string[];
+    usedSkillMode: 'default' | 'independent';
+    usedSkillSlug?: string;
+    engine: string;
+  }>('/api/reverse-lab/remix', payload);
+}
+
+export interface ReverseShotPatchView {
+  clipId?: string;
+  shotId: string;
+  aspectRatio?: string;
+  generateDurationSec?: number;
+  formatSpec?: string;
+  dialogue?: string;
+  videoPrompt?: string;
+  copyReadyPrompt: string;
+}
+
+export async function apiReverseAiAssist(payload: {
+  itemId: string;
+  mode: 'ideas' | 'chat';
+  messages?: { role: 'user' | 'assistant'; text: string }[];
+  directionHint?: string;
+}) {
+  return apiPost<{
+    ok: boolean;
+    mode: 'ideas' | 'chat';
+    reply: string;
+    followUps: string[];
+    ideas?: ReverseRemixIdeaView[];
+    draftRemix?: ReverseRemixIdeaView | null;
+    updatedShots?: ReverseShotPatchView[] | null;
+    updatedSummary?: string;
+    engine: string;
+  }>('/api/reverse-lab/ai-assist', payload);
+}
+
+export async function apiApplyReverseShots(itemId: string, updatedShots: ReverseShotPatchView[]) {
+  return apiPost<{ ok: boolean; item: ReverseLabItemView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/apply-shots`,
+    { updatedShots },
+  );
+}
+
+export async function apiRestoreReverseShots(itemId: string) {
+  return apiPost<{ ok: boolean; item: ReverseLabItemView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/restore-shots`,
+    {},
+  );
+}
+
+// ================= AI 引导式导演台（阶段 A/D）API =================
+
+export type GuidedStageId = 'idea' | 'story' | 'script' | 'character' | 'shooting';
+
+export interface GuidedStoryDirectionView {
+  id: string;
+  title: string;
+  toneTag: string;
+  core: string;
+  protagonist: string;
+  conflict: string;
+  highlights: string;
+  endingHook: string;
+}
+
+export interface GuidedChatMessageView {
+  role: 'user' | 'assistant';
+  text: string;
+  stage: GuidedStageId;
+  at: string;
+}
+
+export interface GuidedScriptVersionMetaView {
+  rel: string;
+  version: string;
+  reason: string;
+  at: string;
+  bytes: number;
+  lintPassed: boolean;
+  lintIssueCount: number;
+}
+
+export type GuidedScriptConfirmStatus = 'writing' | 'pending_confirm' | 'confirmed' | 'needs_reconfirm';
+
+export interface GuidedScriptConfirmationView {
+  status: GuidedScriptConfirmStatus;
+  confirmedScriptRel: string | null;
+  confirmedVersion: string | null;
+  confirmedAt: string | null;
+}
+
+export interface GuidedCharacterItemView {
+  id: string;
+  name: string;
+  role: string;
+  appearance: string;
+  costume: string;
+  personality: string;
+  designRequirements: string;
+  imagePrompt: string;
+}
+
+export interface GuidedCharacterRelationView {
+  from: string;
+  to: string;
+  relation: string;
+}
+
+export interface GuidedSceneItemView {
+  id: string;
+  name: string;
+  timeAndPlace: string;
+  atmosphere: string;
+  designRequirements: string;
+  imagePrompt: string;
+}
+
+export interface GuidedPropItemView {
+  id: string;
+  name: string;
+  usage: string;
+  designRequirements: string;
+}
+
+export interface GuidedAssetExtractionView {
+  sourceScriptRel: string;
+  sourceScriptVersion: string;
+  sourceScriptSha256: string;
+  extractedAt: string;
+  characters: GuidedCharacterItemView[];
+  relations: GuidedCharacterRelationView[];
+  scenes: GuidedSceneItemView[];
+  props: GuidedPropItemView[];
+}
+
+export interface GuidedMediaFileView {
+  rel: string;
+  name: string;
+  mtime: number;
+  bytes: number;
+}
+
+export interface GuidedSkeletonVersionMetaView {
+  rel: string;
+  version: string;
+  storyId: string;
+  storyTitle: string;
+  at: string;
+  bytes: number;
+}
+
+export interface GuidedDiscoveredAssetGroupView {
+  id: string;
+  name: string;
+  assetType: 'character' | 'scene' | 'prop';
+  images: GuidedMediaFileView[];
+  adoptedRel: string | null;
+  starGroupKey: string;
+}
+
+export interface GuidedDiscoveredAssetsView {
+  characters: GuidedDiscoveredAssetGroupView[];
+  scenes: GuidedDiscoveredAssetGroupView[];
+  props: GuidedDiscoveredAssetGroupView[];
+  unassigned: (GuidedMediaFileView & { folderType: 'character' | 'scene' | 'prop' })[];
+}
+
+export interface GuidedStarAdoptionView {
+  rel: string;
+  adoptedAt: string;
+  stepId: string;
+}
+
+export interface GuidedSessionStateView {
+  version: 1;
+  projectName: string;
+  requestId: string;
+  idea: string;
+  aspectRatio: '9:16' | '16:9';
+  currentStage: GuidedStageId;
+  stageStatus: Record<GuidedStageId, 'not_started' | 'in_progress' | 'done' | 'planned'>;
+  storyDirections: GuidedStoryDirectionView[];
+  preferredStoryId?: string | null;
+  confirmedStoryId?: string | null;
+  selectedStoryId: string | null;
+  storyConfirmRequestId?: string;
+  pitchRel: string;
+  skeletonRel: string;
+  skeletonHistory?: GuidedSkeletonVersionMetaView[];
+  scriptRel: string;
+  scriptHistory: GuidedScriptVersionMetaView[];
+  scriptConfirmation?: GuidedScriptConfirmationView;
+  extractedAssets?: GuidedAssetExtractionView | null;
+  messages: GuidedChatMessageView[];
+  updatedAt: string;
+}
+
+export interface GuidedLintIssueView {
+  code: string;
+  loc: string;
+  excerpt?: string;
+  problem: string;
+  fix: string;
+}
+
+export interface GuidedLintReportView {
+  step: string;
+  passed: boolean;
+  issues: GuidedLintIssueView[];
+}
+
+export interface GuidedStateResponse {
+  ok: boolean;
+  exists: boolean;
+  projectName: string;
+  guided: GuidedSessionStateView | null;
+  artifacts: {
+    pitchContent: string;
+    skeletonContent: string;
+    scriptContent: string;
+    currentScriptVersion: string;
+    currentScriptSha256: string;
+    scriptLint: GuidedLintReportView | null;
+    assetSyncStatus: 'none' | 'synced' | 'stale';
+    characterImageCount: number;
+    sceneImageCount: number;
+    storyboardFileCount: number;
+    stars: Record<string, GuidedStarAdoptionView>;
+    discoveredAssets: GuidedDiscoveredAssetsView;
+    assetImages: {
+      characters: GuidedMediaFileView[];
+      scenes: GuidedMediaFileView[];
+      props: GuidedMediaFileView[];
+    };
+    shootingAssets: {
+      storyboardFiles: string[];
+      storyboardRel: string;
+      storyboardMtime: number;
+      storyboardTableRaw: string;
+      keyframeImages: GuidedMediaFileView[];
+      videoClips: GuidedMediaFileView[];
+      finalClips: GuidedMediaFileView[];
+    };
+  };
+}
+
+export class GuidedApiError extends Error {
+  readonly status: number;
+  readonly blockedByLint: boolean;
+  readonly lint?: GuidedLintReportView;
+
+  constructor(message: string, status: number, blockedByLint = false, lint?: GuidedLintReportView) {
+    super(message);
+    this.name = 'GuidedApiError';
+    this.status = status;
+    this.blockedByLint = blockedByLint;
+    this.lint = lint;
+  }
+}
+
+async function guidedPost<T>(url: string, body: unknown): Promise<T> {
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new GuidedApiError(
+      data?.error || `请求失败（HTTP ${res.status}）`,
+      res.status,
+      Boolean(data?.blockedByLint),
+      data?.lint,
+    );
+  }
+  return data as T;
+}
+
+export async function apiGetGuidedState(project: string): Promise<GuidedStateResponse> {
+  return apiGet<GuidedStateResponse>(`/api/guided/state?project=${encodeURIComponent(project)}`);
+}
+
+export async function apiGuidedIdea(payload: {
+  idea: string;
+  projectName?: string;
+  requestId?: string;
+  aspectRatio?: '9:16' | '16:9';
+  messages?: { role: 'user' | 'assistant'; text: string }[];
+}) {
+  return guidedPost<{
+    ok: boolean;
+    status: 'need_clarification' | 'stories_ready';
+    idempotentHit: boolean;
+    reply: string;
+    clarifyQuestions?: string[];
+    projectName?: string;
+    guided?: GuidedSessionStateView;
+    pitchLint?: GuidedLintReportView;
+    engine: string;
+  }>('/api/guided/idea', payload);
+}
+
+export async function apiGuidedPreferStory(payload: { project: string; storyId: string | null }) {
+  return guidedPost<{
+    ok: boolean;
+    projectName: string;
+    preferredStoryId: string | null;
+    guided: GuidedSessionStateView;
+  }>('/api/guided/prefer-story', payload);
+}
+
+export async function apiGuidedRefineStories(payload: {
+  project: string;
+  feedback: string;
+  preferredStoryId?: string | null;
+}) {
+  return guidedPost<{
+    ok: boolean;
+    projectName: string;
+    storyDirections: GuidedStoryDirectionView[];
+    guided: GuidedSessionStateView;
+    reply: string;
+    engine: string;
+  }>('/api/guided/refine-stories', payload);
+}
+
+export async function apiGuidedSelectStory(payload: {
+  project: string;
+  storyId: string;
+  customFeedback?: string;
+  requestId?: string;
+}) {
+  return guidedPost<{
+    ok: boolean;
+    idempotentHit?: boolean;
+    projectName: string;
+    selectedStory: GuidedStoryDirectionView;
+    scriptContent: string;
+    scriptLint: GuidedLintReportView;
+    autoRepaired: boolean;
+    guided: GuidedSessionStateView;
+    reply: string;
+    engine: string;
+  }>('/api/guided/select-story', payload);
+}
+
+export async function apiGuidedReviseScript(payload: { project: string; instruction: string }) {
+  return guidedPost<{
+    ok: boolean;
+    projectName: string;
+    previousRel: string;
+    newRel: string;
+    version: string;
+    previousContent: string;
+    newContent: string;
+    scriptLint: GuidedLintReportView;
+    autoRepaired: boolean;
+    guided: GuidedSessionStateView;
+    reply: string;
+    engine: string;
+  }>('/api/guided/revise-script', payload);
+}
+
+export async function apiGuidedConfirmScript(payload: { project: string; confirmText?: string }) {
+  return guidedPost<{
+    ok: boolean;
+    projectName: string;
+    confirmedScriptRel: string;
+    confirmedVersion: string;
+    guided: GuidedSessionStateView;
+    reply: string;
+  }>('/api/guided/confirm-script', payload);
+}
+
+export async function apiGuidedExtractAssets(payload: { project: string }) {
+  return guidedPost<{
+    ok: boolean;
+    projectName: string;
+    extractedAssets: GuidedAssetExtractionView;
+    guided: GuidedSessionStateView;
+    engine: string;
+  }>('/api/guided/extract-assets', payload);
+}
+
+export async function apiGuidedGenerateAssetImage(payload: {
+  project: string;
+  assetType: 'character' | 'scene' | 'prop';
+  assetId: string;
+  assetName: string;
+  prompt: string;
+  aspectRatio?: '9:16' | '16:9';
+}) {
+  return guidedPost<{
+    ok: boolean;
+    projectName: string;
+    assetType: 'character' | 'scene' | 'prop';
+    assetId: string;
+    rel: string;
+    bytes: number;
+    sha256: string;
+    engine: string;
+    sourceScriptVersion: string;
+  }>('/api/guided/generate-asset-image', payload);
+}
+
+// ================= 统一持久化资产生成任务队列 API（AI 导演台 & 专业工作台共享） =================
+
+export type AssetTaskType = 'character' | 'scene' | 'prop' | 'storyboard';
+export type AssetTaskStatus =
+  | 'pending'
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | 'interrupted';
+
+export interface AssetGenerationTaskView {
+  taskId: string;
+  projectName: string;
+  assetId: string;
+  assetType: AssetTaskType;
+  assetName: string;
+  prompt: string;
+  aspectRatio: '9:16' | '16:9';
+  sourceScriptVersion: string;
+  status: AssetTaskStatus;
+  progress: number;
+  createdAt: string;
+  updatedAt: string;
+  startedAt?: string;
+  finishedAt?: string;
+  resultPath?: string;
+  resultBytes?: number;
+  resultSha256?: string;
+  engine?: string;
+  error?: string;
+}
+
+export interface AssetTaskSummaryView {
+  total: number;
+  pending: number;
+  queued: number;
+  running: number;
+  succeeded: number;
+  failed: number;
+  cancelled: number;
+  interrupted: number;
+  activeCount: number;
+  concurrency: number;
+}
+
+export async function apiListAssetTasks(project: string) {
+  return apiGet<{
+    ok: boolean;
+    projectName: string;
+    tasks: AssetGenerationTaskView[];
+    summary: AssetTaskSummaryView;
+  }>(`/api/projects/${encodeURIComponent(project)}/asset-tasks`);
+}
+
+export async function apiEnqueueAssetTasks(
+  project: string,
+  items: {
+    assetId: string;
+    assetType: AssetTaskType;
+    assetName: string;
+    prompt: string;
+    aspectRatio?: '9:16' | '16:9';
+  }[],
+) {
+  return guidedPost<{
+    ok: boolean;
+    projectName: string;
+    created: AssetGenerationTaskView[];
+    skippedDuplicates: { assetId: string; assetType: AssetTaskType; existingTaskId: string }[];
+    tasks: AssetGenerationTaskView[];
+    summary: AssetTaskSummaryView;
+  }>(`/api/projects/${encodeURIComponent(project)}/asset-tasks/enqueue`, { items });
+}
+
+export async function apiCancelAssetTask(project: string, taskId: string) {
+  return guidedPost<{
+    ok: boolean;
+    task: AssetGenerationTaskView;
+    tasks: AssetGenerationTaskView[];
+    summary: AssetTaskSummaryView;
+  }>(`/api/projects/${encodeURIComponent(project)}/asset-tasks/${encodeURIComponent(taskId)}/cancel`, {});
+}
+
+export async function apiRetryAssetTasks(
+  project: string,
+  opts: { taskId?: string; assetType?: AssetTaskType } = {},
+) {
+  return guidedPost<{
+    ok: boolean;
+    projectName: string;
+    retried: AssetGenerationTaskView[];
+    tasks: AssetGenerationTaskView[];
+    summary: AssetTaskSummaryView;
+  }>(`/api/projects/${encodeURIComponent(project)}/asset-tasks/retry`, opts);
+}
+
+/** P1-2：复用专业工作台统一的资产定稿星标接口（持久化到 .pipeline/state.json 的 stars，双模式共享并标记下游待复审） */
+export async function apiAdoptAssetVersion(
+  project: string,
+  payload: { groupKey: string; rel: string; stepId?: string },
+) {
+  return guidedPost<{
+    ok: boolean;
+    stars: Record<string, GuidedStarAdoptionView>;
+  }>(`/api/projects/${encodeURIComponent(project)}/star`, {
+    groupKey: payload.groupKey,
+    rel: payload.rel,
+    stepId: payload.stepId || 'S4',
+  });
+}
+
+// ================= 第二批核心生产链路 API（P1-1 ~ P1-5） =================
+
+export interface ShotImageVersionView {
+  rel: string;
+  version: string;
+  generatedAt: string;
+  sourceShotTextHash: string;
+  sourceAssetStarsHash: string;
+  prompt: string;
+  engine?: string;
+}
+
+export interface ShotVideoVersionView {
+  rel: string;
+  boundAt: string;
+  sourceType: 'generated' | 'bound_existing' | 'imported';
+  sourceShotTextHash: string;
+  sourceImageRel: string | null;
+  note?: string;
+}
+
+export interface ShotReferenceAssetView {
+  assetId: string;
+  assetType: 'character' | 'scene' | 'prop';
+  assetName: string;
+  rel: string;
+  starGroupKey: string;
+}
+
+export interface ShotProductionRecordView {
+  projectId: string;
+  episodeId: string;
+  shotId: string;
+  order: number;
+  sceneName: string;
+  sceneId: string;
+  characters: string[];
+  props: string[];
+  scriptSegment: string;
+  shotScale: string;
+  cameraMove: string;
+  durationSec: number;
+  visual: string;
+  action: string;
+  dialogue: string;
+  ambientSound: string;
+  mood: string;
+  shotTextHash: string;
+  storyboardImagePaths: ShotImageVersionView[];
+  activeStoryboardImageRel: string | null;
+  adoptedReferenceAssets: ShotReferenceAssetView[];
+  videoPaths: ShotVideoVersionView[];
+  activeVideoRel: string | null;
+  promptPackVersion: string | null;
+  generationStatus: {
+    text: 'done' | 'missing';
+    image: 'not_started' | 'queued' | 'running' | 'done' | 'stale' | 'failed';
+    video: 'not_started' | 'done' | 'stale' | 'failed';
+  };
+  reviewStatus: 'draft' | 'needs_review' | 'approved';
+  staleReasons: string[];
+  includedInFinalCut: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PromptPackShotItemView {
+  episodeId: string;
+  shotId: string;
+  order: number;
+  sceneName: string;
+  visualDescription: string;
+  characterLocks: { assetId: string; name: string; lockText: string; refRel: string }[];
+  sceneLock: { assetId: string; name: string; lockText: string; refRel: string } | null;
+  propLocks: { assetId: string; name: string; lockText: string; refRel: string }[];
+  referenceImagesOrdered: { index: number; assetId: string; assetType: string; name: string; rel: string; role: string }[];
+  actionAndPerformance: string;
+  cameraAndComposition: string;
+  dialogueAndVoice: string;
+  ambientAndSfx: string;
+  platformParams: {
+    aspectRatio: '9:16' | '16:9';
+    durationSec: number;
+    fps: number;
+    resolution: string;
+  };
+  continuityConstraints: string;
+  negativePrompt: string;
+  imagePromptText: string;
+  videoPromptText: string;
+  sourceScriptVersion: string;
+  sourceStoryboardVersion: string;
+  stale: boolean;
+  staleReasons: string[];
+  editedByUser?: boolean;
+  updatedAt: string;
+}
+
+export interface PromptPackRecordView {
+  version: string;
+  projectId: string;
+  episodeId: string;
+  sourceScriptRel: string;
+  sourceScriptVersion: string;
+  sourceStoryboardRel: string;
+  sourceStoryboardVersion: string;
+  generatedAt: string;
+  updatedAt: string;
+  exportMdRel?: string;
+  exportJsonRel?: string;
+  shots: PromptPackShotItemView[];
+}
+
+export interface FinalCutExportMetaView {
+  rel: string;
+  exportedAt: string;
+  bytes: number;
+  durationSec: number;
+  width: number;
+  height: number;
+  videoCodec: string;
+  audioCodec: string;
+  clipCount: number;
+  shotIds: string[];
+  decodedVerified: boolean;
+}
+
+export interface ShotProductionStoreView {
+  version: 1;
+  projectId: string;
+  episodeId: string;
+  sourceScriptRel: string;
+  sourceScriptVersion: string;
+  sourceScriptSha256: string;
+  storyboardRel: string;
+  storyboardVersion: string;
+  storyboardConfirmed: boolean;
+  storyboardHistory: {
+    rel: string;
+    version: string;
+    reason: string;
+    sourceScriptVersion: string;
+    at: string;
+    shotCount: number;
+    confirmed?: boolean;
+  }[];
+  shots: ShotProductionRecordView[];
+  promptPack: PromptPackRecordView | null;
+  finalCut: {
+    orderedShotIds: string[];
+    excludedShotIds: string[];
+    lastExport: FinalCutExportMetaView | null;
+    exportHistory: FinalCutExportMetaView[];
+  };
+  updatedAt: string;
+}
+
+export interface ShotProductionResponse {
+  ok: boolean;
+  projectName: string;
+  scriptChangedSinceStoryboard: boolean;
+  store: ShotProductionStoreView;
+  unassignedVideos: { rel: string; name: string; bytes: number; mtime: number }[];
+  ffmpeg: { available: boolean; ffmpegVersion?: string; ffprobeVersion?: string; hint?: string };
+}
+
+export async function apiGetShotProduction(project: string) {
+  return apiGet<ShotProductionResponse>(`/api/projects/${encodeURIComponent(project)}/shot-production`);
+}
+
+export async function apiGenerateStoryboard(project: string, opts: { confirmNewVersion?: boolean } = {}) {
+  return guidedPost<{
+    ok: boolean;
+    projectName: string;
+    storyboardRel: string;
+    storyboardVersion: string;
+    shotCount: number;
+    store: ShotProductionStoreView;
+    engine: string;
+  }>(`/api/projects/${encodeURIComponent(project)}/storyboard/generate`, opts);
+}
+
+export async function apiConfirmStoryboard(project: string) {
+  return guidedPost<{ ok: boolean; store: ShotProductionStoreView }>(
+    `/api/projects/${encodeURIComponent(project)}/storyboard/confirm`,
+    {},
+  );
+}
+
+export async function apiUpdateShotText(
+  project: string,
+  shotId: string,
+  patch: Partial<Pick<ShotProductionRecordView, 'visual' | 'action' | 'dialogue' | 'shotScale' | 'cameraMove' | 'durationSec' | 'ambientSound' | 'includedInFinalCut'>>,
+) {
+  return guidedPost<{ ok: boolean; store: ShotProductionStoreView; updatedShot: ShotProductionRecordView }>(
+    `/api/projects/${encodeURIComponent(project)}/shots/${encodeURIComponent(shotId)}/update`,
+    patch,
+  );
+}
+
+export async function apiBindVideoToShot(project: string, shotId: string, videoRel: string) {
+  return guidedPost<{ ok: boolean; store: ShotProductionStoreView; shot: ShotProductionRecordView }>(
+    `/api/projects/${encodeURIComponent(project)}/shots/${encodeURIComponent(shotId)}/bind-video`,
+    { videoRel },
+  );
+}
+
+export async function apiBatchStoryboardImages(
+  project: string,
+  opts: { shotIds?: string[]; forceRegenerate?: boolean } = {},
+) {
+  return guidedPost<{
+    ok: boolean;
+    created: AssetGenerationTaskView[];
+    skippedDuplicates: { assetId: string; assetType: AssetTaskType; existingTaskId: string }[];
+    tasks: AssetGenerationTaskView[];
+    summary: AssetTaskSummaryView;
+  }>(`/api/projects/${encodeURIComponent(project)}/storyboard/batch-images`, opts);
+}
+
+export async function apiGeneratePromptPack(project: string) {
+  return guidedPost<{
+    ok: boolean;
+    projectName: string;
+    promptPack: PromptPackRecordView;
+    exportMdRel: string;
+    exportJsonRel: string;
+  }>(`/api/projects/${encodeURIComponent(project)}/prompt-pack/generate`, {});
+}
+
+export async function apiUpdatePromptPackShot(
+  project: string,
+  shotId: string,
+  patch: { imagePromptText?: string; videoPromptText?: string; negativePrompt?: string },
+) {
+  return guidedPost<{ ok: boolean; promptPack: PromptPackRecordView }>(
+    `/api/projects/${encodeURIComponent(project)}/prompt-pack/shots/${encodeURIComponent(shotId)}`,
+    patch,
+  );
+}
+
+export async function apiSaveFinalCutOrder(
+  project: string,
+  payload: { orderedShotIds: string[]; excludedShotIds: string[] },
+) {
+  return guidedPost<{ ok: boolean; store: ShotProductionStoreView }>(
+    `/api/projects/${encodeURIComponent(project)}/final-cut/order`,
+    payload,
+  );
+}
+
+export async function apiExportFinalCutMp4(project: string) {
+  return guidedPost<{
+    ok: boolean;
+    projectName: string;
+    exportMeta: FinalCutExportMetaView;
+    store: ShotProductionStoreView;
+  }>(`/api/projects/${encodeURIComponent(project)}/final-cut/export-mp4`, {});
+}
