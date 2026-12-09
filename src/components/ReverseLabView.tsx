@@ -12,6 +12,7 @@ import {
   Clapperboard,
   Copy,
   CopyPlus,
+  Download,
   Edit3,
   Eye,
   Film,
@@ -19,6 +20,7 @@ import {
   FlaskConical,
   Globe,
   GripHorizontal,
+  HardDrive,
   History,
   Image as ImageIcon,
   Layers,
@@ -55,13 +57,17 @@ import {
   apiCreateReverseSnapshot,
   apiDeleteIndependentSkill,
   apiDeleteReverseItem,
+  apiDiagnoseReverseMediaChannels,
   apiDuplicateReverseItem,
   apiGeneratePublishKit,
   apiGetReverseBrowserAuthStatus,
   apiGetReverseLab,
   apiGetReverseLinkJob,
+  apiGetReverseStorageIntegrity,
+  apiGetReverseStorageStatus,
   apiOriginalAdaptReverseItem,
   apiRemixFromReverse,
+  apiRestoreReverseBackupZip,
   apiRestoreReverseShots,
   apiRestoreReverseVersion,
   apiResumeReverseLinkJobWithBrowser,
@@ -70,13 +76,16 @@ import {
   apiSaveReverseBrowserAuthConfig,
   apiStartReverseLinkJob,
   apiTestGenerateReverseShots,
+  apiTestGenerateReverseVideos,
   apiUpdatePublishKit,
   apiUpdateReverseItem,
+  getReverseBackupExportUrl,
   PublishKitOverwriteBlockedClientError,
   ReverseLinkBlockedClientError,
   type BrowserAuthStatusView,
   type IndependentSkillView,
   type LinkInspectResultView,
+  type MediaChannelDiagnosticReportView,
   type ReverseAcquisitionStageView,
   type ReverseChatMessageView,
   type ReverseCreativeBriefView,
@@ -88,7 +97,10 @@ import {
   type ReverseRemixIdeaView,
   type ReverseShotItemView,
   type ReverseShotPatchView,
+  type ReverseStorageIntegrityReportView,
+  type ReverseStorageStatusView,
 } from '../api.ts';
+import ReverseDirectorPanel from './ReverseDirectorPanel.tsx';
 
 interface ReverseLabViewProps {
   onNotify: (msg: string) => void;
@@ -365,6 +377,20 @@ function ReverseParseStatusPanel({
               className={`text-[10px] px-2 py-0.5 rounded border font-medium ${FAILURE_CATEGORY_BADGES[job.failureCategory].cls}`}
             >
               {FAILURE_CATEGORY_BADGES[job.failureCategory].label}
+            </span>
+          )}
+          {job.failureStage && (
+            <span className="text-[11px] font-medium text-rose-300">
+              {job.failureStage === 'parse'
+                ? '阶段：链接解析失败'
+                : job.failureStage === 'download'
+                  ? '阶段：真实视频下载失败'
+                  : '阶段：AI 多模态分析失败'}
+            </span>
+          )}
+          {job.unifiedParse?.parseStatus === 'image_album' && job.unifiedParse.imageList.length > 0 && (
+            <span className="text-[11px] text-amber-300">
+              图集作品（{job.unifiedParse.imageList.length} 张图片，无视频流）
             </span>
           )}
           {job.awemeId && <span className="text-[10px] text-zinc-400">作品 ID：{job.awemeId}</span>}
@@ -714,9 +740,11 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
   const [deleteConfirmItem, setDeleteConfirmItem] = useState<ReverseLabItemView | null>(null);
   const [deletingItem, setDeletingItem] = useState(false);
 
-  // 六段式卡片：复制、锁定、单段内联编辑、图片提示词展开
+  // 六段式卡片：复制、锁定、默认折叠展开、单段内联编辑、图片提示词展开
   const [copiedKey, setCopiedKey] = useState<string>('');
+  const [expandedShotKeys, setExpandedShotKeys] = useState<Record<string, boolean>>({});
   const [expandedImagePromptKeys, setExpandedImagePromptKeys] = useState<Record<string, boolean>>({});
+  const [showFullOverviewAnalysis, setShowFullOverviewAnalysis] = useState(false);
   const [editingShotIdx, setEditingShotIdx] = useState<number | null>(null);
   const [shotDraft, setShotDraft] = useState<ReverseShotItemView | null>(null);
   const [savingShotEdit, setSavingShotEdit] = useState(false);
@@ -735,6 +763,9 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
   const [activeQualityTool, setActiveQualityTool] = useState<'none' | 'audit' | 'testgen' | 'adapt'>('none');
   const [auditingConsistency, setAuditingConsistency] = useState(false);
   const [testGenerating, setTestGenerating] = useState(false);
+  const [videoGenerating, setVideoGenerating] = useState(false);
+  const [channelDiag, setChannelDiag] = useState<MediaChannelDiagnosticReportView | null>(null);
+  const [diagnosingChannels, setDiagnosingChannels] = useState(false);
   const [testGenChainRef, setTestGenChainRef] = useState(true);
   const [adaptingOriginal, setAdaptingOriginal] = useState(false);
   const [adaptRelationship, setAdaptRelationship] = useState('');
@@ -802,10 +833,65 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
     }
   }, []);
 
+  // 持久化存储安全状态、只读完整性自检与完整 ZIP 备份恢复
+  const [storageStatus, setStorageStatus] = useState<ReverseStorageStatusView | null>(null);
+  const [integrityReport, setIntegrityReport] = useState<ReverseStorageIntegrityReportView | null>(null);
+  const [checkingIntegrity, setCheckingIntegrity] = useState(false);
+  const [restoringZip, setRestoringZip] = useState(false);
+  const backupFileInputRef = useRef<HTMLInputElement | null>(null);
+
+  const loadStorageStatus = useCallback(async () => {
+    try {
+      const res = await apiGetReverseStorageStatus();
+      if (res.status) setStorageStatus(res.status);
+    } catch {
+      // ignore transient probe error
+    }
+  }, []);
+
+  const handleRunIntegrityCheck = useCallback(async () => {
+    setCheckingIntegrity(true);
+    try {
+      const res = await apiGetReverseStorageIntegrity();
+      setIntegrityReport(res.report);
+      if (res.report.storageStatus) setStorageStatus(res.report.storageStatus);
+      onNotify(
+        res.report.overallStatus === 'pass'
+          ? `完整性对账通过：共 ${res.report.totalItems} 部作品，0 错误`
+          : `完整性对账完成：${res.report.totalErrors} 项错误，${res.report.totalWarnings} 项警告`,
+      );
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : '只读完整性对账失败');
+    } finally {
+      setCheckingIntegrity(false);
+    }
+  }, [onNotify]);
+
+  const handleRestoreZipFile = useCallback(
+    async (file: File) => {
+      setRestoringZip(true);
+      try {
+        const res = await apiRestoreReverseBackupZip(file, 'reject');
+        await loadData();
+        await loadStorageStatus();
+        onNotify(
+          `SHA-256 校验恢复成功：共恢复 ${res.result.totalRestoredItems} 部作品（${res.result.totalVerifiedFiles} 个文件哈希全部一致）`,
+        );
+      } catch (e) {
+        onNotify(e instanceof Error ? e.message : '备份恢复失败（已有作品未受影响）');
+      } finally {
+        setRestoringZip(false);
+        if (backupFileInputRef.current) backupFileInputRef.current.value = '';
+      }
+    },
+    [loadData, loadStorageStatus, onNotify],
+  );
+
   useEffect(() => {
     void loadData();
     void loadBrowserAuth();
-  }, [loadData, loadBrowserAuth]);
+    void loadStorageStatus();
+  }, [loadData, loadBrowserAuth, loadStorageStatus]);
 
   const isJobRunning = Boolean(
     parseJob &&
@@ -868,6 +954,9 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
     setTitleDraft(activeItem.title);
     setEditingShotIdx(null);
     setShotDraft(null);
+    setExpandedShotKeys({});
+    setShowFullOverviewAnalysis(false);
+    setActiveQualityTool('none');
     setVersionsOpen(false);
     setAiIdeas([]);
     setPublishOverwriteConfirm(false);
@@ -1290,6 +1379,24 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
     }
   }
 
+  async function handleDiagnoseMediaChannels() {
+    if (diagnosingChannels) return;
+    setDiagnosingChannels(true);
+    try {
+      const res = await apiDiagnoseReverseMediaChannels();
+      setChannelDiag(res.report);
+      onNotify(
+        res.report.summary.blockingReason
+          ? `通道诊断完成（受限）：${res.report.summary.blockingReason}`
+          : '真实生图/生视频通道诊断完成',
+      );
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : '通道诊断失败');
+    } finally {
+      setDiagnosingChannels(false);
+    }
+  }
+
   async function handleRunTestGenerateShots() {
     if (!activeItem || testGenerating) return;
     setTestGenerating(true);
@@ -1299,15 +1406,42 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
         chainReference: testGenChainRef,
       });
       replaceActiveItemInList(res.item);
+      const blockedCount = res.run.blockedCount || 0;
       onNotify(
         res.run.succeededCount > 0
-          ? `真实通道试生成完成：成功 ${res.run.succeededCount} 镜，失败 ${res.run.failedCount} 镜`
-          : `试生成未产出图片（真实通道返回失败 ${res.run.failedCount} 镜，请查看具体原因）`,
+          ? `真实通道生图完成：成功 ${res.run.succeededCount} 镜，受限 ${blockedCount} 镜，失败 ${res.run.failedCount} 镜`
+          : blockedCount > 0
+            ? `生图通道受限（BLOCKED ${blockedCount} 镜，已停止无意义重试，请查看配额原因）`
+            : `试生成未产出图片（真实通道返回失败 ${res.run.failedCount} 镜，请查看具体原因）`,
       );
     } catch (e) {
       onNotify(e instanceof Error ? e.message : '真实通道试生成失败');
     } finally {
       setTestGenerating(false);
+    }
+  }
+
+  async function handleRunTestGenerateVideos() {
+    if (!activeItem || videoGenerating) return;
+    setVideoGenerating(true);
+    setActiveQualityTool('testgen');
+    try {
+      const res = await apiTestGenerateReverseVideos(activeItem.id, {
+        clipIds: ['CLIP_01', 'CLIP_02', 'CLIP_03'],
+        resolution: '720p',
+      });
+      replaceActiveItemInList(res.item);
+      onNotify(
+        res.run.verifiedCount > 0
+          ? `真实视频生成并解码校验通过 ${res.run.verifiedCount}/${res.run.shots.length} 镜`
+          : res.run.blockedCount > 0
+            ? `真实视频通道受限（BLOCKED ${res.run.blockedCount} 镜，未伪造视频）`
+            : `真实视频生成未通过解码校验（失败 ${res.run.failedCount} 镜）`,
+      );
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : '真实视频生成失败');
+    } finally {
+      setVideoGenerating(false);
     }
   }
 
@@ -1513,10 +1647,39 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
             <Flame className="w-4 h-4 text-amber-400" />
             <h2 className="text-base font-semibold text-zinc-100">爆款反推 · 账号内容生产台</h2>
             <span className="text-xs text-zinc-300 hidden xl:inline">
-              粘贴抖音作品链接 → 自动获取真实视频并多模态拆解 → 聊出原创改编与发布文案
+              粘贴抖音 / B站 / 快手 / 小红书链接 → 自动拉取真实视频并多模态拆解 → AI 改编导演精准改稿
             </span>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
+            <a
+              href={getReverseBackupExportUrl()}
+              download
+              className="h-8 px-2.5 rounded-lg border border-zinc-700 bg-[#151824] hover:border-amber-400/60 text-[11px] font-medium text-zinc-200 inline-flex items-center gap-1.5 transition-colors"
+              title="导出全部爆款反推作品、历史快照、媒体文件与 SHA-256 清单"
+            >
+              <Download className="w-3.5 h-3.5 text-amber-400" />
+              导出完整 ZIP
+            </a>
+            <button
+              type="button"
+              disabled={restoringZip}
+              onClick={() => backupFileInputRef.current?.click()}
+              className="h-8 px-2.5 rounded-lg border border-zinc-700 bg-[#151824] hover:border-cyan-400/60 text-[11px] font-medium text-zinc-200 inline-flex items-center gap-1.5 transition-colors disabled:opacity-50"
+              title="隔离校验 SHA-256 并以默认非覆盖模式恢复备份 ZIP"
+            >
+              {restoringZip ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Upload className="w-3.5 h-3.5 text-cyan-400" />}
+              校验恢复 ZIP
+            </button>
+            <input
+              ref={backupFileInputRef}
+              type="file"
+              accept=".zip,application/zip"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) void handleRestoreZipFile(f);
+              }}
+            />
             <button
               type="button"
               onClick={() => {
@@ -1550,6 +1713,61 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
             )}
           </div>
         </div>
+
+        {/* Cloud Run 临时盘持续风险告警（未接入 Firestore+GCS 前绝不隐瞒，提供即时 ZIP 备份与只读自检入口） */}
+        {storageStatus && !storageStatus.coldStartSafe && (
+          <div className="rounded-xl border border-rose-500/50 bg-rose-500/10 px-3.5 py-2.5 flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 text-xs">
+            <div className="flex items-start gap-2.5 min-w-0">
+              <ShieldAlert className="w-4 h-4 text-rose-400 shrink-0 mt-0.5" />
+              <div className="space-y-0.5 min-w-0">
+                <div className="font-semibold text-rose-200 flex items-center gap-2 flex-wrap">
+                  <span>持久化状态：BLOCKED（临时容器盘 {storageStatus.mountFsType} · 容器冷启动后数据可能丢失）</span>
+                </div>
+                <div className="text-[11px] text-rose-100/85 leading-relaxed">
+                  {storageStatus.warningMessage}
+                </div>
+              </div>
+            </div>
+            <div className="flex items-center gap-2 shrink-0 flex-wrap">
+              <a
+                href={getReverseBackupExportUrl()}
+                download
+                className="h-7 px-3 rounded-lg bg-rose-500 hover:bg-rose-400 text-zinc-950 text-[11px] font-semibold inline-flex items-center gap-1.5"
+              >
+                <Download className="w-3.5 h-3.5" />
+                立即导出完整 ZIP
+              </a>
+              <button
+                type="button"
+                disabled={checkingIntegrity}
+                onClick={() => void handleRunIntegrityCheck()}
+                className="h-7 px-2.5 rounded-lg border border-rose-400/40 bg-[#151824] hover:border-rose-300 text-[11px] text-rose-100 inline-flex items-center gap-1.5"
+              >
+                {checkingIntegrity ? <Loader2 className="w-3 h-3 animate-spin" /> : <HardDrive className="w-3 h-3" />}
+                完整性自检
+              </button>
+            </div>
+          </div>
+        )}
+
+        {integrityReport && (
+          <div className="rounded-xl border border-zinc-700/80 bg-[#0F121B] px-3.5 py-2.5 text-[11px] flex items-center justify-between gap-3 flex-wrap">
+            <div className="text-zinc-200">
+              只读完整性对账：共 <span className="font-semibold">{integrityReport.totalItems}</span> 部作品 · 通过{' '}
+              <span className="text-emerald-300 font-semibold">{integrityReport.passedItems}</span> · 警告{' '}
+              <span className="text-amber-300 font-semibold">{integrityReport.totalWarnings}</span> · 错误{' '}
+              <span className="text-rose-300 font-semibold">{integrityReport.totalErrors}</span>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIntegrityReport(null)}
+              className="text-zinc-400 hover:text-zinc-200 inline-flex items-center gap-1"
+            >
+              <X className="w-3.5 h-3.5" />
+              收起
+            </button>
+          </div>
+        )}
 
         {/* 浏览器会话与合规状态面板（折叠展开） */}
         {showBrowserAuthPanel && browserAuthStatus && (
@@ -1623,7 +1841,7 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                 setSourceUrl(e.target.value);
                 if (blockedLinkNotice) setBlockedLinkNotice(null);
               }}
-              placeholder="直接粘贴抖音分享口令或作品链接（自动获取真实视频）"
+              placeholder="直接粘贴抖音 / B站 / 快手 / 小红书分享口令或公开链接（自动解析真实视频）"
               className="w-full h-9 rounded-lg pl-8 pr-3 text-xs spotlight-input"
             />
           </div>
@@ -1867,116 +2085,204 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
             </div>
           ) : (
             <div className="rounded-2xl spotlight-card overflow-hidden">
-              {/* 作品标题与版本控制顶栏 */}
-              <div className="px-4 sm:px-5 py-3.5 border-b border-zinc-800/90 bg-[#10121C]/80 flex items-center justify-between gap-3 flex-wrap">
-                <div className="min-w-0 flex-1 space-y-1">
-                  {editingTitle ? (
-                    <div className="flex items-center gap-2">
-                      <input
-                        type="text"
-                        value={titleDraft}
-                        onChange={(e) => setTitleDraft(e.target.value)}
-                        onKeyDown={(e) => {
-                          if (e.key === 'Enter') void handleSaveTitle();
-                          if (e.key === 'Escape') {
-                            setEditingTitle(false);
-                            setTitleDraft(activeItem.title);
-                          }
-                        }}
-                        className="h-8 px-2.5 rounded-lg text-sm font-semibold spotlight-input flex-1 max-w-md"
-                        autoFocus
-                      />
-                      <button
-                        type="button"
-                        disabled={savingTitle}
-                        onClick={() => void handleSaveTitle()}
-                        className="h-8 px-2.5 rounded-lg bg-amber-500 text-zinc-950 text-xs font-semibold"
-                      >
-                        {savingTitle ? '保存中…' : '保存'}
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setEditingTitle(false);
-                          setTitleDraft(activeItem.title);
-                        }}
-                        className="h-8 px-2 rounded-lg border border-zinc-700 text-xs text-zinc-400"
-                      >
-                        取消
-                      </button>
-                    </div>
-                  ) : (
-                    <div className="flex items-center gap-2 min-w-0">
-                      <h3 className="text-sm sm:text-base font-semibold text-zinc-100 truncate">
-                        {activeItem.title}
-                      </h3>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setTitleDraft(activeItem.title);
-                          setEditingTitle(true);
-                        }}
-                        title="重命名作品"
-                        className="p-1 rounded text-zinc-500 hover:text-amber-300 shrink-0"
-                      >
-                        <Pencil className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
-                  <div className="text-[11px] text-zinc-400 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                    <span>
-                      {activeItem.probe.width}×{activeItem.probe.height} · {activeItem.probe.duration}s
-                    </span>
-                    {activeItem.sourceUrl && (
-                      <span className="truncate max-w-[260px]" title={activeItem.sourceUrl}>
-                        来源：{activeItem.sourceUrl}
-                      </span>
-                    )}
-                    {activeItem.deepAnalysis?.evidence?.analyzedRealVideo && (
-                      <span className="text-emerald-300/90 inline-flex items-center gap-1">
-                        <Eye className="w-3 h-3" />
-                        真视频多模态分析
-                      </span>
-                    )}
-                  </div>
-                </div>
+              {/* 作品首页概览：封面 + 标题 + 一句话故事 + 关键数量 + AI 核心结论 */}
+              {(() => {
+                const dg = activeItem.directorGraph;
+                const charCount = dg?.characters?.length ?? null;
+                const sceneCount = dg?.scenes?.length ?? null;
+                const shotCount = activeItem.shots.length;
+                const lockedCount = activeItem.confirmedShotIds?.length || 0;
+                const versionNum = activeItem.currentVersionNumber || 1;
+                const adaptStatusLabel = activeItem.creativeBrief?.isOriginalAdaptation
+                  ? `原创改编版 · v${versionNum}`
+                  : versionNum > 1 || (activeItem.aiModifiedShotIds?.length || 0) > 0
+                    ? `定向改编中 · v${versionNum}`
+                    : `原版反推 · v${versionNum}`;
+                const storyOneLiner =
+                  dg?.story?.premise ||
+                  activeItem.creativeBrief?.corePremise ||
+                  activeItem.reusableFormula?.summary ||
+                  '已完成真实视频结构拆解，可直接在下方与 AI 改编导演对话微调。';
+                const coreConclusion =
+                  dg?.story?.openingHookReason ||
+                  activeItem.reusableFormula?.summary ||
+                  activeItem.productionPlan?.strategyTitle ||
+                  '';
+                const coverSheetRel = activeItem.adaptiveContactSheetRel || activeItem.contactSheetRel;
 
-                {/* 保存版本 / 历史版本 / 恢复原版 */}
-                <div className="flex items-center gap-2 flex-wrap shrink-0">
-                  <button
-                    type="button"
-                    disabled={savingSnapshot}
-                    onClick={() => void handleManualSnapshot()}
-                    className="h-8 px-3 rounded-lg border border-zinc-700/90 bg-[#151824] hover:border-amber-400/60 text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5"
+                return (
+                  <div
+                    data-testid="work-overview-hero"
+                    className="p-5 border-b border-zinc-800/90 bg-[#10121C]/85 space-y-4"
                   >
-                    {savingSnapshot ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5 text-amber-400" />}
-                    保存版本
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setVersionsOpen((v) => !v)}
-                    className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 ${
-                      versionsOpen
-                        ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
-                        : 'border-zinc-700/90 bg-[#151824] hover:border-zinc-500 text-zinc-200'
-                    }`}
-                  >
-                    <History className="w-3.5 h-3.5" />
-                    历史版本（{activeItem.versions?.length || 1}）
-                  </button>
-                  {(activeItem.aiModifiedShotIds?.length || 0) > 0 && (
-                    <button
-                      type="button"
-                      disabled={restoringShots}
-                      onClick={() => void handleRestoreOriginalShots()}
-                      className="h-8 px-2.5 rounded-lg border border-zinc-700 text-xs text-zinc-300 hover:text-rose-200 hover:border-rose-500/40 inline-flex items-center gap-1"
-                    >
-                      <RotateCcw className="w-3 h-3" />
-                      恢复原版
-                    </button>
-                  )}
-                </div>
-              </div>
+                    <div className="flex flex-col sm:flex-row items-start gap-5">
+                      {/* 作品视频封面 */}
+                      <div className="w-full sm:w-44 aspect-video rounded-lg overflow-hidden border border-zinc-800 bg-[#0A0C12] shrink-0 relative">
+                        {activeItem.videoRel ? (
+                          <video
+                            src={`/api/reverse-lab/media/${activeItem.videoRel}#t=0.5`}
+                            preload="metadata"
+                            muted
+                            playsInline
+                            className="w-full h-full object-cover"
+                          />
+                        ) : coverSheetRel ? (
+                          <img
+                            src={`/api/reverse-lab/media/${coverSheetRel}`}
+                            alt={activeItem.title}
+                            referrerPolicy="no-referrer"
+                            className="w-full h-full object-cover cursor-zoom-in"
+                            onClick={() =>
+                              setLightboxImage({
+                                src: `/api/reverse-lab/media/${coverSheetRel}`,
+                                caption: `${activeItem.title} · 关键帧参考`,
+                              })
+                            }
+                          />
+                        ) : (
+                          <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-zinc-600 text-xs">
+                            <Film className="w-5 h-5" />
+                            <span>暂无封面</span>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 作品核心摘要与操作 */}
+                      <div className="min-w-0 flex-1 space-y-2.5">
+                        <div className="flex items-start justify-between gap-3 flex-wrap">
+                          <div className="min-w-0 flex-1">
+                            {editingTitle ? (
+                              <div className="flex items-center gap-2">
+                                <input
+                                  type="text"
+                                  value={titleDraft}
+                                  onChange={(e) => setTitleDraft(e.target.value)}
+                                  onKeyDown={(e) => {
+                                    if (e.key === 'Enter') void handleSaveTitle();
+                                    if (e.key === 'Escape') {
+                                      setEditingTitle(false);
+                                      setTitleDraft(activeItem.title);
+                                    }
+                                  }}
+                                  className="h-9 px-3 rounded-lg text-base font-semibold spotlight-input flex-1 max-w-md"
+                                  autoFocus
+                                />
+                                <button
+                                  type="button"
+                                  disabled={savingTitle}
+                                  onClick={() => void handleSaveTitle()}
+                                  className="h-9 px-3 rounded-lg bg-amber-500 text-zinc-950 text-xs font-semibold"
+                                >
+                                  {savingTitle ? '保存中…' : '保存'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setEditingTitle(false);
+                                    setTitleDraft(activeItem.title);
+                                  }}
+                                  className="h-9 px-2.5 rounded-lg border border-zinc-700 text-xs text-zinc-400"
+                                >
+                                  取消
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="flex items-center gap-2 min-w-0">
+                                <h2 className="text-base sm:text-lg font-semibold text-zinc-100 truncate">
+                                  {activeItem.title}
+                                </h2>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTitleDraft(activeItem.title);
+                                    setEditingTitle(true);
+                                  }}
+                                  title="重命名作品"
+                                  className="p-1 rounded text-zinc-500 hover:text-amber-300 shrink-0"
+                                >
+                                  <Pencil className="w-3.5 h-3.5" />
+                                </button>
+                              </div>
+                            )}
+                          </div>
+
+                          {/* 版本控制操作 */}
+                          <div className="flex items-center gap-2 flex-wrap shrink-0">
+                            <button
+                              type="button"
+                              disabled={savingSnapshot}
+                              onClick={() => void handleManualSnapshot()}
+                              className="h-8 px-3 rounded-lg border border-zinc-700/90 bg-[#151824] hover:border-amber-400/60 text-zinc-200 text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap"
+                            >
+                              {savingSnapshot ? (
+                                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                              ) : (
+                                <Save className="w-3.5 h-3.5 text-amber-400" />
+                              )}
+                              保存版本
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setVersionsOpen((v) => !v)}
+                              className={`h-8 px-3 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 whitespace-nowrap ${
+                                versionsOpen
+                                  ? 'border-amber-400/60 bg-amber-500/15 text-amber-200'
+                                  : 'border-zinc-700/90 bg-[#151824] hover:border-zinc-500 text-zinc-200'
+                              }`}
+                            >
+                              <History className="w-3.5 h-3.5" />
+                              历史版本 ({activeItem.versions?.length || 1})
+                            </button>
+                            {(activeItem.aiModifiedShotIds?.length || 0) > 0 && (
+                              <button
+                                type="button"
+                                disabled={restoringShots}
+                                onClick={() => void handleRestoreOriginalShots()}
+                                className="h-8 px-2.5 rounded-lg border border-zinc-700 text-xs text-zinc-300 hover:text-rose-200 hover:border-rose-500/40 inline-flex items-center gap-1 whitespace-nowrap"
+                              >
+                                <RotateCcw className="w-3 h-3" />
+                                恢复原版
+                              </button>
+                            )}
+                          </div>
+                        </div>
+
+                        {/* 一句话故事概括 */}
+                        <p className="text-sm text-zinc-200 leading-relaxed line-clamp-2">{storyOneLiner}</p>
+
+                        {/* 关键结构数量与状态（干净无框分隔，拒绝标签堆砌） */}
+                        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-zinc-400 tabular-nums">
+                          <span>人物 {charCount !== null ? `${charCount} 位` : '待提取'}</span>
+                          <span aria-hidden="true" className="text-zinc-600">·</span>
+                          <span>场景 {sceneCount !== null ? `${sceneCount} 处` : '待提取'}</span>
+                          <span aria-hidden="true" className="text-zinc-600">·</span>
+                          <span>镜头 {shotCount} 段</span>
+                          {lockedCount > 0 && (
+                            <>
+                              <span aria-hidden="true" className="text-zinc-600">·</span>
+                              <span className="text-emerald-300">已锁定 {lockedCount} 段</span>
+                            </>
+                          )}
+                          <span aria-hidden="true" className="text-zinc-600">·</span>
+                          <span className="text-amber-300/90">{adaptStatusLabel}</span>
+                          <span aria-hidden="true" className="text-zinc-600">·</span>
+                          <span className="font-mono">
+                            {activeItem.probe.width}×{activeItem.probe.height} / {activeItem.probe.duration}s
+                          </span>
+                        </div>
+
+                        {/* AI 导演核心结论（一行精炼提示，完整报告默认收起） */}
+                        {coreConclusion && coreConclusion !== storyOneLiner && (
+                          <div className="text-xs text-zinc-400 leading-relaxed pt-1 border-t border-zinc-800/70">
+                            <span className="text-zinc-300 font-medium">导演核心判断：</span>
+                            {coreConclusion}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                );
+              })()}
 
               {/* 展开的历史版本时间线（可查看并恢复到任意历史版本） */}
               {versionsOpen && (
@@ -2104,125 +2410,133 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
               {/* 页签 1（默认首屏）：可直接用于生产的六段式方案 */}
               {detailTab === 'shots' && (
                 <div className="p-4 sm:p-5 space-y-4">
-                  {/* 当前原创改编定位摘要（仅在已改编或有核心前提时简洁展示） */}
-                  {activeItem.creativeBrief?.corePremise && (
-                    <div className="rounded-xl border border-zinc-800 bg-[#121520] p-3.5 space-y-2">
-                      <div className="flex items-center justify-between gap-2 flex-wrap">
-                        <div className="text-xs font-semibold text-zinc-100 flex items-center gap-2">
-                          <span>{activeItem.creativeBrief.isOriginalAdaptation ? '当前原创改编方案' : '当前作品核心结构'}</span>
-                          {activeItem.creativeBrief.isOriginalAdaptation && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-400/40 text-[10px] text-emerald-200">
-                              原创改编版
-                            </span>
-                          )}
-                        </div>
+                  {/* AI 改编导演（原作品深度理解 + 独立作品上下文 + 修改前 Diff 预览 + 轻量全局技能学习状态） */}
+                  <ReverseDirectorPanel
+                    activeItem={activeItem}
+                    onItemUpdated={replaceActiveItemInList}
+                    onNotify={onNotify}
+                  />
+
+                  {/* 完整分析报告与质检工具条（默认收起，保持页面清爽，点击随时展开） */}
+                  <div className="rounded-xl border border-zinc-800/80 bg-[#0E1018] px-4 py-3 space-y-3">
+                    <div className="flex items-center justify-between gap-3 flex-wrap">
+                      <button
+                        type="button"
+                        onClick={() => setShowFullOverviewAnalysis((v) => !v)}
+                        data-testid="btn-toggle-full-analysis"
+                        className="text-xs font-medium text-zinc-300 hover:text-zinc-100 inline-flex items-center gap-1.5"
+                      >
+                        <span>{showFullOverviewAnalysis ? '收起完整分析与生产说明' : '展开完整分析与质检工具'}</span>
+                        {showFullOverviewAnalysis ? (
+                          <ChevronUp className="w-3.5 h-3.5" />
+                        ) : (
+                          <ChevronDown className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+
+                      <div className="flex items-center gap-2 flex-wrap text-xs">
                         <button
                           type="button"
-                          onClick={() => setAdvisorOpen(true)}
-                          className="text-[11px] text-amber-300 hover:text-amber-200"
+                          onClick={() => {
+                            setShowFullOverviewAnalysis(true);
+                            setActiveQualityTool((cur) => (cur === 'audit' ? 'none' : 'audit'));
+                          }}
+                          className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                            activeQualityTool === 'audit'
+                              ? 'border-cyan-400/60 bg-cyan-500/15 text-cyan-100'
+                              : 'border-zinc-800 text-zinc-300 hover:border-zinc-600'
+                          }`}
                         >
-                          想换故事 / 改结尾？跟 AI 聊 →
+                          <CheckCircle2 className="w-3.5 h-3.5 text-cyan-300" />
+                          一致性审计
+                          {activeItem.consistencyAudit && (
+                            <span className="font-mono tabular-nums text-cyan-200">
+                              {activeItem.consistencyAudit.overallScore}分
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowFullOverviewAnalysis(true);
+                            setActiveQualityTool((cur) => (cur === 'testgen' ? 'none' : 'testgen'));
+                          }}
+                          className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                            activeQualityTool === 'testgen'
+                              ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100'
+                              : 'border-zinc-800 text-zinc-300 hover:border-zinc-600'
+                          }`}
+                        >
+                          <FlaskConical className="w-3.5 h-3.5 text-emerald-300" />
+                          试生成
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setShowFullOverviewAnalysis(true);
+                            setActiveQualityTool((cur) => (cur === 'adapt' ? 'none' : 'adapt'));
+                          }}
+                          className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1.5 transition-colors ${
+                            activeQualityTool === 'adapt'
+                              ? 'border-amber-400/60 bg-amber-500/15 text-amber-100'
+                              : 'border-zinc-800 text-zinc-300 hover:border-zinc-600'
+                          }`}
+                        >
+                          <Wand2 className="w-3.5 h-3.5 text-amber-300" />
+                          整片原创改编
                         </button>
                       </div>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1.5 text-[11px] text-zinc-300 leading-relaxed">
-                        <div>
-                          <span className="text-zinc-500">故事：</span>
-                          {activeItem.creativeBrief.corePremise}
-                        </div>
-                        {activeItem.creativeBrief.protagonistAndCast && (
-                          <div>
-                            <span className="text-zinc-500">人物：</span>
-                            {activeItem.creativeBrief.protagonistAndCast}
-                          </div>
-                        )}
-                        {activeItem.creativeBrief.settingBackground && (
-                          <div>
-                            <span className="text-zinc-500">场景背景：</span>
-                            {activeItem.creativeBrief.settingBackground}
-                          </div>
-                        )}
-                        {activeItem.creativeBrief.twistAndEnding && (
-                          <div>
-                            <span className="text-zinc-500">反转结尾：</span>
-                            {activeItem.creativeBrief.twistAndEnding}
-                          </div>
-                        )}
-                      </div>
                     </div>
-                  )}
 
-                  {/* 生产策略一句话说明 + 质量工具条（一致性审计 / 真实试生成 / 深度原创改编） */}
-                  {activeItem.productionPlan && (
-                    <div className="rounded-xl border border-amber-500/30 bg-amber-500/[0.06] p-3.5 space-y-2.5">
-                      <div className="flex items-start justify-between gap-2 flex-wrap">
-                        <div className="space-y-1">
-                          <div className="text-xs font-semibold text-amber-200">
-                            怎么生成最省事：{activeItem.productionPlan.strategyTitle}
+                    {showFullOverviewAnalysis && (
+                      <div className="pt-3 border-t border-zinc-800/80 space-y-3">
+                        {activeItem.creativeBrief?.corePremise && (
+                          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2 text-[13px] text-zinc-300 leading-relaxed">
+                            <div>
+                              <span className="text-zinc-500">故事梗概：</span>
+                              {activeItem.creativeBrief.corePremise}
+                            </div>
+                            {activeItem.creativeBrief.protagonistAndCast && (
+                              <div>
+                                <span className="text-zinc-500">人物设定：</span>
+                                {activeItem.creativeBrief.protagonistAndCast}
+                              </div>
+                            )}
+                            {activeItem.creativeBrief.settingBackground && (
+                              <div>
+                                <span className="text-zinc-500">场景背景：</span>
+                                {activeItem.creativeBrief.settingBackground}
+                              </div>
+                            )}
+                            {activeItem.creativeBrief.twistAndEnding && (
+                              <div>
+                                <span className="text-zinc-500">反转结尾：</span>
+                                {activeItem.creativeBrief.twistAndEnding}
+                              </div>
+                            )}
                           </div>
-                          <div className="text-xs text-zinc-200 leading-relaxed">
-                            按顺序复制下方 {activeItem.productionPlan.totalAiClips} 条提示词去生图/生视频（规格：
-                            <span className="font-mono text-amber-200"> {activeItem.productionPlan.targetFormat} </span>
-                            ）。满意的段落可点「确认锁定」，后续局部改词或原创改编都会保护已确认段落。
+                        )}
+                        {activeItem.productionPlan && (
+                          <div className="flex items-center justify-between gap-2 flex-wrap pt-2 border-t border-zinc-800/70 text-xs text-zinc-400">
+                            <span>
+                              生产策略：{activeItem.productionPlan.strategyTitle} · {activeItem.productionPlan.totalAiClips} 段 ·{' '}
+                              <span className="font-mono text-zinc-300">{activeItem.productionPlan.targetFormat}</span>
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setAdvisorOpen(true)}
+                              className="text-amber-300 hover:text-amber-200"
+                            >
+                              打开自由对话顾问 →
+                            </button>
                           </div>
-                        </div>
-                        <div className="flex items-center gap-1.5 flex-wrap">
-                          <button
-                            type="button"
-                            onClick={() => setActiveQualityTool((cur) => (cur === 'audit' ? 'none' : 'audit'))}
-                            className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 ${
-                              activeQualityTool === 'audit'
-                                ? 'border-cyan-400/65 bg-cyan-500/20 text-cyan-100'
-                                : 'border-zinc-700 bg-[#141724] text-zinc-200 hover:border-cyan-400/50'
-                            }`}
-                          >
-                            <CheckCircle2 className="w-3.5 h-3.5 text-cyan-300" />
-                            9维一致性审计
-                            {activeItem.consistencyAudit && (
-                              <span className="font-mono text-cyan-200">{activeItem.consistencyAudit.overallScore}分</span>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveQualityTool((cur) => (cur === 'testgen' ? 'none' : 'testgen'))}
-                            className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 ${
-                              activeQualityTool === 'testgen'
-                                ? 'border-emerald-400/65 bg-emerald-500/20 text-emerald-100'
-                                : 'border-zinc-700 bg-[#141724] text-zinc-200 hover:border-emerald-400/50'
-                            }`}
-                          >
-                            <FlaskConical className="w-3.5 h-3.5 text-emerald-300" />
-                            真实通道试生成
-                            {(activeItem.testGenerationRuns?.length || 0) > 0 && (
-                              <span className="font-mono text-emerald-200">
-                                {activeItem.testGenerationRuns![0].succeededCount}/{activeItem.testGenerationRuns![0].shots.length}
-                              </span>
-                            )}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setActiveQualityTool((cur) => (cur === 'adapt' ? 'none' : 'adapt'))}
-                            className={`h-7 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1.5 ${
-                              activeQualityTool === 'adapt'
-                                ? 'border-amber-400/65 bg-amber-500/20 text-amber-100'
-                                : 'border-zinc-700 bg-[#141724] text-zinc-200 hover:border-amber-400/50'
-                            }`}
-                          >
-                            <Wand2 className="w-3.5 h-3.5 text-amber-300" />
-                            深度原创改编
-                            {activeItem.originalityReport && (
-                              <span
-                                className={
-                                  activeItem.originalityReport.passedCopyrightGuard
-                                    ? 'text-emerald-300'
-                                    : 'text-amber-300'
-                                }
-                              >
-                                {activeItem.originalityReport.passedCopyrightGuard ? '通过' : '需复核'}
-                              </span>
-                            )}
-                          </button>
-                        </div>
+                        )}
                       </div>
+                    )}
+
+                    {/* 质量工具展开容器（保留全部已有功能） */}
+                    {activeQualityTool !== 'none' && (
+                      <div className="pt-2 space-y-3">
 
                       {/* 面板 A：P0-2 六段式 9 维一致性审计 */}
                       {activeQualityTool === 'audit' && (
@@ -2311,26 +2625,61 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                               </label>
                               <button
                                 type="button"
+                                disabled={diagnosingChannels}
+                                onClick={() => void handleDiagnoseMediaChannels()}
+                                className="h-8 px-2.5 rounded-lg border border-zinc-700 hover:border-cyan-400/60 bg-zinc-900 text-zinc-200 text-xs inline-flex items-center gap-1.5"
+                              >
+                                {diagnosingChannels ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                                {diagnosingChannels ? '诊断通道…' : '检测通道配额'}
+                              </button>
+                              <button
+                                type="button"
                                 disabled={testGenerating}
                                 onClick={() => void handleRunTestGenerateShots()}
                                 className="h-8 px-3 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:bg-zinc-800 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5"
                               >
                                 {testGenerating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <FlaskConical className="w-3.5 h-3.5" />}
-                                {testGenerating ? '真实通道生成中…' : '执行一组镜头试生成'}
+                                {testGenerating ? '真实通道生图中…' : '生成关键帧图'}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={videoGenerating}
+                                onClick={() => void handleRunTestGenerateVideos()}
+                                className="h-8 px-3 rounded-lg bg-cyan-500 hover:bg-cyan-400 disabled:bg-zinc-800 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5"
+                              >
+                                {videoGenerating ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
+                                {videoGenerating ? '真实视频生成中…' : '生成前3镜视频'}
                               </button>
                             </div>
                           </div>
+
+                          {channelDiag && (
+                            <div className="rounded-lg border border-zinc-800 bg-[#121623] p-2.5 text-[11px] space-y-1 text-zinc-300">
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className="font-semibold text-zinc-100">
+                                  通道诊断：本地网关 {channelDiag.localGateway.reachable ? '在线' : '离线'} · Gemini 生图({channelDiag.gemini.imageModel}) / 生视频({channelDiag.gemini.videoModel})
+                                </span>
+                                <span className={channelDiag.summary.blockingReason ? 'text-amber-300' : 'text-emerald-300'}>
+                                  {channelDiag.summary.blockingReason ? 'BLOCKED' : 'READY'}
+                                </span>
+                              </div>
+                              {channelDiag.summary.blockingReason && (
+                                <div className="text-amber-200">{channelDiag.summary.blockingReason}</div>
+                              )}
+                              <div className="text-zinc-400">{channelDiag.summary.recommendedAction}</div>
+                            </div>
+                          )}
 
                           {(activeItem.testGenerationRuns || []).slice(0, 2).map((run) => (
                             <div key={run.runId} className="rounded-lg border border-zinc-800 bg-[#121623] p-3 space-y-2.5">
                               <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-zinc-300">
                                 <span>
-                                  批次 <span className="font-mono text-zinc-100">{run.runId}</span> · 提示词版本{' '}
+                                  生图批次 <span className="font-mono text-zinc-100">{run.runId}</span> · 提示词版本{' '}
                                   <span className="font-mono text-amber-300">v{run.promptVersionNumber}</span> · 通道{' '}
                                   <span className="font-mono text-emerald-300">{run.channelEngine}</span>
                                 </span>
                                 <span>
-                                  成功 {run.succeededCount} / 失败 {run.failedCount} · {formatShortTime(run.createdAt)}
+                                  成功 {run.succeededCount} / 受限 {run.blockedCount || 0} / 失败 {run.failedCount} · {formatShortTime(run.createdAt)}
                                 </span>
                               </div>
                               <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
@@ -2341,10 +2690,20 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                                   >
                                     <div className="flex items-center justify-between text-[11px]">
                                       <span className="font-mono font-semibold text-amber-300">{sr.clipId}</span>
-                                      <span className={sr.status === 'succeeded' ? 'text-emerald-300' : 'text-rose-300'}>
+                                      <span
+                                        className={
+                                          sr.status === 'succeeded'
+                                            ? 'text-emerald-300'
+                                            : sr.status === 'blocked'
+                                              ? 'text-amber-300'
+                                              : 'text-rose-300'
+                                        }
+                                      >
                                         {sr.status === 'succeeded'
                                           ? `${sr.width || '?'}×${sr.height || '?'} · ${Math.round((sr.bytes || 0) / 1024)}KB`
-                                          : '通道失败'}
+                                          : sr.status === 'blocked'
+                                            ? `BLOCKED (${sr.errorCategory || 'quota'})`
+                                            : '通道失败'}
                                       </span>
                                     </div>
                                     {sr.status === 'succeeded' && sr.imageRel ? (
@@ -2372,6 +2731,62 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                                     {sr.usedReferenceImages.length > 0 && (
                                       <div className="text-[10px] text-cyan-300">
                                         已串联参考图：{sr.usedReferenceImages.length} 张
+                                      </div>
+                                    )}
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          ))}
+
+                          {(activeItem.videoGenerationRuns || []).slice(0, 2).map((vrun) => (
+                            <div key={vrun.runId} className="rounded-lg border border-cyan-500/30 bg-[#121623] p-3 space-y-2.5">
+                              <div className="flex items-center justify-between gap-2 flex-wrap text-[11px] text-zinc-300">
+                                <span>
+                                  视频批次 <span className="font-mono text-zinc-100">{vrun.runId}</span> · 提示词版本{' '}
+                                  <span className="font-mono text-amber-300">v{vrun.promptVersionNumber}</span> · 通道{' '}
+                                  <span className="font-mono text-cyan-300">{vrun.channelEngine}</span>
+                                </span>
+                                <span>
+                                  解码校验通过 {vrun.verifiedCount} / 受限 {vrun.blockedCount} / 失败 {vrun.failedCount} ·{' '}
+                                  {formatShortTime(vrun.createdAt)}
+                                </span>
+                              </div>
+                              <div className="grid grid-cols-1 md:grid-cols-3 gap-2.5">
+                                {vrun.shots.map((vs) => (
+                                  <div
+                                    key={`${vrun.runId}_${vs.clipId}`}
+                                    className="rounded-lg border border-zinc-800 bg-[#0B0E17] p-2 space-y-1.5"
+                                  >
+                                    <div className="flex items-center justify-between text-[11px]">
+                                      <span className="font-mono font-semibold text-cyan-300">{vs.clipId}</span>
+                                      <span
+                                        className={
+                                          vs.status === 'verified'
+                                            ? 'text-emerald-300'
+                                            : vs.status === 'blocked'
+                                              ? 'text-amber-300'
+                                              : 'text-rose-300'
+                                        }
+                                      >
+                                        {vs.status === 'verified'
+                                          ? `解码通过 · ${vs.decodeProbe?.width || '?'}×${vs.decodeProbe?.height || '?'} · ${vs.decodeProbe?.durationSec || '?'}s`
+                                          : vs.status === 'blocked'
+                                            ? `BLOCKED (${vs.errorCategory || vs.stage})`
+                                            : `失败 (${vs.stage})`}
+                                      </span>
+                                    </div>
+                                    {vs.status === 'verified' && vs.videoRel ? (
+                                      <video
+                                        controls
+                                        preload="metadata"
+                                        src={`/api/reverse-lab/media/${vs.videoRel}`}
+                                        className="w-full h-40 rounded border border-zinc-800 bg-black"
+                                      />
+                                    ) : (
+                                      <div className="rounded border border-amber-500/35 bg-amber-500/10 p-2 text-[11px] text-amber-100 leading-relaxed">
+                                        <div>当前阶段：{vs.stage}</div>
+                                        <div>{vs.error || '未产出可解码视频'}</div>
                                       </div>
                                     )}
                                   </div>
@@ -2483,11 +2898,40 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                           )}
                         </div>
                       )}
-                    </div>
-                  )}
+                      </div>
+                    )}
+                  </div>
 
-                  {/* 每段可直接复制、锁定、微调的完整生产卡片 */}
-                  <div className="space-y-3">
+                  {/* 镜头列表（默认精简卡片，点击展开完整提示词与生产细节） */}
+                  <div className="space-y-3" data-testid="reverse-shot-list">
+                    <div className="flex items-center justify-between gap-2 px-1">
+                      <div className="text-xs font-medium text-zinc-400 tabular-nums">
+                        分镜生产列表 · 共 {activeItem.shots.length} 段（点击任意镜头展开完整提示词与细节）
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const allOpen = activeItem.shots.every((sh, i) => {
+                            const k = sh.clipId || sh.shotId || `SHOT_${i + 1}`;
+                            return Boolean(expandedShotKeys[k]);
+                          });
+                          if (allOpen) {
+                            setExpandedShotKeys({});
+                          } else {
+                            const next: Record<string, boolean> = {};
+                            activeItem.shots.forEach((sh, i) => {
+                              next[sh.clipId || sh.shotId || `SHOT_${i + 1}`] = true;
+                            });
+                            setExpandedShotKeys(next);
+                          }
+                        }}
+                        className="text-xs text-zinc-400 hover:text-zinc-200 transition-colors"
+                      >
+                        {activeItem.shots.every((sh, i) => Boolean(expandedShotKeys[sh.clipId || sh.shotId || `SHOT_${i + 1}`]))
+                          ? '全部收起'
+                          : '全部展开'}
+                      </button>
+                    </div>
                     {activeItem.shots.map((s, idx) => {
                       const shotKey = s.clipId || s.shotId || `SHOT_${idx + 1}`;
                       const copyText = s.copyReadyPrompt || s.videoPrompt;
@@ -2495,283 +2939,431 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                       const isModified = modifiedSet.has(shotKey);
                       const isConfirmed = confirmedSet.has(shotKey);
                       const isEditingThis = editingShotIdx === idx;
-                      const showImagePrompt = Boolean(expandedImagePromptKeys[shotKey]);
+                      const isExpanded = Boolean(expandedShotKeys[shotKey]) || isEditingThis;
+                      const shotLink = activeItem.directorGraph?.shotLinks?.find(
+                        (l) => l.clipId === shotKey || l.shotId === s.shotId,
+                      );
+                      const charNames = (shotLink?.characterIds || [])
+                        .map(
+                          (cid) =>
+                            activeItem.directorGraph?.characters?.find((c) => c.characterId === cid)?.name || cid,
+                        )
+                        .filter(Boolean);
+                      const sceneName = shotLink?.sceneId
+                        ? activeItem.directorGraph?.scenes?.find((sc) => sc.sceneId === shotLink.sceneId)?.name || ''
+                        : '';
+                      const latestGenShot = activeItem.testGenerationRuns?.[0]?.shots?.find(
+                        (gs) => (gs.clipId || gs.shotId) === shotKey && gs.status === 'succeeded' && gs.imageRel,
+                      );
+                      const parseStartSec = (range?: string): number => {
+                        if (!range) return Math.max(0.4, idx * 4);
+                        const m = range.match(/(\d+):(\d+(?:\.\d+)?)/);
+                        if (m) return Number(m[1]) * 60 + Number(m[2]) + 0.4;
+                        const sMatch = range.match(/(\d+(?:\.\d+)?)/);
+                        if (sMatch) return Number(sMatch[1]) + 0.4;
+                        return Math.max(0.4, idx * 4);
+                      };
+                      const statusText = isConfirmed
+                        ? '已确认锁定'
+                        : isModified
+                          ? 'AI 已更新'
+                          : isBlackCard
+                            ? '剪辑字幕卡'
+                            : '待生产';
 
                       return (
                         <div
                           key={shotKey}
-                          className={`rounded-xl border p-4 space-y-3 transition-all ${
+                          data-testid={`shot-card-${shotKey}`}
+                          className={`rounded-xl border transition-colors ${
                             isConfirmed
-                              ? 'border-emerald-400/55 bg-emerald-500/[0.06]'
+                              ? 'border-emerald-500/45 bg-emerald-500/[0.04]'
                               : isModified
-                                ? 'border-cyan-400/70 bg-cyan-500/[0.08]'
-                                : isBlackCard
-                                  ? 'border-zinc-700/70 bg-zinc-900/50'
-                                  : 'border-zinc-800/90 bg-[#10121B]/85'
+                                ? 'border-cyan-500/50 bg-cyan-500/[0.05]'
+                                : 'border-zinc-800/90 bg-[#10121B]/90'
                           }`}
                         >
-                          {/* 卡片头：编号、规格、锁定、微调、一键复制 */}
-                          <div className="flex items-center justify-between gap-2 flex-wrap">
-                            <div className="flex items-center gap-2 flex-wrap text-xs">
-                              <span className="px-2 py-0.5 rounded bg-amber-500/20 text-amber-300 font-mono font-semibold">
-                                第 {idx + 1} 段 · {s.shotId}
-                              </span>
-                              {s.generationModeLabel && (
+                          {/* 默认精简行：缩略图 + 编号时间 + 一句话画面 + 人物/场景 + 状态 + 核心操作 */}
+                          <div className="p-4 flex flex-col sm:flex-row items-start gap-4">
+                            {/* 画面缩略图 */}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setExpandedShotKeys((prev) => ({
+                                  ...prev,
+                                  [shotKey]: !prev[shotKey],
+                                }))
+                              }
+                              className="w-full sm:w-32 aspect-video rounded-lg overflow-hidden border border-zinc-800 bg-[#090B11] shrink-0 relative text-left"
+                            >
+                              {latestGenShot?.imageRel ? (
+                                <img
+                                  src={`/api/reverse-lab/media/${latestGenShot.imageRel}`}
+                                  alt={shotKey}
+                                  referrerPolicy="no-referrer"
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : activeItem.videoRel && !isBlackCard ? (
+                                <video
+                                  src={`/api/reverse-lab/media/${activeItem.videoRel}#t=${parseStartSec(s.timeRange)}`}
+                                  preload="metadata"
+                                  muted
+                                  playsInline
+                                  className="w-full h-full object-cover"
+                                />
+                              ) : (
+                                <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-zinc-500 text-xs">
+                                  <Film className="w-4 h-4" />
+                                  <span className="font-mono">{isBlackCard ? '字幕卡' : shotKey}</span>
+                                </div>
+                              )}
+                            </button>
+
+                            {/* 中央主信息（精简高可读，无标签堆叠） */}
+                            <div className="min-w-0 flex-1 space-y-2">
+                              <div className="flex items-center gap-2.5 flex-wrap text-xs">
+                                <span className="font-mono font-semibold text-amber-300 tabular-nums">
+                                  第 {idx + 1} 段 · {s.clipId || s.shotId}
+                                </span>
+                                {s.timeRange && (
+                                  <>
+                                    <span aria-hidden="true" className="text-zinc-600">·</span>
+                                    <span className="font-mono text-zinc-400 tabular-nums">{s.timeRange}</span>
+                                  </>
+                                )}
+                                <span aria-hidden="true" className="text-zinc-600">·</span>
                                 <span
-                                  className={`px-2 py-0.5 rounded text-[11px] font-medium border ${
-                                    isBlackCard
-                                      ? 'border-zinc-600 bg-zinc-800 text-zinc-300'
-                                      : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
-                                  }`}
+                                  className={
+                                    isConfirmed
+                                      ? 'text-emerald-300 font-medium'
+                                      : isModified
+                                        ? 'text-cyan-300 font-medium'
+                                        : 'text-zinc-400'
+                                  }
                                 >
-                                  {s.generationModeLabel}
+                                  {statusText}
                                 </span>
-                              )}
-                              {s.aspectRatio && (
-                                <span className="px-2 py-0.5 rounded bg-zinc-800 text-zinc-100 font-mono text-[11px]">
-                                  {s.aspectRatio}
+                              </div>
+
+                              {/* 一句话画面描述 */}
+                              <p
+                                onClick={() =>
+                                  setExpandedShotKeys((prev) => ({
+                                    ...prev,
+                                    [shotKey]: !prev[shotKey],
+                                  }))
+                                }
+                                className="text-sm text-zinc-100 leading-relaxed line-clamp-2 cursor-pointer"
+                              >
+                                {s.sceneDescription || s.videoPrompt || '暂无画面描述'}
+                              </p>
+
+                              {/* 主要人物与场景（干净单行） */}
+                              <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-zinc-400">
+                                <span>
+                                  人物：{charNames.length > 0 ? charNames.join('、') : isBlackCard ? '无（字幕卡）' : '未标注'}
                                 </span>
-                              )}
-                              {isConfirmed && (
-                                <span className="px-2 py-0.5 rounded border border-emerald-400/50 bg-emerald-500/20 text-[10px] font-semibold text-emerald-100">
-                                  已确认锁定
+                                <span aria-hidden="true" className="text-zinc-600">·</span>
+                                <span className="truncate max-w-md">
+                                  场景：{sceneName || (isBlackCard ? '纯黑底字幕' : s.characterAndSceneReq?.slice(0, 28) || '同原场景')}
                                 </span>
-                              )}
-                              {isModified && !isConfirmed && (
-                                <span className="px-2 py-0.5 rounded border border-cyan-400/50 bg-cyan-500/20 text-[10px] font-semibold text-cyan-100">
-                                  AI 已更新
-                                </span>
-                              )}
+                              </div>
                             </div>
 
-                            <div className="flex items-center gap-1.5 flex-wrap shrink-0">
+                            {/* 右侧操作按钮 */}
+                            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
                               <button
                                 type="button"
                                 onClick={() => void handleToggleConfirmShot(shotKey)}
-                                className={`h-8 px-2.5 rounded-lg border text-[11px] font-medium inline-flex items-center gap-1 ${
+                                className={`h-8 px-2.5 rounded-lg border text-xs font-medium inline-flex items-center gap-1 transition-colors whitespace-nowrap ${
                                   isConfirmed
-                                    ? 'border-emerald-400/60 bg-emerald-500/20 text-emerald-100'
-                                    : 'border-zinc-700 bg-zinc-900/70 text-zinc-300 hover:border-emerald-400/50 hover:text-emerald-200'
+                                    ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100'
+                                    : 'border-zinc-800 text-zinc-300 hover:border-zinc-600'
                                 }`}
-                                title="锁定后 AI 改其他镜头时不会覆盖本段"
+                                title="锁定后 AI 修改其他镜头时不会覆盖本段"
                               >
-                                {isConfirmed ? <Lock className="w-3 h-3" /> : <Unlock className="w-3 h-3" />}
-                                {isConfirmed ? '已锁定' : '确认锁定'}
+                                {isConfirmed ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
+                                {isConfirmed ? '已锁定' : '锁定'}
                               </button>
                               <button
                                 type="button"
-                                onClick={() => {
-                                  if (isEditingThis) {
-                                    setEditingShotIdx(null);
-                                    setShotDraft(null);
-                                  } else {
-                                    setEditingShotIdx(idx);
-                                    setShotDraft({ ...s });
-                                  }
-                                }}
-                                className="h-8 px-2.5 rounded-lg border border-zinc-700 bg-zinc-900/70 hover:border-zinc-500 text-[11px] text-zinc-300 inline-flex items-center gap-1"
-                              >
-                                <Edit3 className="w-3 h-3" />
-                                {isEditingThis ? '收起编辑' : '微调'}
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => copyWithFeedback(`video_${shotKey}`, copyText, `第 ${idx + 1} 段视频生成提示词`)}
-                                className="h-8 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5"
+                                onClick={() => copyWithFeedback(`video_${shotKey}`, copyText, `第 ${idx + 1} 段视频提示词`)}
+                                className="h-8 px-3 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
                               >
                                 {copiedKey === `video_${shotKey}` ? (
                                   <Check className="w-3.5 h-3.5" />
                                 ) : (
                                   <Copy className="w-3.5 h-3.5" />
                                 )}
-                                {copiedKey === `video_${shotKey}` ? '已复制' : '复制视频词'}
+                                {copiedKey === `video_${shotKey}` ? '已复制' : '复制词'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setExpandedShotKeys((prev) => ({
+                                    ...prev,
+                                    [shotKey]: !prev[shotKey],
+                                  }))
+                                }
+                                data-testid={`btn-expand-shot-${shotKey}`}
+                                className="h-8 px-2.5 rounded-lg border border-zinc-800 hover:border-zinc-600 text-xs text-zinc-300 inline-flex items-center gap-1 transition-colors whitespace-nowrap"
+                              >
+                                {isExpanded ? '收起' : '详情'}
+                                {isExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
                               </button>
                             </div>
                           </div>
 
-                          {/* 内联手动微调编辑器 */}
-                          {isEditingThis && shotDraft ? (
-                            <div className="rounded-xl border border-amber-400/40 bg-[#0C0E16] p-3.5 space-y-2.5">
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
-                                <label className="space-y-1">
-                                  <span className="text-[11px] text-zinc-400">画面描述</span>
-                                  <textarea
-                                    rows={2}
-                                    value={shotDraft.sceneDescription || ''}
-                                    onChange={(e) => setShotDraft({ ...shotDraft, sceneDescription: e.target.value })}
-                                    className="w-full rounded-lg px-2.5 py-1.5 text-xs spotlight-input"
-                                  />
-                                </label>
-                                <label className="space-y-1">
-                                  <span className="text-[11px] text-zinc-400">人物与场景要求</span>
-                                  <textarea
-                                    rows={2}
-                                    value={shotDraft.characterAndSceneReq || ''}
-                                    onChange={(e) => setShotDraft({ ...shotDraft, characterAndSceneReq: e.target.value })}
-                                    className="w-full rounded-lg px-2.5 py-1.5 text-xs spotlight-input"
-                                  />
-                                </label>
-                                <label className="space-y-1">
-                                  <span className="text-[11px] text-zinc-400">台词 / 字幕</span>
-                                  <input
-                                    type="text"
-                                    value={shotDraft.dialogue || ''}
-                                    onChange={(e) => setShotDraft({ ...shotDraft, dialogue: e.target.value })}
-                                    className="w-full h-8 rounded-lg px-2.5 text-xs spotlight-input"
-                                  />
-                                </label>
-                                <label className="space-y-1">
-                                  <span className="text-[11px] text-zinc-400">声音与音效要求</span>
-                                  <input
-                                    type="text"
-                                    value={shotDraft.audioAndSfx || ''}
-                                    onChange={(e) => setShotDraft({ ...shotDraft, audioAndSfx: e.target.value })}
-                                    className="w-full h-8 rounded-lg px-2.5 text-xs spotlight-input"
-                                  />
-                                </label>
-                              </div>
-                              <label className="block space-y-1">
-                                <span className="text-[11px] text-zinc-400">镜头连续性要求</span>
-                                <input
-                                  type="text"
-                                  value={shotDraft.continuityNote || ''}
-                                  onChange={(e) => setShotDraft({ ...shotDraft, continuityNote: e.target.value })}
-                                  className="w-full h-8 rounded-lg px-2.5 text-xs spotlight-input"
-                                />
-                              </label>
-                              <label className="block space-y-1">
-                                <span className="text-[11px] text-zinc-400">图片生成提示词（首帧参考）</span>
-                                <textarea
-                                  rows={2}
-                                  value={shotDraft.imagePrompt || ''}
-                                  onChange={(e) => setShotDraft({ ...shotDraft, imagePrompt: e.target.value })}
-                                  className="w-full rounded-lg px-2.5 py-1.5 text-xs spotlight-input"
-                                />
-                              </label>
-                              <label className="block space-y-1">
-                                <span className="text-[11px] text-zinc-400">完整视频生成提示词</span>
-                                <textarea
-                                  rows={3}
-                                  value={shotDraft.copyReadyPrompt || shotDraft.videoPrompt || ''}
-                                  onChange={(e) =>
-                                    setShotDraft({
-                                      ...shotDraft,
-                                      copyReadyPrompt: e.target.value,
-                                      videoPrompt: e.target.value,
-                                    })
-                                  }
-                                  className="w-full rounded-lg px-2.5 py-1.5 text-xs spotlight-input"
-                                />
-                              </label>
-                              <div className="flex justify-end gap-2 pt-1">
-                                <button
-                                  type="button"
-                                  onClick={() => {
-                                    setEditingShotIdx(null);
-                                    setShotDraft(null);
-                                  }}
-                                  className="h-8 px-3 rounded-lg border border-zinc-700 text-xs text-zinc-400"
-                                >
-                                  取消
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={savingShotEdit}
-                                  onClick={() => void handleSaveShotInlineEdit()}
-                                  className="h-8 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold"
-                                >
-                                  {savingShotEdit ? '保存中…' : '保存并留存版本'}
-                                </button>
-                              </div>
-                            </div>
-                          ) : (
-                            <>
-                              {/* 通俗可读生产要素 */}
-                              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-4 gap-y-1.5 text-xs leading-relaxed">
-                                {s.sceneDescription && (
-                                  <div className="text-zinc-200 md:col-span-2">
-                                    <span className="text-zinc-500">画面描述：</span>
-                                    {s.sceneDescription}
+                          {/* 展开区：完整画面、动作表情、运镜、对白、音效、参考图策略、图片/视频提示词与微调 */}
+                          {isExpanded && (
+                            <div className="px-4 pb-4 pt-3 border-t border-zinc-800/80 space-y-4">
+                              {isEditingThis && shotDraft ? (
+                                <div className="rounded-xl border border-amber-400/40 bg-[#0C0E16] p-4 space-y-3">
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
+                                    <label className="space-y-1">
+                                      <span className="text-xs text-zinc-400">画面描述</span>
+                                      <textarea
+                                        rows={2}
+                                        value={shotDraft.sceneDescription || ''}
+                                        onChange={(e) => setShotDraft({ ...shotDraft, sceneDescription: e.target.value })}
+                                        className="w-full rounded-lg px-3 py-2 text-xs spotlight-input"
+                                      />
+                                    </label>
+                                    <label className="space-y-1">
+                                      <span className="text-xs text-zinc-400">人物与场景要求</span>
+                                      <textarea
+                                        rows={2}
+                                        value={shotDraft.characterAndSceneReq || ''}
+                                        onChange={(e) => setShotDraft({ ...shotDraft, characterAndSceneReq: e.target.value })}
+                                        className="w-full rounded-lg px-3 py-2 text-xs spotlight-input"
+                                      />
+                                    </label>
+                                    <label className="space-y-1">
+                                      <span className="text-xs text-zinc-400">台词 / 字幕</span>
+                                      <input
+                                        type="text"
+                                        value={shotDraft.dialogue || ''}
+                                        onChange={(e) => setShotDraft({ ...shotDraft, dialogue: e.target.value })}
+                                        className="w-full h-9 rounded-lg px-3 text-xs spotlight-input"
+                                      />
+                                    </label>
+                                    <label className="space-y-1">
+                                      <span className="text-xs text-zinc-400">声音与音效要求</span>
+                                      <input
+                                        type="text"
+                                        value={shotDraft.audioAndSfx || ''}
+                                        onChange={(e) => setShotDraft({ ...shotDraft, audioAndSfx: e.target.value })}
+                                        className="w-full h-9 rounded-lg px-3 text-xs spotlight-input"
+                                      />
+                                    </label>
                                   </div>
-                                )}
-                                <div className="text-amber-100/90">
-                                  <span className="text-zinc-500">台词/字幕：</span>
-                                  {s.dialogue || '无台词（纯画面）'}
+                                  <label className="block space-y-1">
+                                    <span className="text-xs text-zinc-400">镜头连续性要求</span>
+                                    <input
+                                      type="text"
+                                      value={shotDraft.continuityNote || ''}
+                                      onChange={(e) => setShotDraft({ ...shotDraft, continuityNote: e.target.value })}
+                                      className="w-full h-9 rounded-lg px-3 text-xs spotlight-input"
+                                    />
+                                  </label>
+                                  <label className="block space-y-1">
+                                    <span className="text-xs text-zinc-400">静态首帧图片提示词</span>
+                                    <textarea
+                                      rows={2}
+                                      value={shotDraft.imagePrompt || ''}
+                                      onChange={(e) => setShotDraft({ ...shotDraft, imagePrompt: e.target.value })}
+                                      className="w-full rounded-lg px-3 py-2 text-xs spotlight-input"
+                                    />
+                                  </label>
+                                  <label className="block space-y-1">
+                                    <span className="text-xs text-zinc-400">完整动态视频提示词</span>
+                                    <textarea
+                                      rows={3}
+                                      value={shotDraft.copyReadyPrompt || shotDraft.videoPrompt || ''}
+                                      onChange={(e) =>
+                                        setShotDraft({
+                                          ...shotDraft,
+                                          copyReadyPrompt: e.target.value,
+                                          videoPrompt: e.target.value,
+                                        })
+                                      }
+                                      className="w-full rounded-lg px-3 py-2 text-xs spotlight-input"
+                                    />
+                                  </label>
+                                  <div className="flex justify-end gap-2 pt-1">
+                                    <button
+                                      type="button"
+                                      onClick={() => {
+                                        setEditingShotIdx(null);
+                                        setShotDraft(null);
+                                      }}
+                                      className="h-8 px-3 rounded-lg border border-zinc-700 text-xs text-zinc-400"
+                                    >
+                                      取消
+                                    </button>
+                                    <button
+                                      type="button"
+                                      disabled={savingShotEdit}
+                                      onClick={() => void handleSaveShotInlineEdit()}
+                                      className="h-8 px-3.5 rounded-lg bg-amber-500 hover:bg-amber-400 text-zinc-950 text-xs font-semibold"
+                                    >
+                                      {savingShotEdit ? '保存中…' : '保存并留存版本'}
+                                    </button>
+                                  </div>
                                 </div>
-                                {s.audioAndSfx && (
-                                  <div className="text-zinc-300">
-                                    <span className="text-zinc-500">声音与音效：</span>
-                                    {s.audioAndSfx}
+                              ) : (
+                                <>
+                                  {/* 完整结构化镜头信息 */}
+                                  <div className="grid grid-cols-1 md:grid-cols-2 gap-x-6 gap-y-2.5 text-[13px] leading-relaxed">
+                                    {s.sceneDescription && (
+                                      <div className="md:col-span-2 text-zinc-200">
+                                        <span className="text-zinc-500">完整画面：</span>
+                                        {s.sceneDescription}
+                                      </div>
+                                    )}
+                                    {(shotLink?.characterActions || shotLink?.expressions) && (
+                                      <div className="text-zinc-300">
+                                        <span className="text-zinc-500">人物动作与表情：</span>
+                                        {[shotLink.characterActions, shotLink.expressions].filter(Boolean).join('；')}
+                                      </div>
+                                    )}
+                                    {(shotLink?.cameraMovement || s.cameraAndLight) && (
+                                      <div className="text-zinc-300">
+                                        <span className="text-zinc-500">镜头运动与光线：</span>
+                                        {[shotLink?.shotSize, shotLink?.cameraMovement, s.cameraAndLight]
+                                          .filter(Boolean)
+                                          .join(' · ')}
+                                      </div>
+                                    )}
+                                    <div className="text-amber-100/95">
+                                      <span className="text-zinc-500">对白 / 字幕：</span>
+                                      {s.dialogue || '无台词'}
+                                    </div>
+                                    {s.audioAndSfx && (
+                                      <div className="text-zinc-300">
+                                        <span className="text-zinc-500">音效与配乐：</span>
+                                        {s.audioAndSfx}
+                                      </div>
+                                    )}
+                                    {s.characterAndSceneReq && (
+                                      <div className="text-zinc-300">
+                                        <span className="text-zinc-500">人物与场景要求：</span>
+                                        {s.characterAndSceneReq}
+                                      </div>
+                                    )}
+                                    {s.continuityNote && (
+                                      <div className="text-zinc-300">
+                                        <span className="text-zinc-500">前后衔接：</span>
+                                        {s.continuityNote}
+                                      </div>
+                                    )}
                                   </div>
-                                )}
-                                {s.characterAndSceneReq && (
-                                  <div className="text-zinc-300">
-                                    <span className="text-zinc-500">人物与场景：</span>
-                                    {s.characterAndSceneReq}
-                                  </div>
-                                )}
-                                {s.continuityNote && (
-                                  <div className="text-cyan-200/85">
-                                    <span className="text-zinc-500">前后连续性：</span>
-                                    {s.continuityNote}
-                                  </div>
-                                )}
-                              </div>
 
-                              {s.editUsageNote && (
-                                <div className="text-[11px] text-zinc-400">剪辑用法：{s.editUsageNote}</div>
-                              )}
-
-                              {/* 直接可复制的视频生成提示词 */}
-                              <div className="rounded-lg bg-[#090B11] border border-zinc-800/80 p-3 text-xs text-zinc-100 leading-relaxed whitespace-pre-wrap select-text">
-                                {copyText}
-                              </div>
-
-                              {/* 图片生成提示词（独立可展开 & 一键复制） */}
-                              {s.imagePrompt && !isBlackCard && (
-                                <div className="rounded-lg border border-zinc-800/80 bg-[#0D1018] px-3 py-2 space-y-1.5">
-                                  <div className="flex items-center justify-between gap-2">
+                                  {/* 参考图策略 + 手动微调入口 */}
+                                  <div className="flex items-center justify-between gap-3 flex-wrap pt-2 border-t border-zinc-800/70 text-xs">
+                                    <div className="text-zinc-400">
+                                      {!isBlackCard ? (
+                                        s.needsReferenceImage === false ? (
+                                          <span>
+                                            参考图策略：无需参考图
+                                            {s.referenceImageReason ? `（${s.referenceImageReason}）` : ''}
+                                          </span>
+                                        ) : (
+                                          <span className="text-cyan-200">
+                                            参考图策略：建议绑定参考图
+                                            {s.referenceImageReason ? `（${s.referenceImageReason}）` : ''}
+                                          </span>
+                                        )
+                                      ) : (
+                                        <span>剪辑字幕卡（无需生图）</span>
+                                      )}
+                                    </div>
                                     <button
                                       type="button"
-                                      onClick={() =>
-                                        setExpandedImagePromptKeys((prev) => ({
-                                          ...prev,
-                                          [shotKey]: !prev[shotKey],
-                                        }))
-                                      }
-                                      className="text-[11px] text-zinc-300 hover:text-amber-200 inline-flex items-center gap-1.5"
+                                      onClick={() => {
+                                        setEditingShotIdx(idx);
+                                        setShotDraft({ ...s });
+                                      }}
+                                      className="text-zinc-400 hover:text-amber-200 inline-flex items-center gap-1"
                                     >
-                                      <ImageIcon className="w-3.5 h-3.5 text-amber-400/80" />
-                                      <span>首帧图片生成提示词</span>
-                                      {showImagePrompt ? (
-                                        <ChevronUp className="w-3 h-3" />
-                                      ) : (
-                                        <ChevronDown className="w-3 h-3" />
-                                      )}
-                                    </button>
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        copyWithFeedback(`img_${shotKey}`, s.imagePrompt || '', `第 ${idx + 1} 段图片生成提示词`)
-                                      }
-                                      className="h-6 px-2 rounded border border-zinc-700 hover:border-amber-400/60 text-[11px] text-zinc-200 inline-flex items-center gap-1"
-                                    >
-                                      {copiedKey === `img_${shotKey}` ? (
-                                        <Check className="w-3 h-3 text-emerald-400" />
-                                      ) : (
-                                        <Copy className="w-3 h-3" />
-                                      )}
-                                      {copiedKey === `img_${shotKey}` ? '已复制' : '复制图片词'}
+                                      <Edit3 className="w-3.5 h-3.5" />
+                                      手动微调本段
                                     </button>
                                   </div>
-                                  {showImagePrompt && (
-                                    <div className="text-[11px] text-zinc-300 leading-relaxed whitespace-pre-wrap select-text pt-1 border-t border-zinc-800/70">
-                                      {s.imagePrompt}
+
+                                  {/* 动态视频提示词 */}
+                                  <div className="rounded-lg bg-[#090B11] border border-zinc-800/80 p-3.5 space-y-2">
+                                    <div className="flex items-center justify-between gap-2 text-xs">
+                                      <span className="font-medium text-amber-300">
+                                        {isBlackCard ? '字幕卡剪辑说明' : '动态视频提示词（豆包 / 即梦直出）'}
+                                      </span>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          copyWithFeedback(`video_${shotKey}`, copyText, `第 ${idx + 1} 段动态视频提示词`)
+                                        }
+                                        className="text-zinc-400 hover:text-amber-200 inline-flex items-center gap-1"
+                                      >
+                                        {copiedKey === `video_${shotKey}` ? (
+                                          <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                        ) : (
+                                          <Copy className="w-3.5 h-3.5" />
+                                        )}
+                                        复制视频词
+                                      </button>
+                                    </div>
+                                    <div className="text-[13px] text-zinc-100 leading-relaxed whitespace-pre-wrap select-text">
+                                      {copyText}
+                                    </div>
+                                  </div>
+
+                                  {/* 静态首帧图片提示词 */}
+                                  {s.imagePrompt && !isBlackCard && (
+                                    <div className="rounded-lg border border-zinc-800/80 bg-[#0D1018] p-3.5 space-y-2">
+                                      <div className="flex items-center justify-between gap-2 text-xs">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setExpandedImagePromptKeys((prev) => ({
+                                              ...prev,
+                                              [shotKey]: !(prev[shotKey] ?? true),
+                                            }))
+                                          }
+                                          className="text-zinc-200 hover:text-amber-200 inline-flex items-center gap-1.5 font-medium"
+                                        >
+                                          <ImageIcon className="w-3.5 h-3.5 text-amber-400/80" />
+                                          <span>静态首帧图片提示词</span>
+                                          {(expandedImagePromptKeys[shotKey] ?? true) ? (
+                                            <ChevronUp className="w-3.5 h-3.5" />
+                                          ) : (
+                                            <ChevronDown className="w-3.5 h-3.5" />
+                                          )}
+                                        </button>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            copyWithFeedback(`img_${shotKey}`, s.imagePrompt || '', `第 ${idx + 1} 段静态图片提示词`)
+                                          }
+                                          className="text-zinc-400 hover:text-amber-200 inline-flex items-center gap-1"
+                                        >
+                                          {copiedKey === `img_${shotKey}` ? (
+                                            <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                          ) : (
+                                            <Copy className="w-3.5 h-3.5" />
+                                          )}
+                                          复制图片词
+                                        </button>
+                                      </div>
+                                      {(expandedImagePromptKeys[shotKey] ?? true) && (
+                                        <div className="text-[13px] text-zinc-300 leading-relaxed whitespace-pre-wrap select-text">
+                                          {s.imagePrompt}
+                                        </div>
+                                      )}
                                     </div>
                                   )}
-                                </div>
+                                </>
                               )}
-                            </>
+                            </div>
                           )}
                         </div>
                       );

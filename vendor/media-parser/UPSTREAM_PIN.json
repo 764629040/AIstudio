@@ -1,0 +1,57 @@
+{
+  "name": "ucmao/media-parser",
+  "upstreamRepo": "https://github.com/ucmao/media-parser",
+  "pinnedCommit": "b333adceb2ab1c5b7e9867a59772f807efc6fbbd",
+  "license": "MIT",
+  "licenseFile": "vendor/media-parser/LICENSE",
+  "vendoredAt": "2026-12-09",
+  "vendoringRationale": "Upstream maintainer announced removal of most platform parsers before 2027-01-01; AIstudio vendors and pins this verified MIT snapshot locally to guarantee long-term offline/controlled availability.",
+  "runtime": {
+    "apiOnlyEnv": "API_ONLY=true",
+    "databasePathEnv": "DATABASE_PATH",
+    "defaultPort": 18051,
+    "healthEndpoint": "/api/health",
+    "parseEndpoint": "/api/parse",
+    "pythonTested": "3.11.2",
+    "pythonRequired": ">=3.10"
+  },
+  "dependencies": [
+    "Flask==3.1.3",
+    "Flask-Cors==6.0.5",
+    "gunicorn==23.0.0",
+    "requests==2.33.0",
+    "beautifulsoup4==4.12.3",
+    "lxml==6.1.0",
+    "mini-racer==0.12.4",
+    "pycryptodome==3.20.0",
+    "python-dotenv==1.2.2"
+  ],
+  "nativeExtensions": [
+    {
+      "package": "lxml==6.1.0",
+      "reason": "Cython/libxml2 HTML & XML parsing",
+      "macosNote": "Provides prebuilt macosx universal2/arm64/x86_64 wheels on PyPI; no Xcode compilation needed on Python 3.10-3.13."
+    },
+    {
+      "package": "mini-racer==0.12.4",
+      "reason": "Embedded V8 JavaScript engine used exclusively by src/parsers/tencent_channel_parser.py",
+      "macosNote": "Provides prebuilt macosx_11_0_arm64 and macosx_10_15_x86_64 wheels; Douyin, Bilibili, Kuaishou, and Xiaohongshu parsers do not invoke V8."
+    },
+    {
+      "package": "pycryptodome==3.20.0",
+      "reason": "C crypto primitives used by doubao_parser.py, yangshipin_parser.py, and hongguo_protocol.py",
+      "macosNote": "Provides prebuilt macosx universal2/arm64 wheels on PyPI."
+    }
+  ],
+  "backupKernels": {
+    "yt-dlp": {
+      "status": "enabled",
+      "role": "Automatic backup parser when local media-parser is unavailable, unsupported, or fails transiently."
+    },
+    "f2": {
+      "status": "evaluated_not_bundled",
+      "versionEvaluated": "0.0.1.7",
+      "rationale": "Requires 22 dependencies (including cryptography, gmssl, browser-cookie3, pyexecjs, protobuf, pydantic, pytest, black) and depends on user Douyin cookies for core fetching; media-parser (MIT, anonymous) + yt-dlp + existing authorized browser fallback is leaner and safer."
+    }
+  }
+}

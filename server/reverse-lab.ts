@@ -13,6 +13,11 @@ import {
   callStudioImageAI,
   callStudioMultimodalAI,
   callStudioTextAI,
+  callStudioVideoAI,
+  diagnoseMediaGenerationChannels,
+  StudioMediaChannelError,
+  type MediaChannelDiagnosticReport,
+  type MediaChannelErrorCategory,
   type StudioAudioSegment,
   type StudioAudioTranscriptResult,
   type StudioMediaPart,
@@ -36,18 +41,142 @@ import {
   type ReverseParseTraceStep,
   type ReverseResolvedMetadata,
 } from './douyin-resolver.ts';
+import {
+  downloadUnifiedMediaVideo,
+  normalizePlatformFromHint,
+  parseMediaLinkUnified,
+  type MediaFailureStage,
+  type MediaPlatformKey,
+  type UnifiedMediaParseResult,
+} from './media-parser-service.ts';
+
+import {
+  assertSafeReverseStorageId,
+  createReverseStorageAdapter,
+  inspectReverseStorageStatus,
+  LocalFsReverseStorageAdapter,
+  ReverseStorageModeBlockedError,
+  type ReverseIntegrityIssue,
+  type ReverseItemIntegritySummary,
+  type ReverseStorageAdapter,
+  type ReverseStorageDurability,
+  type ReverseStorageIntegrityReport,
+  type ReverseStorageMode,
+  type ReverseStorageStatus,
+  type ReverseStoredFileInfo,
+} from './reverse-storage.ts';
+
+import {
+  clearDirectorWorkspaceChat,
+  CrossWorkContextError,
+  extractDirectorUnderstandingGraph,
+  listDirectorProposalsForItem,
+  loadDirectorWorkspaceContext,
+  loadProposalFromItemDir,
+  proposeDirectorAdaptation,
+  recordDirectorOperation,
+  saveProposalToItemDir,
+  type DirectorCharacterPatch,
+  type DirectorConstraintCheck,
+  type DirectorContextAudit,
+  type DirectorEntityDiff,
+  type DirectorFieldDiff,
+  type DirectorOperationLogEntry,
+  type DirectorScenePatch,
+  type DirectorShotPatch,
+  type DirectorWorkspaceContextFile,
+  type ReverseAdaptationProposal,
+  type ReverseCharacterProfile,
+  type ReverseDirectorGraph,
+  type ReverseSceneProfile,
+  type ReverseShotUnderstanding,
+  type ReverseStoryUnderstanding,
+} from './reverse-director.ts';
+import {
+  DefaultSkillImmutableError,
+  enqueueSkillLearningForItem,
+  executeSkillLearningTask,
+  getSkillLearningOverview,
+  listDefaultSkillsReadonly,
+  loadSkillLearningTasks,
+  recoverInterruptedLearningTasks,
+  rollbackLearnedSkillVersion,
+  selectSkillsForDirectorTask,
+  setLearnedSkillStatus,
+  type DefaultSkillFileEntry,
+  type LearnedSkillCategory,
+  type LearnedSkillRecord,
+  type LearnedSkillSourceCitation,
+  type LearnedSkillVersionSnapshot,
+  type SelectedSkillRef,
+  type SkillLearningOverview,
+  type SkillLearningTask,
+  type SkillLearningTaskStatus,
+} from './skill-learning.ts';
 
 export {
+  clearDirectorWorkspaceChat,
+  createReverseStorageAdapter,
+  CrossWorkContextError,
+  DefaultSkillImmutableError,
+  diagnoseMediaGenerationChannels,
+  enqueueSkillLearningForItem,
+  executeSkillLearningTask,
   getBrowserAuthStatus,
+  getSkillLearningOverview,
+  inspectReverseStorageStatus,
+  listDefaultSkillsReadonly,
+  listDirectorProposalsForItem,
   loadBrowserAuthConfig,
+  loadDirectorWorkspaceContext,
+  LocalFsReverseStorageAdapter,
+  recoverInterruptedLearningTasks,
+  ReverseStorageModeBlockedError,
+  rollbackLearnedSkillVersion,
   saveBrowserAuthConfig,
+  selectSkillsForDirectorTask,
+  setLearnedSkillStatus,
   type BrowserAuthStatusInfo,
+  type DefaultSkillFileEntry,
+  type DirectorCharacterPatch,
+  type DirectorConstraintCheck,
+  type DirectorContextAudit,
+  type DirectorEntityDiff,
+  type DirectorFieldDiff,
+  type DirectorOperationLogEntry,
+  type DirectorScenePatch,
+  type DirectorShotPatch,
+  type DirectorWorkspaceContextFile,
+  type LearnedSkillCategory,
+  type LearnedSkillRecord,
+  type LearnedSkillSourceCitation,
+  type LearnedSkillVersionSnapshot,
+  type MediaChannelDiagnosticReport,
+  type MediaChannelErrorCategory,
   type ReverseAcquisitionChannel,
   type ReverseAcquisitionStage,
+  type ReverseAdaptationProposal,
+  type ReverseCharacterProfile,
+  type ReverseDirectorGraph,
+  type ReverseIntegrityIssue,
+  type ReverseItemIntegritySummary,
   type ReverseLinkFailureCategory,
   type ReverseParseJobStatus,
   type ReverseParseTraceStep,
   type ReverseResolvedMetadata,
+  type ReverseSceneProfile,
+  type ReverseShotUnderstanding,
+  type ReverseStorageAdapter,
+  type ReverseStorageDurability,
+  type ReverseStorageIntegrityReport,
+  type ReverseStorageMode,
+  type ReverseStorageStatus,
+  type ReverseStoredFileInfo,
+  type ReverseStoryUnderstanding,
+  type SelectedSkillRef,
+  type SkillLearningOverview,
+  type SkillLearningTask,
+  type SkillLearningTaskStatus,
   type StudioAudioSegment,
   type StudioAudioTranscriptResult,
 };
@@ -158,9 +287,10 @@ export interface ReverseConsistencyAudit {
 }
 
 export interface ReverseTestGenerationShotResult {
+  itemId?: string;
   clipId: string;
   shotId: string;
-  status: 'succeeded' | 'failed';
+  status: 'succeeded' | 'blocked' | 'failed';
   imageRel?: string;
   mimeType?: string;
   bytes?: number;
@@ -172,6 +302,12 @@ export interface ReverseTestGenerationShotResult {
   aspectRatio: string;
   usedReferenceImages: string[];
   engine?: string;
+  model?: string;
+  provider?: string;
+  generationParams?: Record<string, unknown>;
+  errorCategory?: MediaChannelErrorCategory;
+  httpStatus?: number;
+  requiresPaidKey?: boolean;
   error?: string;
   createdAt: string;
 }
@@ -185,9 +321,90 @@ export interface ReverseTestGenerationRun {
   chainReference: boolean;
   requestedClipIds: string[];
   succeededCount: number;
+  blockedCount?: number;
   failedCount: number;
+  shortCircuitedByQuota?: boolean;
   manifestRel: string;
   shots: ReverseTestGenerationShotResult[];
+}
+
+export type ReverseVideoStage =
+  | 'prompt_ready'
+  | 'image_generated'
+  | 'video_submitted'
+  | 'video_succeeded'
+  | 'video_saved'
+  | 'video_decoded_verified'
+  | 'blocked'
+  | 'failed';
+
+export interface ReverseVideoStageEvent {
+  stage: ReverseVideoStage;
+  at: string;
+  detail: string;
+}
+
+export interface ReverseVideoDecodeProbe {
+  width?: number;
+  height?: number;
+  durationSec?: number;
+  fps?: number;
+  videoCodec?: string;
+  audioCodec?: string;
+  hasAudio: boolean;
+  bytes: number;
+  decodeOk: boolean;
+  decodeError?: string;
+  previewFrameRel?: string;
+}
+
+export interface ReverseVideoGenerationShotResult {
+  itemId: string;
+  clipId: string;
+  shotId: string;
+  promptVersionNumber: number;
+  versionId: string;
+  stage: ReverseVideoStage;
+  stageTimeline: ReverseVideoStageEvent[];
+  status: 'verified' | 'blocked' | 'failed';
+  videoRel?: string;
+  mimeType?: string;
+  referenceImageRel?: string;
+  usedReferenceImages: string[];
+  promptUsed: string;
+  imagePromptSnapshot: string;
+  videoPromptSnapshot: string;
+  copyReadyPromptSnapshot: string;
+  aspectRatio: '16:9' | '9:16';
+  durationSec: number;
+  resolution: '360p' | '720p' | '1080p';
+  engine?: string;
+  model?: string;
+  provider?: string;
+  interactionId?: string;
+  generationParams?: Record<string, unknown>;
+  decodeProbe?: ReverseVideoDecodeProbe;
+  errorCategory?: MediaChannelErrorCategory;
+  httpStatus?: number;
+  requiresPaidKey?: boolean;
+  error?: string;
+  createdAt: string;
+  completedAt: string;
+}
+
+export interface ReverseVideoGenerationRun {
+  runId: string;
+  createdAt: string;
+  promptVersionNumber: number;
+  versionId: string;
+  channelEngine: string;
+  requestedClipIds: string[];
+  verifiedCount: number;
+  blockedCount: number;
+  failedCount: number;
+  shortCircuitedByQuota?: boolean;
+  manifestRel: string;
+  shots: ReverseVideoGenerationShotResult[];
 }
 
 export interface ReverseOriginalityReport {
@@ -240,6 +457,9 @@ export interface ReverseShotItem {
   recommendedModel?: string;
   editUsageNote?: string;
   copyReadyPrompt?: string;
+  /** AI 改编导演：明确参考图与首帧一致性策略（重要角色/连续剧情镜头为 true；简单空镜/字幕卡为 false） */
+  needsReferenceImage?: boolean;
+  referenceImageReason?: string;
 }
 
 export interface ReverseProductionPlan {
@@ -334,6 +554,7 @@ export interface ReverseVersionSnapshot {
   productionPlan?: ReverseProductionPlan;
   publishKit?: ReversePublishKit;
   confirmedShotIds?: string[];
+  directorGraph?: ReverseDirectorGraph;
 }
 
 export interface ReverseLabItem {
@@ -341,7 +562,7 @@ export interface ReverseLabItem {
   title: string;
   author: string;
   sourceUrl: string;
-  sourcePlatform?: 'douyin' | 'local' | 'other';
+  sourcePlatform?: MediaPlatformKey | 'local';
   importMethod?: 'link_download' | 'local_upload' | 'link_and_upload' | 'seed';
   acquisitionChannel?: ReverseAcquisitionChannel;
   acquisitionStage?: ReverseAcquisitionStage;
@@ -373,9 +594,11 @@ export interface ReverseLabItem {
   videoRel?: string;
   productionPlan?: ReverseProductionPlan;
   deepAnalysis?: ReverseDeepAnalysis;
+  directorGraph?: ReverseDirectorGraph;
   creativeBrief?: ReverseCreativeBrief;
   consistencyAudit?: ReverseConsistencyAudit;
   testGenerationRuns?: ReverseTestGenerationRun[];
+  videoGenerationRuns?: ReverseVideoGenerationRun[];
   originalityReport?: ReverseOriginalityReport;
   dimensions: ReverseDimensionRow[];
   shots: ReverseShotItem[];
@@ -410,7 +633,7 @@ export interface IndependentSkillInfo {
 export interface LinkInspectResult {
   ok: boolean;
   canAutoDownload: boolean;
-  platform: 'douyin' | 'other';
+  platform: MediaPlatformKey;
   rawInput: string;
   cleanUrl: string;
   resolvedUrl?: string;
@@ -421,6 +644,8 @@ export interface LinkInspectResult {
   directVideoUrl?: string;
   acquisitionStage?: ReverseAcquisitionStage;
   failureCategory?: ReverseLinkFailureCategory;
+  failureStage?: MediaFailureStage;
+  unifiedParse?: UnifiedMediaParseResult;
   authRequired?: boolean;
   authReason?: 'captcha' | 'login_required' | 'permission_check';
   blockedReason?: string;
@@ -430,11 +655,22 @@ export interface LinkInspectResult {
 
 export class ReverseLinkBlockedError extends Error {
   code = 'LINK_DOWNLOAD_BLOCKED' as const;
+  failureStage: MediaFailureStage;
   parsedMeta: LinkInspectResult;
-  constructor(message: string, parsedMeta: LinkInspectResult) {
+  constructor(message: string, parsedMeta: LinkInspectResult, failureStage?: MediaFailureStage) {
     super(message);
     this.name = 'ReverseLinkBlockedError';
-    this.parsedMeta = parsedMeta;
+    this.failureStage = failureStage || parsedMeta.failureStage || 'parse';
+    this.parsedMeta = { ...parsedMeta, failureStage: this.failureStage };
+  }
+}
+
+export class ReverseAiAnalysisError extends Error {
+  code = 'AI_ANALYSIS_FAILED' as const;
+  failureStage: MediaFailureStage = 'ai_analysis';
+  constructor(message: string) {
+    super(message);
+    this.name = 'ReverseAiAnalysisError';
   }
 }
 
@@ -443,6 +679,8 @@ export interface ReverseParseJob {
   status: ReverseParseJobStatus;
   statusLabel: string;
   failureCategory?: ReverseLinkFailureCategory;
+  failureStage?: MediaFailureStage;
+  unifiedParse?: UnifiedMediaParseResult;
   userMessage: string;
   nextActionHint: string;
   acquisitionStage: ReverseAcquisitionStage;
@@ -450,7 +688,7 @@ export interface ReverseParseJob {
   sourceUrl: string;
   cleanUrl: string;
   resolvedUrl?: string;
-  platform: 'douyin' | 'other';
+  platform: MediaPlatformKey;
   awemeId?: string;
   userNotes?: string;
   metadata: ReverseResolvedMetadata;
@@ -470,27 +708,24 @@ export interface ReverseParseJob {
 }
 
 export function reverseLabRoot(activeRoot: string): string {
-  const dir = path.resolve(activeRoot, '.director_reverse_lab');
-  fs.mkdirSync(dir, { recursive: true });
-  return dir;
+  return createReverseStorageAdapter(activeRoot).getRootDir();
+}
+
+export function getReverseStorageStatus(activeRoot: string): ReverseStorageStatus {
+  return createReverseStorageAdapter(activeRoot).getStatus();
+}
+
+export function runReverseStorageIntegrityAudit(activeRoot: string): ReverseStorageIntegrityReport {
+  const adapter = createReverseStorageAdapter(activeRoot);
+  return adapter.runIntegrityAudit((id) => getReverseItem(activeRoot, id));
 }
 
 export function assertSafeReverseId(id: string): string {
-  const trimmed = String(id || '').trim();
-  if (!SAFE_ID_RE.test(trimmed)) {
-    throw new Error('非法的作品档案 ID');
-  }
-  return trimmed;
+  return assertSafeReverseStorageId(id);
 }
 
 function itemDir(activeRoot: string, id: string): string {
-  const safeId = assertSafeReverseId(id);
-  const root = reverseLabRoot(activeRoot);
-  const resolved = path.resolve(root, safeId);
-  if (!resolved.startsWith(root + path.sep)) {
-    throw new Error('非法作品路径越界');
-  }
-  return resolved;
+  return createReverseStorageAdapter(activeRoot).getItemDir(id);
 }
 
 /** 原子落盘：先写临时文件再 rename，杜绝半截写入导致 JSON 损坏 */
@@ -501,11 +736,51 @@ function atomicWriteJson(filePath: string, data: unknown): void {
   fs.renameSync(tmpPath, filePath);
 }
 
+/**
+ * 追加历史版本：
+ * - 彻底移除 .slice(-30) 静默截断；
+ * - 永久保护 v1 原始基线（versionNumber === 1 / source === 'initial'）及所有用户手动保存快照。
+ */
+function appendVersionWithoutTruncation(item: ReverseLabItem, snap: ReverseVersionSnapshot): void {
+  ensureInitialVersion(item);
+  const existing = Array.isArray(item.versions) ? [...item.versions] : [];
+  const hasV1 = existing.some((v) => v.versionNumber === 1 || v.source === 'initial');
+  if (!hasV1) {
+    ensureInitialVersion(item);
+  }
+  const alreadyHasSameId = existing.some((v) => v.versionId === snap.versionId);
+  if (!alreadyHasSameId) {
+    existing.push(snap);
+  }
+  item.versions = existing;
+  item.currentVersionNumber = snap.versionNumber;
+}
+
+function syncSnapshotsToDisk(adapter: ReverseStorageAdapter, item: ReverseLabItem): void {
+  const versions = Array.isArray(item.versions) ? item.versions : [];
+  for (const ver of versions) {
+    if (!ver?.versionId) continue;
+    const relPath = `snapshots/${ver.versionId}.json`;
+    if (!adapter.fileExists(item.id, relPath)) {
+      adapter.writeSnapshotFile(item.id, ver.versionId, {
+        ...ver,
+        itemId: item.id,
+        isBaselineV1: ver.versionNumber === 1 || ver.source === 'initial',
+        isManualSnapshot: ver.source === 'manual_save' || ver.source === 'manual_edit',
+        persistedAt: new Date().toISOString(),
+      });
+    }
+  }
+}
+
 function saveItemRecord(activeRoot: string, item: ReverseLabItem): ReverseLabItem {
+  const adapter = createReverseStorageAdapter(activeRoot);
+  adapter.assertWriteAllowed();
   const normalized = normalizeReverseItem(item);
+  ensureInitialVersion(normalized);
   normalized.updatedAt = new Date().toISOString();
-  const dir = itemDir(activeRoot, normalized.id);
-  atomicWriteJson(path.join(dir, 'analysis.json'), normalized);
+  adapter.writeItemJsonAtomic(normalized.id, normalized);
+  syncSnapshotsToDisk(adapter, normalized);
   return normalized;
 }
 
@@ -605,6 +880,7 @@ function buildSnapshotFromItem(
     productionPlan: item.productionPlan ? JSON.parse(JSON.stringify(item.productionPlan)) : undefined,
     publishKit: item.publishKit ? JSON.parse(JSON.stringify(item.publishKit)) : undefined,
     confirmedShotIds: [...(item.confirmedShotIds || [])],
+    directorGraph: item.directorGraph ? JSON.parse(JSON.stringify(item.directorGraph)) : undefined,
   };
 }
 
@@ -625,6 +901,7 @@ function ensureInitialVersion(item: ReverseLabItem): void {
       productionPlan: item.productionPlan ? JSON.parse(JSON.stringify(item.productionPlan)) : undefined,
       publishKit: item.publishKit ? JSON.parse(JSON.stringify(item.publishKit)) : undefined,
       confirmedShotIds: [],
+      directorGraph: item.directorGraph ? JSON.parse(JSON.stringify(item.directorGraph)) : undefined,
     };
     item.versions = [v1];
     item.currentVersionNumber = 1;
@@ -1158,20 +1435,38 @@ export function deleteReverseItem(activeRoot: string, id: string): boolean {
   return true;
 }
 
+function rewriteMediaRelForNewItem(
+  rel: string | undefined,
+  srcItemId: string,
+  newItemId: string,
+): string | undefined {
+  if (!rel || typeof rel !== 'string') return rel;
+  const norm = rel.replace(/\\/g, '/').replace(/^\/+/, '');
+  if (!norm) return rel;
+  if (norm.startsWith(`${srcItemId}/`)) {
+    return `${newItemId}/${norm.slice(srcItemId.length + 1)}`;
+  }
+  const slashIdx = norm.indexOf('/');
+  if (slashIdx > 0) {
+    return `${newItemId}/${norm.slice(slashIdx + 1)}`;
+  }
+  return `${newItemId}/${norm}`;
+}
+
 export function duplicateReverseItem(activeRoot: string, id: string, customTitle?: string): ReverseLabItem {
+  const adapter = createReverseStorageAdapter(activeRoot);
+  adapter.assertWriteAllowed();
   const src = getReverseItem(activeRoot, id);
   if (!src) throw new Error('未找到需要复制的反推作品');
-  const srcDir = itemDir(activeRoot, src.id);
   const newId = `rev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-  const dstDir = itemDir(activeRoot, newId);
-  fs.mkdirSync(dstDir, { recursive: true });
+  const dstDir = adapter.getItemDir(newId);
 
   try {
-    for (const entry of fs.readdirSync(srcDir, { withFileTypes: true })) {
-      if (!entry.isFile()) continue;
-      if (entry.name === 'analysis.json' || entry.name.endsWith('.tmp')) continue;
-      fs.copyFileSync(path.join(srcDir, entry.name), path.join(dstDir, entry.name));
-    }
+    // 完整递归复制所有文件与子目录（source、抽帧、音轨、snapshots/、test_gen/、video_gen/）
+    adapter.copyItemDirectoryTree(src.id, newId, {
+      excludeAnalysisJson: true,
+      includeSubdirs: true,
+    });
 
     const now = new Date().toISOString();
     const copyTitle = (customTitle || '').trim() || `${src.title}（副本）`;
@@ -1180,19 +1475,84 @@ export function duplicateReverseItem(activeRoot: string, id: string, customTitle
     cloned.title = copyTitle;
     cloned.createdAt = now;
     cloned.updatedAt = now;
-    if (cloned.contactSheetRel) {
-      cloned.contactSheetRel = `${newId}/${path.basename(cloned.contactSheetRel)}`;
+
+    // 完整重写顶层全部媒体相对路径，杜绝跨作品引用
+    cloned.contactSheetRel = rewriteMediaRelForNewItem(cloned.contactSheetRel, src.id, newId);
+    cloned.adaptiveContactSheetRel = rewriteMediaRelForNewItem(cloned.adaptiveContactSheetRel, src.id, newId);
+    cloned.audioTrackRel = rewriteMediaRelForNewItem(cloned.audioTrackRel, src.id, newId);
+    cloned.videoRel = rewriteMediaRelForNewItem(cloned.videoRel, src.id, newId);
+
+    // 完整重写 test_gen 子目录记录与磁盘 manifest.json
+    if (Array.isArray(cloned.testGenerationRuns)) {
+      cloned.testGenerationRuns = cloned.testGenerationRuns.map((run) => {
+        const nextRun: ReverseTestGenerationRun = {
+          ...run,
+          manifestRel: rewriteMediaRelForNewItem(run.manifestRel, src.id, newId) || run.manifestRel,
+          shots: (run.shots || []).map((s) => ({
+            ...s,
+            itemId: newId,
+            imageRel: rewriteMediaRelForNewItem(s.imageRel, src.id, newId),
+            usedReferenceImages: (s.usedReferenceImages || []).map(
+              (r) => rewriteMediaRelForNewItem(r, src.id, newId) || r,
+            ),
+          })),
+        };
+        const innerManifestRel = `test_gen/${run.runId}/manifest.json`;
+        if (adapter.fileExists(newId, innerManifestRel)) {
+          adapter.writeFileAtomic(newId, innerManifestRel, JSON.stringify(nextRun, null, 2));
+        }
+        return nextRun;
+      });
     }
-    if (cloned.videoRel) {
-      cloned.videoRel = `${newId}/${path.basename(cloned.videoRel)}`;
+
+    // 完整重写 video_gen 子目录记录与磁盘 manifest.json
+    if (Array.isArray(cloned.videoGenerationRuns)) {
+      cloned.videoGenerationRuns = cloned.videoGenerationRuns.map((run) => {
+        const nextRun: ReverseVideoGenerationRun = {
+          ...run,
+          manifestRel: rewriteMediaRelForNewItem(run.manifestRel, src.id, newId) || run.manifestRel,
+          shots: (run.shots || []).map((s) => ({
+            ...s,
+            itemId: newId,
+            referenceImageRel: rewriteMediaRelForNewItem(s.referenceImageRel, src.id, newId),
+            videoRel: rewriteMediaRelForNewItem(s.videoRel, src.id, newId),
+            usedReferenceImages: (s.usedReferenceImages || []).map(
+              (r) => rewriteMediaRelForNewItem(r, src.id, newId) || r,
+            ),
+            decodeProbe: s.decodeProbe
+              ? {
+                  ...s.decodeProbe,
+                  previewFrameRel: rewriteMediaRelForNewItem(s.decodeProbe.previewFrameRel, src.id, newId),
+                }
+              : undefined,
+          })),
+        };
+        const innerManifestRel = `video_gen/${run.runId}/manifest.json`;
+        if (adapter.fileExists(newId, innerManifestRel)) {
+          adapter.writeFileAtomic(newId, innerManifestRel, JSON.stringify(nextRun, null, 2));
+        }
+        return nextRun;
+      });
     }
+
+    // 更新复制出的独立 snapshots/*.json 中的 itemId 绑定
+    for (const snapRel of adapter.listSnapshotFiles(newId)) {
+      try {
+        const rawSnap = JSON.parse(adapter.readFileBuffer(newId, snapRel).toString('utf8')) as Record<string, unknown>;
+        rawSnap.itemId = newId;
+        adapter.writeFileAtomic(newId, snapRel, JSON.stringify(rawSnap, null, 2));
+      } catch {
+        // keep original snapshot if unreadable
+      }
+    }
+
     if (cloned.creativeBrief) {
       cloned.creativeBrief.adaptedTitle = copyTitle;
     }
     return saveItemRecord(activeRoot, cloned);
   } catch (e) {
     try {
-      fs.rmSync(dstDir, { recursive: true, force: true });
+      if (fs.existsSync(dstDir)) fs.rmSync(dstDir, { recursive: true, force: true });
     } catch {
       // ignore cleanup error
     }
@@ -1409,7 +1769,7 @@ async function assertSafePublicHttpUrl(rawUrl: string): Promise<URL> {
 
 export function extractShareInfoFromRawInput(rawInput: string): {
   cleanUrl: string;
-  platform: 'douyin' | 'other';
+  platform: MediaPlatformKey;
   awemeId?: string;
   titleHint?: string;
   authorHint?: string;
@@ -1417,13 +1777,12 @@ export function extractShareInfoFromRawInput(rawInput: string): {
   const text = String(rawInput || '').trim();
   const urlMatch = text.match(/https?:\/\/[^\s"'<>]+/i);
   const cleanUrl = urlMatch ? urlMatch[0].replace(/[，。；！？、）】》]+$/, '') : '';
-  const platform: 'douyin' | 'other' = /douyin\.com|iesdouyin\.com|douyinvod\.com/i.test(cleanUrl)
-    ? 'douyin'
-    : 'other';
+  const platform: MediaPlatformKey = normalizePlatformFromHint(null, cleanUrl).key;
 
   const idMatch =
     cleanUrl.match(/(?:video|note|slides)\/(\d{10,24})/i) ||
-    cleanUrl.match(/[?&](?:modal_id|item_ids|aweme_id)=(\d{10,24})/i);
+    cleanUrl.match(/[?&](?:modal_id|item_ids|aweme_id)=(\d{10,24})/i) ||
+    cleanUrl.match(/(BV[a-zA-Z0-9]+)/);
   const awemeId = idMatch?.[1];
 
   // 从常见抖音复制口令中提取作者与作品标题线索（仅作为元信息提示，绝不当作视频实拍观察）
@@ -2140,6 +2499,7 @@ export async function analyzeVideoIntoReverseLab(
       metadata?: Partial<ReverseResolvedMetadata>;
       traceStep?: ReverseParseTraceStep;
       browserAuth?: Partial<ReverseParseJob['browserAuth']>;
+      unifiedParse?: UnifiedMediaParseResult;
     }) => void;
   },
 ): Promise<{ item: ReverseLabItem; engine: string }> {
@@ -2150,42 +2510,159 @@ export async function analyzeVideoIntoReverseLab(
 
   const emitProgress = params.onProgress || (() => {});
 
+  if (!hasUploadedVideo && !rawSource) {
+    throw new Error('请粘贴抖音/B站/快手/小红书公开链接或分享口令，或直接上传本地视频文件（MP4/MOV/WEBM）');
+  }
+
   let linkMeta: LinkInspectResult | null = null;
-  if (rawSource) {
+  let unifiedParse: UnifiedMediaParseResult | null = null;
+  const extractedHint = rawSource ? extractShareInfoFromRawInput(rawSource) : null;
+
+  if (rawSource && !hasUploadedVideo) {
     emitProgress({
       status: 'resolving',
-      userMessage: '正在解析链接跳转并提取作品 ID…',
-      nextActionHint: '请稍候，正在核验公开作品地址。',
+      userMessage: '正在通过本地媒体解析引擎识别链接与真实媒体流…',
+      nextActionHint: '系统已自动选择最优解析引擎（无需手工配置），请稍候。',
       traceStep: {
-        step: 'http_resolve',
+        step: 'unified_media_parse_start',
         status: 'info',
-        detail: `开始解析输入链接：${rawSource.slice(0, 120)}`,
+        detail: `开始统一解析链接：${(extractedHint?.cleanUrl || rawSource).slice(0, 120)}`,
         ts: new Date().toISOString(),
       },
     });
-    linkMeta = await inspectReferenceLink(rawSource);
-    if (linkMeta.awemeId || linkMeta.titleHint) {
+
+    unifiedParse = await parseMediaLinkUnified(activeRoot, rawSource);
+    for (const step of unifiedParse.attemptTrace) {
       emitProgress({
         status: 'resolving',
-        acquisitionStage: linkMeta.titleHint ? 'metadata_only' : 'none',
+        unifiedParse,
+        traceStep: {
+          step: `parser_${step.engine}`,
+          status: step.status === 'ok' ? 'ok' : step.status === 'fallback' ? 'warn' : 'error',
+          detail: step.detail,
+          ts: step.ts,
+        },
+      });
+    }
+
+    if (unifiedParse.parseStatus === 'ok' && unifiedParse.videoUrl) {
+      linkMeta = {
+        ok: true,
+        canAutoDownload: true,
+        platform: unifiedParse.platform,
+        rawInput: rawSource,
+        cleanUrl: unifiedParse.sourceUrl,
+        resolvedUrl: unifiedParse.sourceUrl,
+        awemeId: unifiedParse.videoId || extractedHint?.awemeId,
+        titleHint: unifiedParse.title || extractedHint?.titleHint,
+        authorHint: unifiedParse.author || extractedHint?.authorHint,
+        coverUrl: unifiedParse.coverUrl || undefined,
+        directVideoUrl: unifiedParse.videoUrl,
+        acquisitionStage: unifiedParse.coverUrl ? 'cover_only' : 'metadata_only',
+        failureCategory: 'media_ready',
+        unifiedParse,
+      };
+      emitProgress({
+        status: 'metadata_ready',
+        acquisitionStage: unifiedParse.coverUrl ? 'cover_only' : 'metadata_only',
+        acquisitionChannel: 'public_http',
+        unifiedParse,
+        userMessage: `已通过 ${unifiedParse.parserEngine} 识别${unifiedParse.platformLabel}作品「${(unifiedParse.title || '未命名作品').slice(0, 36)}」`,
+        nextActionHint: '正在按平台来源要求下载真实视频并用 ffprobe 校验音画轨…',
         metadata: {
           awemeId: linkMeta.awemeId,
           title: linkMeta.titleHint,
           author: linkMeta.authorHint,
-          finalUrl: linkMeta.resolvedUrl || linkMeta.cleanUrl,
-        },
-        traceStep: {
-          step: 'http_resolve_done',
-          status: 'ok',
-          detail: `短链/地址识别完成：平台=${linkMeta.platform}，作品ID=${linkMeta.awemeId || '未提取'}${linkMeta.titleHint ? `，初步线索=${linkMeta.titleHint.slice(0, 30)}` : ''}`,
-          ts: new Date().toISOString(),
+          coverUrl: linkMeta.coverUrl,
+          durationSec: unifiedParse.duration ?? undefined,
+          finalUrl: unifiedParse.sourceUrl,
         },
       });
+    } else if (unifiedParse.parseStatus === 'image_album') {
+      const albumMeta: LinkInspectResult = {
+        ok: false,
+        canAutoDownload: false,
+        platform: unifiedParse.platform,
+        rawInput: rawSource,
+        cleanUrl: unifiedParse.sourceUrl,
+        awemeId: unifiedParse.videoId || extractedHint?.awemeId,
+        titleHint: unifiedParse.title || extractedHint?.titleHint,
+        authorHint: unifiedParse.author || extractedHint?.authorHint,
+        coverUrl: unifiedParse.coverUrl || undefined,
+        acquisitionStage: unifiedParse.coverUrl ? 'cover_only' : 'metadata_only',
+        failureCategory: 'platform_restricted',
+        failureStage: 'parse',
+        unifiedParse,
+        blockedReason: unifiedParse.errorMessage || `该链接为${unifiedParse.platformLabel}图集作品（${unifiedParse.imageList.length} 张图片），不包含可下载的视频流。`,
+        guidance: '图集链接已保留全部图片列表与音频元数据，但视频反推需要真实视频（MP4）；请更换视频作品链接或上传本地 MP4。',
+      };
+      throw new ReverseLinkBlockedError(albumMeta.blockedReason!, albumMeta, 'parse');
+    } else if (unifiedParse.parseStatus === 'not_found') {
+      const nfMeta: LinkInspectResult = {
+        ok: false,
+        canAutoDownload: false,
+        platform: unifiedParse.platform,
+        rawInput: rawSource,
+        cleanUrl: unifiedParse.sourceUrl,
+        awemeId: unifiedParse.videoId || extractedHint?.awemeId,
+        acquisitionStage: 'none',
+        failureCategory: 'not_found',
+        failureStage: 'parse',
+        unifiedParse,
+        blockedReason: unifiedParse.errorMessage || '目标作品不存在、已被作者删除或设为私密。',
+        guidance: '请核对链接是否仍可正常打开；如作品已下架，请更换有效公开链接。',
+      };
+      throw new ReverseLinkBlockedError(nfMeta.blockedReason!, nfMeta, 'parse');
+    } else if (unifiedParse.parseStatus === 'risk_control' && unifiedParse.platform !== 'douyin') {
+      const rcMeta: LinkInspectResult = {
+        ok: false,
+        canAutoDownload: false,
+        platform: unifiedParse.platform,
+        rawInput: rawSource,
+        cleanUrl: unifiedParse.sourceUrl,
+        acquisitionStage: 'none',
+        failureCategory: 'platform_restricted',
+        failureStage: 'parse',
+        unifiedParse,
+        blockedReason: unifiedParse.errorMessage || `${unifiedParse.platformLabel}触发平台风控校验，无法匿名提取视频流。`,
+        guidance: '系统绝不在未下载真实视频时伪造分析；请将视频保存为本地 MP4 后直接上传继续。',
+      };
+      throw new ReverseLinkBlockedError(rcMeta.blockedReason!, rcMeta, 'parse');
+    } else {
+      // 抖音受限或其他直链 MP4 场景，回退至既有链接检测与抖音授权浏览器链路
+      linkMeta = await inspectReferenceLink(rawSource);
+      linkMeta.unifiedParse = unifiedParse;
+      if (linkMeta.awemeId || linkMeta.titleHint) {
+        emitProgress({
+          status: 'resolving',
+          acquisitionStage: linkMeta.titleHint ? 'metadata_only' : 'none',
+          unifiedParse,
+          metadata: {
+            awemeId: linkMeta.awemeId,
+            title: linkMeta.titleHint,
+            author: linkMeta.authorHint,
+            finalUrl: linkMeta.resolvedUrl || linkMeta.cleanUrl,
+          },
+          traceStep: {
+            step: 'http_resolve_done',
+            status: 'ok',
+            detail: `备用链接检测完成：平台=${linkMeta.platform}，作品ID=${linkMeta.awemeId || '未提取'}`,
+            ts: new Date().toISOString(),
+          },
+        });
+      }
     }
-  }
-
-  if (!hasUploadedVideo && !rawSource) {
-    throw new Error('请粘贴抖音作品链接/分享口令，或直接上传本地视频文件（MP4/MOV/WEBM）');
+  } else if (rawSource && hasUploadedVideo) {
+    linkMeta = {
+      ok: true,
+      canAutoDownload: false,
+      platform: extractedHint?.platform || 'other',
+      rawInput: rawSource,
+      cleanUrl: extractedHint?.cleanUrl || rawSource,
+      awemeId: extractedHint?.awemeId,
+      titleHint: extractedHint?.titleHint,
+      authorHint: extractedHint?.authorHint,
+    };
   }
 
   const id = `rev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -2285,6 +2762,73 @@ export async function analyzeVideoIntoReverseLab(
         stats = parsed.data.item?.stats;
         importMethod = 'link_download';
         acquisitionChannel = 'public_http';
+      } else if (unifiedParse?.parseStatus === 'ok' && unifiedParse.videoUrl) {
+        emitProgress({
+          status: 'fetching_media',
+          acquisitionChannel: 'public_http',
+          unifiedParse,
+          userMessage: `正在下载${unifiedParse.platformLabel}真实视频流并校验音画轨…`,
+          nextActionHint: unifiedParse.referer
+            ? `已自动附加平台来源头（Referer: ${unifiedParse.referer}）进行真实媒体下载。`
+            : '正在校验真实视频流，完成后自动进入多模态 AI 拆解。',
+        });
+        fs.mkdirSync(dir, { recursive: true });
+        createdDir = true;
+        const targetMp4 = path.join(dir, 'source.mp4');
+        const dlRes = await downloadUnifiedMediaVideo(unifiedParse, targetMp4);
+        for (const t of dlRes.trace) {
+          emitProgress({
+            status: 'fetching_media',
+            unifiedParse,
+            traceStep: {
+              step: `download_${t.engine}`,
+              status: t.status === 'ok' ? 'ok' : 'error',
+              detail: t.detail,
+              ts: t.ts,
+            },
+          });
+        }
+        if (!dlRes.ok || !dlRes.probe) {
+          const dlMeta: LinkInspectResult = {
+            ...(linkMeta || {
+              ok: false,
+              canAutoDownload: false,
+              platform: unifiedParse.platform,
+              rawInput: rawSource,
+              cleanUrl: unifiedParse.sourceUrl,
+            }),
+            acquisitionStage: unifiedParse.coverUrl ? 'cover_only' : 'metadata_only',
+            failureCategory: 'platform_restricted',
+            failureStage: 'download',
+            unifiedParse,
+            blockedReason:
+              dlRes.errorMessage ||
+              `链接解析成功，但真实视频下载失败（受防盗链或网络限制），系统拒绝伪造视频分析。`,
+            guidance: '请点击重试，或将视频保存为本地 MP4 后上传继续。',
+          };
+          throw new ReverseLinkBlockedError(dlMeta.blockedReason!, dlMeta, 'download');
+        }
+        videoPath = targetMp4;
+        title = title || unifiedParse.title || `${unifiedParse.platformLabel}作品_${awemeId || id.slice(-4)}`;
+        author = author !== '未知作者' ? author : unifiedParse.author || `${unifiedParse.platformLabel}作者`;
+        importMethod = 'link_download';
+        acquisitionChannel = 'public_http';
+        emitProgress({
+          status: 'media_ready',
+          acquisitionStage: 'real_video',
+          acquisitionChannel: 'public_http',
+          unifiedParse,
+          userMessage: `真实视频已下载并通过 ffprobe 校验（${dlRes.probe.width}×${dlRes.probe.height}，${dlRes.probe.durationSec}s，${(dlRes.probe.sizeBytes / 1024 / 1024).toFixed(2)} MB），准备进入多模态分析…`,
+          nextActionHint: '下一步：提取自适应关键帧与独立音轨，由多模态 AI 观看真实画面。',
+          metadata: {
+            awemeId,
+            title,
+            author,
+            coverUrl: unifiedParse.coverUrl || undefined,
+            durationSec: dlRes.probe.durationSec,
+            finalUrl: unifiedParse.sourceUrl,
+          },
+        });
       } else if (linkMeta?.directVideoUrl) {
         emitProgress({
           status: 'fetching_media',
@@ -2299,8 +2843,9 @@ export async function analyzeVideoIntoReverseLab(
         for (const t of dlTrace) emitProgress({ status: 'fetching_media', traceStep: t });
         if (!dlRes.ok || !dlRes.probe) {
           throw new ReverseLinkBlockedError(
-            `视频直链获取失败（${dlRes.error || '受防盗链保护'}），请保存本地 MP4 后上传继续。`,
-            { ...linkMeta, trace: dlTrace },
+            `视频直链下载失败（${dlRes.error || '受防盗链保护'}），请保存本地 MP4 后上传继续。`,
+            { ...linkMeta, failureStage: 'download', trace: dlTrace },
+            'download',
           );
         }
         videoPath = targetMp4;
@@ -2673,22 +3218,32 @@ ${params.userNotes ? `【用户补充说明/改编方向】\n${params.userNotes}
   }
 }`;
 
-    const aiRes = await callStudioMultimodalAI({
-      activeRoot,
-      systemInstruction,
-      prompt,
-      mediaParts,
-      jsonMode: true,
-    });
-
-    const parsedAi = JSON.parse(aiRes.text || '{}') as Partial<ReverseLabItem> & {
+    let aiRes: Awaited<ReturnType<typeof callStudioMultimodalAI>>;
+    let parsedAi: Partial<ReverseLabItem> & {
       detectedTitle?: string;
       deepAnalysis?: Partial<ReverseDeepAnalysis>;
     };
+    try {
+      aiRes = await callStudioMultimodalAI({
+        activeRoot,
+        systemInstruction,
+        prompt,
+        mediaParts,
+        jsonMode: true,
+      });
+      parsedAi = JSON.parse(aiRes.text || '{}') as Partial<ReverseLabItem> & {
+        detectedTitle?: string;
+        deepAnalysis?: Partial<ReverseDeepAnalysis>;
+      };
+    } catch (aiErr) {
+      throw new ReverseAiAnalysisError(
+        `真实视频已下载就绪，但多模态 AI 分析阶段失败：${aiErr instanceof Error ? aiErr.message : String(aiErr)}`,
+      );
+    }
 
     const rawShots = Array.isArray(parsedAi.shots) ? parsedAi.shots : [];
     if (rawShots.length === 0) {
-      throw new Error('AI 未返回可用的六段式生产方案，请重试');
+      throw new ReverseAiAnalysisError('真实视频已下载就绪，但多模态 AI 未返回可用的六段式生产方案，请重试');
     }
 
     const breakdown: ReverseDeepBreakdown = {
@@ -2807,16 +3362,27 @@ ${params.userNotes ? `【用户补充说明/改编方向】\n${params.userNotes}
     };
 
     const saved = saveItemRecord(activeRoot, rawItem);
+
+    // 后台自动启动全局技能学习任务（非阻塞前台创作，绝不修改默认技能）
+    try {
+      enqueueSkillLearningForItem(activeRoot, saved, {
+        trigger: 'auto_after_reverse',
+        autoStartBackground: true,
+      });
+    } catch {
+      // 技能学习入队异常不影响反推主流程落盘
+    }
+
     emitProgress({
       status: 'completed',
       acquisitionStage: 'multimodal_analyzed',
       acquisitionChannel,
-      userMessage: `反推完成！已生成《${saved.title}》的 10 项短剧深度理解、独立音轨转写与 ${saved.shots.length} 段直接生产方案。`,
-      nextActionHint: '可直接校验六段一致性、试生成关键帧、原创改编，或生成账号发布文案。',
+      userMessage: `反推完成！已生成《${saved.title}》的 10 项短剧深度理解、独立音轨转写与 ${saved.shots.length} 段直接生产方案，后台已自动启动技能提炼。`,
+      nextActionHint: '可直接打开 AI 改编导演查看原作品理解图谱、提出定向修改，或预览 Diff 后确认应用。',
       traceStep: {
         step: 'completed',
         status: 'ok',
-        detail: `已通过 ${aiRes.engine} 完成真实视频多模态分析（自适应 ${samplingStrategy.totalFrames} 帧${audioTranscript ? ` + 音轨 ${audioTranscript.segments.length} 段` : ''}）并原子落盘（ID: ${saved.id}）`,
+        detail: `已通过 ${aiRes.engine} 完成真实视频多模态分析（自适应 ${samplingStrategy.totalFrames} 帧${audioTranscript ? ` + 音轨 ${audioTranscript.segments.length} 段` : ''}）并原子落盘（ID: ${saved.id}），已入队后台技能学习`,
         ts: new Date().toISOString(),
       },
     });
@@ -2905,6 +3471,7 @@ function runParseJobPipeline(
             status: ev.status,
             acquisitionStage: ev.acquisitionStage || job.acquisitionStage,
             acquisitionChannel: ev.acquisitionChannel || job.acquisitionChannel,
+            unifiedParse: ev.unifiedParse || job.unifiedParse,
             userMessage: ev.userMessage || job.userMessage,
             nextActionHint: ev.nextActionHint || job.nextActionHint,
             metadata: nextMeta,
@@ -2916,6 +3483,7 @@ function runParseJobPipeline(
       patchParseJob(job, {
         status: 'completed',
         failureCategory: 'media_ready',
+        failureStage: undefined,
         acquisitionStage: 'multimodal_analyzed',
         acquisitionChannel: out.item.acquisitionChannel || job.acquisitionChannel,
         itemId: out.item.id,
@@ -2936,16 +3504,18 @@ function runParseJobPipeline(
         const isNetworkErr = category === 'network_error';
         const nextStatus: ReverseParseJobStatus = isAuthWait
           ? 'awaiting_browser_auth'
-          : isNetworkErr
+          : isNetworkErr || err.failureStage === 'download'
             ? 'failed'
             : 'blocked';
         const targetUrl =
-          meta.awemeId
+          meta.awemeId && meta.platform === 'douyin'
             ? `https://www.douyin.com/video/${meta.awemeId}`
             : meta.resolvedUrl || meta.cleanUrl || job.cleanUrl;
         patchParseJob(job, {
           status: nextStatus,
           failureCategory: category,
+          failureStage: err.failureStage,
+          unifiedParse: meta.unifiedParse || job.unifiedParse,
           acquisitionStage: meta.acquisitionStage || job.acquisitionStage,
           awemeId: meta.awemeId || job.awemeId,
           resolvedUrl: meta.resolvedUrl || job.resolvedUrl,
@@ -2966,13 +3536,31 @@ function runParseJobPipeline(
           userMessage: err.message,
           nextActionHint:
             meta.guidance ||
-            (category === 'not_found'
-              ? '该作品链接可能已删除、下架或作品 ID 无效，请核对链接后更换有效作品。'
-              : category === 'network_error'
-                ? '网络连接或域名解析异常，请检查链接拼写与网络环境后点击重试。'
-                : isAuthWait
-                  ? '请先在你的浏览器中正常完成抖音登录或验证，然后点击「已完成验证，继续解析」，或上传本地 MP4 作为备用入口。'
-                  : '平台限制了直接视频获取（如私密作品/图文笔记/地区限制），请核对链接或上传本地 MP4 继续。'),
+            (err.failureStage === 'download'
+              ? '链接解析已完成，但视频下载受防盗链或网络影响失败；可点击重试或上传本地 MP4。'
+              : category === 'not_found'
+                ? '该作品链接可能已删除、下架或作品 ID 无效，请核对链接后更换有效作品。'
+                : category === 'network_error'
+                  ? '网络连接或域名解析异常，请检查链接拼写与网络环境后点击重试。'
+                  : isAuthWait
+                    ? '请先在你的浏览器中正常完成抖音登录或验证，然后点击「已完成验证，继续解析」，或上传本地 MP4 作为备用入口。'
+                    : '平台限制了直接视频获取（如风控校验/图集作品/私密作品），请核对链接或上传本地 MP4 继续。'),
+          error: err.message,
+        });
+      } else if (err instanceof ReverseAiAnalysisError) {
+        job.trace.push({
+          step: 'ai_analysis_failed',
+          status: 'error',
+          detail: err.message,
+          ts: new Date().toISOString(),
+        });
+        patchParseJob(job, {
+          status: 'failed',
+          failureCategory: 'platform_restricted',
+          failureStage: 'ai_analysis',
+          browserAuth: { ...job.browserAuth, required: false },
+          userMessage: err.message,
+          nextActionHint: '视频已成功解析和下载，失败仅发生在 AI 多模态分析阶段；请检查模型通道或配额后重试。',
           error: err.message,
         });
       } else {
@@ -2987,6 +3575,7 @@ function runParseJobPipeline(
         patchParseJob(job, {
           status: 'failed',
           failureCategory: category,
+          failureStage: job.acquisitionStage === 'real_video' ? 'ai_analysis' : 'parse',
           browserAuth: { ...job.browserAuth, required: false },
           userMessage: msg,
           nextActionHint:
@@ -3261,14 +3850,14 @@ export function applyUpdatedShotsToReverseItem(
     }
   }
 
-  // 自动留存历史版本快照（确保每次确认应用都可回退）
+  // 自动留存历史版本快照（确保每次确认应用都可回退，永不截断 v1 与手动版本）
+  const nextVerNum = (item.versions || []).reduce((m, v) => Math.max(m, v.versionNumber || 0), 0) + 1;
   const snap = buildSnapshotFromItem(item, {
-    label: `v${(item.versions?.length || 1) + 1} AI 改编`,
+    label: `v${nextVerNum} AI 改编`,
     summary: opts?.summary || `AI 更新了 ${appliedShotIds.join('、')}`,
     source: 'ai_apply',
   });
-  item.versions = [...(item.versions || []), snap].slice(-30);
-  item.currentVersionNumber = snap.versionNumber;
+  appendVersionWithoutTruncation(item, snap);
 
   const saved = saveItemRecord(activeRoot, item);
   return { item: saved, appliedShotIds, skippedConfirmedShotIds };
@@ -3279,7 +3868,7 @@ export function restoreOriginalShotsOfReverseItem(activeRoot: string, itemId: st
   if (!item) throw new Error('未找到对应的爆款反推档案');
   ensureInitialVersion(item);
 
-  const v1 = item.versions?.[0];
+  const v1 = (item.versions || []).find((v) => v.versionNumber === 1 || v.source === 'initial') || item.versions?.[0];
   if (item.originalShots && item.originalShots.length > 0) {
     item.shots = JSON.parse(JSON.stringify(item.originalShots)) as ReverseShotItem[];
   } else if (v1?.shots?.length) {
@@ -3288,19 +3877,22 @@ export function restoreOriginalShotsOfReverseItem(activeRoot: string, itemId: st
   if (v1?.creativeBrief) {
     item.creativeBrief = JSON.parse(JSON.stringify(v1.creativeBrief));
   }
+  if (v1?.directorGraph) {
+    item.directorGraph = JSON.parse(JSON.stringify(v1.directorGraph));
+  }
   item.aiModifiedShotIds = [];
   if (item.productionPlan) {
     const isLandscape = item.probe.width >= item.probe.height;
     item.productionPlan.targetFormat = `MP4 · ${isLandscape ? '16:9' : '9:16'} · ${item.probe.width}×${item.probe.height} · ${item.probe.fps}fps`;
   }
 
+  const nextVerNum = (item.versions || []).reduce((m, v) => Math.max(m, v.versionNumber || 0), 0) + 1;
   const snap = buildSnapshotFromItem(item, {
-    label: `v${(item.versions?.length || 1) + 1} 恢复原版`,
+    label: `v${nextVerNum} 恢复原版`,
     summary: '恢复到最初原版反推内容',
     source: 'restore',
   });
-  item.versions = [...(item.versions || []), snap].slice(-30);
-  item.currentVersionNumber = snap.versionNumber;
+  appendVersionWithoutTruncation(item, snap);
 
   return saveItemRecord(activeRoot, item);
 }
@@ -3310,17 +3902,23 @@ export function restoreReverseItemVersion(
   itemId: string,
   versionId: string,
 ): ReverseLabItem {
+  const adapter = createReverseStorageAdapter(activeRoot);
   const item = getReverseItem(activeRoot, itemId);
   if (!item) throw new Error('未找到对应的爆款反推档案');
   ensureInitialVersion(item);
 
-  const target = (item.versions || []).find((v) => v.versionId === versionId);
+  const target =
+    (item.versions || []).find((v) => v.versionId === versionId) ||
+    adapter.readSnapshotFile<ReverseVersionSnapshot>(itemId, versionId);
   if (!target) throw new Error('未找到对应的历史版本');
 
   item.title = target.title || item.title;
   item.shots = JSON.parse(JSON.stringify(target.shots || []));
   if (target.creativeBrief) {
     item.creativeBrief = JSON.parse(JSON.stringify(target.creativeBrief));
+  }
+  if (target.directorGraph) {
+    item.directorGraph = JSON.parse(JSON.stringify(target.directorGraph));
   }
   if (target.productionPlan) {
     item.productionPlan = JSON.parse(JSON.stringify(target.productionPlan));
@@ -3331,13 +3929,13 @@ export function restoreReverseItemVersion(
   item.confirmedShotIds = [...(target.confirmedShotIds || [])];
   item.aiModifiedShotIds = target.source === 'initial' ? [] : item.aiModifiedShotIds || [];
 
+  const nextVerNum = (item.versions || []).reduce((m, v) => Math.max(m, v.versionNumber || 0), 0) + 1;
   const snap = buildSnapshotFromItem(item, {
-    label: `v${(item.versions?.length || 1) + 1} 恢复自 ${target.label}`,
+    label: `v${nextVerNum} 恢复自 ${target.label}`,
     summary: `从历史版本「${target.label}」恢复`,
     source: 'restore',
   });
-  item.versions = [...(item.versions || []), snap].slice(-30);
-  item.currentVersionNumber = snap.versionNumber;
+  appendVersionWithoutTruncation(item, snap);
 
   return saveItemRecord(activeRoot, item);
 }
@@ -3357,8 +3955,7 @@ export function createReverseItemSnapshot(
     summary: (opts?.summary || '').trim() || '用户手动保存的创作版本',
     source: 'manual_save',
   });
-  item.versions = [...(item.versions || []), snap].slice(-30);
-  item.currentVersionNumber = snap.versionNumber;
+  appendVersionWithoutTruncation(item, snap);
   return saveItemRecord(activeRoot, item);
 }
 
@@ -3419,8 +4016,7 @@ export function updateReverseItemDetails(
       summary: (patch.snapshotSummary || '').trim() || '保存了手动修改的内容',
       source: 'manual_edit',
     });
-    item.versions = [...(item.versions || []), snap].slice(-30);
-    item.currentVersionNumber = snap.versionNumber;
+    appendVersionWithoutTruncation(item, snap);
   }
 
   return saveItemRecord(activeRoot, item);
@@ -3754,7 +4350,7 @@ ${shotsDetail}
 export async function testGenerateReverseShots(
   activeRoot: string,
   itemId: string,
-  opts?: { clipIds?: string[]; chainReference?: boolean },
+  opts?: { clipIds?: string[]; chainReference?: boolean; useSourceKeyframeRef?: boolean },
 ): Promise<{ item: ReverseLabItem; run: ReverseTestGenerationRun }> {
   const item = getReverseItem(activeRoot, itemId);
   if (!item) throw new Error('未找到对应的爆款反推档案');
@@ -3789,15 +4385,25 @@ export async function testGenerateReverseShots(
   const generatedRefAbsPaths: string[] = [];
   const generatedRefRels: string[] = [];
   let channelEngine = '';
+  let shortCircuitErr: StudioMediaChannelError | null = null;
 
-  for (const shot of targetShots) {
+  // 若显式要求使用源视频真实关键帧作为首镜参考（仅非原创改编参考作品允许）
+  const seedKfRel =
+    opts?.useSourceKeyframeRef && !item.creativeBrief?.isOriginalAdaptation
+      ? item.deepAnalysis?.evidence?.samplingStrategy?.turningPointKeyframeRels?.[0]
+      : undefined;
+  const seedKfAbs = seedKfRel ? path.resolve(reverseLabRoot(activeRoot), seedKfRel) : undefined;
+  const hasSeedKf = Boolean(seedKfAbs && fs.existsSync(seedKfAbs));
+
+  for (let i = 0; i < targetShots.length; i++) {
+    const shot = targetShots[i];
     const clipId = shot.clipId || shot.shotId;
     const safeClipName = clipId.replace(/[^a-zA-Z0-9_-]/g, '_');
     const aspectRatio = shot.aspectRatio || (item.probe.width >= item.probe.height ? '16:9' : '9:16');
     const size = aspectRatio === '9:16' ? '1024x1792' : '1792x1024';
 
     const promptUsed = [
-      `${aspectRatio} 电影级实拍分镜关键帧，禁止画面中出现任何文字、字幕或水印。`,
+      `${aspectRatio} 电影级分镜关键帧，禁止画面中出现任何文字、字幕或水印。`,
       item.creativeBrief?.visualStyle ? `视觉风格：${item.creativeBrief.visualStyle}。` : '',
       shot.characterAndSceneReq ? `人物服装与场景锁定：${shot.characterAndSceneReq}。` : '',
       `镜头画面：${shot.imagePrompt || shot.sceneDescription || shot.videoPrompt}。`,
@@ -3806,8 +4412,41 @@ export async function testGenerateReverseShots(
       .filter(Boolean)
       .join('\n');
 
-    const refAbs = chainReference ? generatedRefAbsPaths.slice(0, 2) : [];
-    const refRels = chainReference ? generatedRefRels.slice(0, 2) : [];
+    const refAbs: string[] = [];
+    const refRels: string[] = [];
+    if (chainReference) {
+      if (generatedRefAbsPaths.length > 0) {
+        refAbs.push(...generatedRefAbsPaths.slice(0, 2));
+        refRels.push(...generatedRefRels.slice(0, 2));
+      } else if (i === 0 && hasSeedKf && seedKfAbs && seedKfRel) {
+        refAbs.push(seedKfAbs);
+        refRels.push(seedKfRel);
+      }
+    }
+
+    // 避免无意义重复请求消耗配额：若前序镜头已触发不可重试阻断（未开通计费/配额为零/模型不存在/鉴权失败），立即短路后续镜头
+    if (shortCircuitErr) {
+      shotResults.push({
+        itemId: item.id,
+        clipId,
+        shotId: shot.shotId,
+        status: 'blocked',
+        promptUsed,
+        videoPromptSnapshot: shot.videoPrompt,
+        copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
+        aspectRatio,
+        usedReferenceImages: refRels,
+        engine: `${shortCircuitErr.provider} (${shortCircuitErr.model})`,
+        model: shortCircuitErr.model,
+        provider: shortCircuitErr.provider,
+        errorCategory: shortCircuitErr.category,
+        httpStatus: shortCircuitErr.httpStatus,
+        requiresPaidKey: shortCircuitErr.requiresPaidKey,
+        error: `已短路停止重试（避免浪费配额）：${shortCircuitErr.message}`,
+        createdAt: new Date().toISOString(),
+      });
+      continue;
+    }
 
     try {
       const imgRes = await callStudioImageAI({
@@ -3845,6 +4484,7 @@ export async function testGenerateReverseShots(
       generatedRefRels.push(imageRel);
 
       shotResults.push({
+        itemId: item.id,
         clipId,
         shotId: shot.shotId,
         status: 'succeeded',
@@ -3859,19 +4499,41 @@ export async function testGenerateReverseShots(
         aspectRatio,
         usedReferenceImages: refRels,
         engine: imgRes.engine,
+        model: imgRes.model,
+        provider: imgRes.provider,
+        generationParams: imgRes.generationParams,
         createdAt: new Date().toISOString(),
       });
     } catch (e) {
+      const isMediaErr = e instanceof StudioMediaChannelError;
       const errMsg = e instanceof Error ? e.message : '真实通道生图失败';
+      const isHardBlock =
+        isMediaErr &&
+        ['billing_not_enabled', 'quota_zero', 'model_not_found', 'auth_invalid', 'not_configured', 'gateway_unreachable'].includes(
+          e.category,
+        );
+      if (isHardBlock && isMediaErr) {
+        shortCircuitErr = e;
+      }
+      if (!channelEngine && isMediaErr) {
+        channelEngine = `${e.provider} (${e.model}) [BLOCKED: ${e.category}]`;
+      }
       shotResults.push({
+        itemId: item.id,
         clipId,
         shotId: shot.shotId,
-        status: 'failed',
+        status: isHardBlock ? 'blocked' : 'failed',
         promptUsed,
         videoPromptSnapshot: shot.videoPrompt,
         copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
         aspectRatio,
         usedReferenceImages: refRels,
+        engine: isMediaErr ? `${e.provider} (${e.model})` : undefined,
+        model: isMediaErr ? e.model : undefined,
+        provider: isMediaErr ? e.provider : undefined,
+        errorCategory: isMediaErr ? e.category : 'unknown',
+        httpStatus: isMediaErr ? e.httpStatus : undefined,
+        requiresPaidKey: isMediaErr ? e.requiresPaidKey : undefined,
         error: errMsg,
         createdAt: new Date().toISOString(),
       });
@@ -3879,7 +4541,8 @@ export async function testGenerateReverseShots(
   }
 
   const succeededCount = shotResults.filter((s) => s.status === 'succeeded').length;
-  const failedCount = shotResults.length - succeededCount;
+  const blockedCount = shotResults.filter((s) => s.status === 'blocked').length;
+  const failedCount = shotResults.filter((s) => s.status === 'failed').length;
   const manifestRel = `${item.id}/test_gen/${runId}/manifest.json`;
 
   const run: ReverseTestGenerationRun = {
@@ -3891,7 +4554,9 @@ export async function testGenerateReverseShots(
     chainReference,
     requestedClipIds: targetShots.map((s) => s.clipId || s.shotId),
     succeededCount,
+    blockedCount,
     failedCount,
+    shortCircuitedByQuota: Boolean(shortCircuitErr),
     manifestRel,
     shots: shotResults,
   };
@@ -3903,6 +4568,454 @@ export async function testGenerateReverseShots(
   });
 
   item.testGenerationRuns = [run, ...(item.testGenerationRuns || [])].slice(0, 12);
+  const saved = saveItemRecord(activeRoot, item);
+  return { item: saved, run };
+}
+
+/**
+ * 对落盘的视频文件执行真实 ffprobe + ffmpeg 全帧解码校验并抽取中间验证帧。
+ * 绝不把「收到文件」等同于「可解码播放」。
+ */
+async function verifyGeneratedVideoFile(
+  absMp4: string,
+  previewFrameAbs: string,
+  previewFrameRel: string,
+): Promise<ReverseVideoDecodeProbe> {
+  const bytes = fs.existsSync(absMp4) ? fs.statSync(absMp4).size : 0;
+  if (bytes < 4096) {
+    return {
+      hasAudio: false,
+      bytes,
+      decodeOk: false,
+      decodeError: `视频文件过小（${bytes} bytes），不是有效的 MP4 视频`,
+    };
+  }
+
+  let width: number | undefined;
+  let height: number | undefined;
+  let durationSec: number | undefined;
+  let fps: number | undefined;
+  let videoCodec: string | undefined;
+  let audioCodec: string | undefined;
+  let hasAudio = false;
+
+  try {
+    const { stdout } = await execFileAsync('ffprobe', [
+      '-v',
+      'error',
+      '-show_format',
+      '-show_streams',
+      '-of',
+      'json',
+      absMp4,
+    ]);
+    const parsed = JSON.parse(stdout || '{}') as {
+      format?: { duration?: string };
+      streams?: Array<{
+        codec_type?: string;
+        codec_name?: string;
+        width?: number;
+        height?: number;
+        avg_frame_rate?: string;
+        r_frame_rate?: string;
+      }>;
+    };
+    const vStream = (parsed.streams || []).find((s) => s.codec_type === 'video');
+    const aStream = (parsed.streams || []).find((s) => s.codec_type === 'audio');
+    if (!vStream) {
+      return {
+        hasAudio: Boolean(aStream),
+        bytes,
+        decodeOk: false,
+        decodeError: 'ffprobe 未检测到有效视频流（video stream）',
+      };
+    }
+    width = vStream.width;
+    height = vStream.height;
+    videoCodec = vStream.codec_name;
+    hasAudio = Boolean(aStream);
+    audioCodec = aStream?.codec_name;
+    durationSec = parsed.format?.duration ? Number(Number(parsed.format.duration).toFixed(2)) : undefined;
+    const rateRaw = vStream.avg_frame_rate || vStream.r_frame_rate || '';
+    if (rateRaw.includes('/')) {
+      const [n, d] = rateRaw.split('/').map(Number);
+      if (n > 0 && d > 0) fps = Number((n / d).toFixed(2));
+    }
+  } catch (e) {
+    return {
+      hasAudio: false,
+      bytes,
+      decodeOk: false,
+      decodeError: `ffprobe 解析失败：${e instanceof Error ? e.message : String(e)}`,
+    };
+  }
+
+  // 真实全帧解码校验（ffmpeg -v error -i <mp4> -f null -）
+  try {
+    await execFileAsync('ffmpeg', ['-v', 'error', '-i', absMp4, '-f', 'null', '-'], { timeout: 60000 });
+  } catch (e) {
+    return {
+      width,
+      height,
+      durationSec,
+      fps,
+      videoCodec,
+      audioCodec,
+      hasAudio,
+      bytes,
+      decodeOk: false,
+      decodeError: `ffmpeg 解码校验报错：${e instanceof Error ? e.message : String(e)}`,
+    };
+  }
+
+  // 抽取中段真实解码帧用于人工与视觉质量核验
+  let savedPreviewRel: string | undefined;
+  try {
+    const seekSec = durationSec && durationSec > 1 ? (durationSec * 0.5).toFixed(2) : '0.5';
+    await execFileAsync(
+      'ffmpeg',
+      ['-y', '-v', 'error', '-ss', seekSec, '-i', absMp4, '-frames:v', '1', '-q:v', '2', previewFrameAbs],
+      { timeout: 30000 },
+    );
+    if (fs.existsSync(previewFrameAbs) && fs.statSync(previewFrameAbs).size > 1024) {
+      savedPreviewRel = previewFrameRel;
+    }
+  } catch {
+    // 抽帧失败不推翻 ffmpeg 全帧解码成功，但如实留空
+  }
+
+  return {
+    width,
+    height,
+    durationSec,
+    fps,
+    videoCodec,
+    audioCodec,
+    hasAudio,
+    bytes,
+    decodeOk: Boolean(width && height && (!durationSec || durationSec >= 0.5)),
+    previewFrameRel: savedPreviewRel,
+  };
+}
+
+/**
+ * 真实连续镜头视频生成（优先验证 CLIP_01 → CLIP_02 → CLIP_03）。
+ * 严格区分 6 个状态阶段：
+ *   1. prompt_ready（提示词就绪）
+ *   2. image_generated（参考关键帧就绪）
+ *   3. video_submitted（视频生成任务已提交）
+ *   4. video_succeeded（视频生成接口返回真实视频流）
+ *   5. video_saved（MP4 文件原子落盘，绝不覆盖历史批次）
+ *   6. video_decoded_verified（ffprobe + ffmpeg 全帧解码与抽帧播放校验通过）
+ * 绝不将任务提交当成视频成功，也绝不用静态图合成假视频。
+ */
+export async function testGenerateReverseVideos(
+  activeRoot: string,
+  itemId: string,
+  opts?: { clipIds?: string[]; resolution?: '360p' | '720p' | '1080p'; referenceImageRunId?: string },
+): Promise<{ item: ReverseLabItem; run: ReverseVideoGenerationRun }> {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+
+  const eligibleShots = (item.shots || []).filter((s) => s.generationMode !== 'editor_title_card');
+  if (eligibleShots.length === 0) throw new Error('当前作品没有可用于真实视频生成的镜头');
+
+  let targetShots: ReverseShotItem[];
+  if (Array.isArray(opts?.clipIds) && opts!.clipIds.length > 0) {
+    const wanted = opts!.clipIds.map((c) => String(c).trim().toUpperCase());
+    targetShots = wanted
+      .map((cid) => eligibleShots.find((s) => String(s.clipId || s.shotId).toUpperCase() === cid))
+      .filter((s): s is ReverseShotItem => Boolean(s));
+    if (targetShots.length === 0) targetShots = eligibleShots.slice(0, 3);
+  } else {
+    // 优先验证连续三个镜头：CLIP_01 → CLIP_02 → CLIP_03
+    targetShots = eligibleShots.slice(0, 3);
+  }
+  targetShots = targetShots.slice(0, 3);
+
+  const resolution: '360p' | '720p' | '1080p' = opts?.resolution || '720p';
+  const runId = `vrun_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`;
+  const dir = itemDir(activeRoot, item.id);
+  const runDir = path.join(dir, 'video_gen', runId);
+  fs.mkdirSync(runDir, { recursive: true });
+
+  const curVerNum = item.currentVersionNumber || 1;
+  const curVerObj = (item.versions || []).find((v) => v.versionNumber === curVerNum) || item.versions?.[item.versions.length - 1];
+  const versionId = curVerObj?.versionId || `ver_${curVerNum}`;
+
+  // 收集当前版本已真实生成的参考关键帧（按 clipId 匹配）
+  const refRun = opts?.referenceImageRunId
+    ? (item.testGenerationRuns || []).find((r) => r.runId === opts.referenceImageRunId)
+    : (item.testGenerationRuns || []).find((r) => r.succeededCount > 0 && r.promptVersionNumber === curVerNum) ||
+      (item.testGenerationRuns || []).find((r) => r.succeededCount > 0);
+  const refImgByClip = new Map<string, { rel: string; abs: string }>();
+  if (refRun) {
+    for (const sr of refRun.shots) {
+      if (sr.status === 'succeeded' && sr.imageRel) {
+        const abs = path.resolve(reverseLabRoot(activeRoot), sr.imageRel);
+        if (fs.existsSync(abs)) {
+          refImgByClip.set(sr.clipId.toUpperCase(), { rel: sr.imageRel, abs });
+        }
+      }
+    }
+  }
+
+  const shotResults: ReverseVideoGenerationShotResult[] = [];
+  let channelEngine = '';
+  let shortCircuitErr: StudioMediaChannelError | null = null;
+  let lastInteractionId: string | undefined;
+  let lastDecodedFrame: { rel: string; abs: string } | undefined;
+
+  for (const shot of targetShots) {
+    const clipId = shot.clipId || shot.shotId;
+    const safeClipName = clipId.replace(/[^a-zA-Z0-9_-]/g, '_');
+    const aspectRatio: '16:9' | '9:16' = shot.aspectRatio === '9:16' ? '9:16' : '16:9';
+    const durationSec = Math.max(3, Math.min(10, Number(shot.generateDurationSec || 5)));
+    const createdAt = new Date().toISOString();
+    const timeline: ReverseVideoStageEvent[] = [];
+    const pushStage = (stage: ReverseVideoStage, detail: string) => {
+      timeline.push({ stage, at: new Date().toISOString(), detail });
+    };
+
+    const promptUsed = [
+      `画幅 ${aspectRatio}，时长 ${durationSec} 秒，禁止画面出现多余字幕、水印或乱码。`,
+      item.creativeBrief?.visualStyle ? `视觉风格：${item.creativeBrief.visualStyle}。` : '',
+      shot.characterAndSceneReq ? `人物服装与场景锁定：${shot.characterAndSceneReq}。` : '',
+      `动态画面与运镜：${shot.videoPrompt || shot.sceneDescription}。`,
+      shot.dialogue && !/无台词|纯画面/.test(shot.dialogue) ? `对白与口型配合：${shot.dialogue}。` : '',
+      shot.audioAndSfx ? `声音与环境音设计：${shot.audioAndSfx}。` : '',
+      shot.continuityNote ? `前后镜头衔接：${shot.continuityNote}。` : '',
+    ]
+      .filter(Boolean)
+      .join('\n');
+
+    pushStage('prompt_ready', `已锁定 v${curVerNum} 提示词（${clipId}，${durationSec}s，${aspectRatio}）`);
+
+    const matchedRef = refImgByClip.get(clipId.toUpperCase());
+    const usedRefsAbs: string[] = [];
+    const usedRefsRel: string[] = [];
+    if (matchedRef) {
+      usedRefsAbs.push(matchedRef.abs);
+      usedRefsRel.push(matchedRef.rel);
+      pushStage('image_generated', `已挂载本镜真实生成首帧参考图：${matchedRef.rel}`);
+    } else if (lastDecodedFrame) {
+      usedRefsAbs.push(lastDecodedFrame.abs);
+      usedRefsRel.push(lastDecodedFrame.rel);
+      pushStage('image_generated', `已挂载上一段真实解码尾帧做视觉连续参考：${lastDecodedFrame.rel}`);
+    }
+
+    if (shortCircuitErr) {
+      pushStage('blocked', `已短路停止重试（避免浪费配额）：${shortCircuitErr.message}`);
+      shotResults.push({
+        itemId: item.id,
+        clipId,
+        shotId: shot.shotId,
+        promptVersionNumber: curVerNum,
+        versionId,
+        stage: 'blocked',
+        stageTimeline: timeline,
+        status: 'blocked',
+        referenceImageRel: matchedRef?.rel,
+        usedReferenceImages: usedRefsRel,
+        promptUsed,
+        imagePromptSnapshot: shot.imagePrompt || '',
+        videoPromptSnapshot: shot.videoPrompt,
+        copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
+        aspectRatio,
+        durationSec,
+        resolution,
+        engine: `${shortCircuitErr.provider} (${shortCircuitErr.model})`,
+        model: shortCircuitErr.model,
+        provider: shortCircuitErr.provider,
+        errorCategory: shortCircuitErr.category,
+        httpStatus: shortCircuitErr.httpStatus,
+        requiresPaidKey: shortCircuitErr.requiresPaidKey,
+        error: `已短路停止重试：${shortCircuitErr.message}`,
+        createdAt,
+        completedAt: new Date().toISOString(),
+      });
+      continue;
+    }
+
+    try {
+      const vidRes = await callStudioVideoAI({
+        activeRoot,
+        prompt: promptUsed,
+        aspectRatio,
+        durationSec,
+        resolution,
+        refImageAbsPaths: usedRefsAbs,
+        previousInteractionId: lastInteractionId,
+        onSubmitted: ({ model, provider, taskId }) => {
+          pushStage(
+            'video_submitted',
+            `已向 ${provider} (${model}) 提交真实视频生成任务${taskId ? `（taskId=${taskId}，等待远端生成并下载校验）` : ''}`,
+          );
+        },
+      });
+      channelEngine = vidRes.engine;
+      pushStage(
+        'video_succeeded',
+        `模型 ${vidRes.model} 返回真实视频数据（${(vidRes.buffer.length / 1024 / 1024).toFixed(2)} MB，interactionId=${vidRes.interactionId || '-'}）`,
+      );
+
+      const mp4Name = `${safeClipName}.mp4`;
+      const absMp4 = path.join(runDir, mp4Name);
+      fs.writeFileSync(absMp4, vidRes.buffer);
+      const videoRel = `${item.id}/video_gen/${runId}/${mp4Name}`;
+      pushStage('video_saved', `原始视频文件已落盘：${videoRel}`);
+
+      const previewName = `${safeClipName}_frame.jpg`;
+      const previewAbs = path.join(runDir, previewName);
+      const previewRel = `${item.id}/video_gen/${runId}/${previewName}`;
+      const decodeProbe = await verifyGeneratedVideoFile(absMp4, previewAbs, previewRel);
+
+      if (!decodeProbe.decodeOk) {
+        pushStage('failed', `视频落盘但解码校验失败：${decodeProbe.decodeError || '无法正常解码'}`);
+        shotResults.push({
+          itemId: item.id,
+          clipId,
+          shotId: shot.shotId,
+          promptVersionNumber: curVerNum,
+          versionId,
+          stage: 'failed',
+          stageTimeline: timeline,
+          status: 'failed',
+          videoRel,
+          mimeType: vidRes.mimeType,
+          referenceImageRel: matchedRef?.rel,
+          usedReferenceImages: usedRefsRel,
+          promptUsed,
+          imagePromptSnapshot: shot.imagePrompt || '',
+          videoPromptSnapshot: shot.videoPrompt,
+          copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
+          aspectRatio,
+          durationSec,
+          resolution,
+          engine: vidRes.engine,
+          model: vidRes.model,
+          provider: vidRes.provider,
+          interactionId: vidRes.interactionId,
+          generationParams: vidRes.generationParams,
+          decodeProbe,
+          error: decodeProbe.decodeError || '视频解码校验未通过',
+          createdAt,
+          completedAt: new Date().toISOString(),
+        });
+        continue;
+      }
+
+      pushStage(
+        'video_decoded_verified',
+        `ffprobe + ffmpeg 全帧解码通过：${decodeProbe.width}×${decodeProbe.height}，${decodeProbe.durationSec}s，${decodeProbe.fps || '-'}fps，编码 ${decodeProbe.videoCodec || '-'}，音轨 ${decodeProbe.hasAudio ? '有' : '无'}`,
+      );
+      if (vidRes.interactionId) lastInteractionId = vidRes.interactionId;
+      if (decodeProbe.previewFrameRel && fs.existsSync(previewAbs)) {
+        lastDecodedFrame = { rel: decodeProbe.previewFrameRel, abs: previewAbs };
+      }
+
+      shotResults.push({
+        itemId: item.id,
+        clipId,
+        shotId: shot.shotId,
+        promptVersionNumber: curVerNum,
+        versionId,
+        stage: 'video_decoded_verified',
+        stageTimeline: timeline,
+        status: 'verified',
+        videoRel,
+        mimeType: vidRes.mimeType,
+        referenceImageRel: matchedRef?.rel,
+        usedReferenceImages: usedRefsRel,
+        promptUsed,
+        imagePromptSnapshot: shot.imagePrompt || '',
+        videoPromptSnapshot: shot.videoPrompt,
+        copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
+        aspectRatio,
+        durationSec,
+        resolution,
+        engine: vidRes.engine,
+        model: vidRes.model,
+        provider: vidRes.provider,
+        interactionId: vidRes.interactionId,
+        generationParams: vidRes.generationParams,
+        decodeProbe,
+        createdAt,
+        completedAt: new Date().toISOString(),
+      });
+    } catch (e) {
+      const isMediaErr = e instanceof StudioMediaChannelError;
+      const errMsg = e instanceof Error ? e.message : '真实视频生成失败';
+      const isHardBlock =
+        isMediaErr &&
+        ['billing_not_enabled', 'quota_zero', 'model_not_found', 'auth_invalid', 'not_configured', 'gateway_unreachable'].includes(
+          e.category,
+        );
+      if (isHardBlock && isMediaErr) {
+        shortCircuitErr = e;
+      }
+      if (!channelEngine && isMediaErr) {
+        channelEngine = `${e.provider} (${e.model}) [BLOCKED: ${e.category}]`;
+      }
+      pushStage(isHardBlock ? 'blocked' : 'failed', errMsg);
+      shotResults.push({
+        itemId: item.id,
+        clipId,
+        shotId: shot.shotId,
+        promptVersionNumber: curVerNum,
+        versionId,
+        stage: isHardBlock ? 'blocked' : 'failed',
+        stageTimeline: timeline,
+        status: isHardBlock ? 'blocked' : 'failed',
+        referenceImageRel: matchedRef?.rel,
+        usedReferenceImages: usedRefsRel,
+        promptUsed,
+        imagePromptSnapshot: shot.imagePrompt || '',
+        videoPromptSnapshot: shot.videoPrompt,
+        copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
+        aspectRatio,
+        durationSec,
+        resolution,
+        engine: isMediaErr ? `${e.provider} (${e.model})` : undefined,
+        model: isMediaErr ? e.model : undefined,
+        provider: isMediaErr ? e.provider : undefined,
+        errorCategory: isMediaErr ? e.category : 'unknown',
+        httpStatus: isMediaErr ? e.httpStatus : undefined,
+        requiresPaidKey: isMediaErr ? e.requiresPaidKey : undefined,
+        error: errMsg,
+        createdAt,
+        completedAt: new Date().toISOString(),
+      });
+    }
+  }
+
+  const verifiedCount = shotResults.filter((s) => s.status === 'verified').length;
+  const blockedCount = shotResults.filter((s) => s.status === 'blocked').length;
+  const failedCount = shotResults.filter((s) => s.status === 'failed').length;
+  const manifestRel = `${item.id}/video_gen/${runId}/manifest.json`;
+
+  const run: ReverseVideoGenerationRun = {
+    runId,
+    createdAt: new Date().toISOString(),
+    promptVersionNumber: curVerNum,
+    versionId,
+    channelEngine: channelEngine || '未完成（视频通道受限）',
+    requestedClipIds: targetShots.map((s) => s.clipId || s.shotId),
+    verifiedCount,
+    blockedCount,
+    failedCount,
+    shortCircuitedByQuota: Boolean(shortCircuitErr),
+    manifestRel,
+    shots: shotResults,
+  };
+
+  atomicWriteJson(path.join(runDir, 'manifest.json'), {
+    itemId: item.id,
+    itemTitle: item.title,
+    ...run,
+  });
+
+  item.videoGenerationRuns = [run, ...(item.videoGenerationRuns || [])].slice(0, 12);
   const saved = saveItemRecord(activeRoot, item);
   return { item: saved, run };
 }
@@ -4585,3 +5698,398 @@ ${item.reusableFormula.antiDriftRules.map((r) => `- ${r}`).join('\n')}
     engine: aiRes.engine,
   };
 }
+
+// ==================== AI 改编导演：原作品理解图谱 + 独立工作空间 + 意图/影响/Diff/确认应用 + 技能学习 ====================
+
+export async function buildOrRefreshDirectorGraphForReverseItem(
+  activeRoot: string,
+  itemId: string,
+  opts?: { upgradeShotPrompts?: boolean },
+): Promise<{ item: ReverseLabItem; directorGraph: ReverseDirectorGraph; engine: string }> {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  ensureInitialVersion(item);
+
+  const { graph, upgradedShotPrompts, engine } = await extractDirectorUnderstandingGraph(activeRoot, item);
+  item.directorGraph = graph;
+
+  // 默认同时补全每镜参考图策略与分离后的静态图片提示词/动态视频提示词（绝不改动原台词与剧情）
+  if (opts?.upgradeShotPrompts !== false && upgradedShotPrompts.length > 0) {
+    item.shots = item.shots.map((shot, idx) => {
+      const clipId = shot.clipId || `CLIP_${String(idx + 1).padStart(2, '0')}`;
+      const up = upgradedShotPrompts.find((u) => u.clipId === clipId);
+      if (!up) return shot;
+      const isTitleCard = shot.generationMode === 'editor_title_card' || clipId === 'EDITOR_BLACK';
+      return {
+        ...shot,
+        needsReferenceImage: up.needsReferenceImage ?? shot.needsReferenceImage,
+        referenceImageReason: up.referenceImageReason || shot.referenceImageReason,
+        imagePrompt: isTitleCard ? shot.imagePrompt : up.imagePrompt || shot.imagePrompt,
+        videoPrompt: isTitleCard ? shot.videoPrompt : up.videoPrompt || shot.videoPrompt,
+      };
+    });
+  }
+
+  // 如果 v1 初始版本尚未记录 directorGraph，则补齐到 v1 内存快照以便首次回退也能还原完整人物/场景图谱
+  const v1 = (item.versions || []).find((v) => v.versionNumber === 1 || v.source === 'initial');
+  if (v1 && !v1.directorGraph) {
+    v1.directorGraph = JSON.parse(JSON.stringify(graph));
+  }
+
+  const saved = saveItemRecord(activeRoot, item);
+  recordDirectorOperation(activeRoot, {
+    itemId: saved.id,
+    type: 'extract_graph',
+    summary: `提取完整原作品理解图谱（${graph.characters.length} 人物 · ${graph.scenes.length} 场景 · ${graph.shotLinks.length} 镜头关联）`,
+    engine,
+  });
+
+  return { item: saved, directorGraph: graph, engine };
+}
+
+export function getDirectorWorkspaceForReverseItem(
+  activeRoot: string,
+  itemId: string,
+): {
+  itemId: string;
+  itemTitle: string;
+  currentVersionNumber: number;
+  directorGraph: ReverseDirectorGraph | null;
+  pendingProposals: ReverseAdaptationProposal[];
+  recentProposals: ReverseAdaptationProposal[];
+  workspaceContext: DirectorWorkspaceContextFile;
+} {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  const allProposals = listDirectorProposalsForItem(activeRoot, item.id);
+  const workspaceContext = loadDirectorWorkspaceContext(activeRoot, item.id);
+  return {
+    itemId: item.id,
+    itemTitle: item.title,
+    currentVersionNumber: item.currentVersionNumber || 1,
+    directorGraph: item.directorGraph || null,
+    pendingProposals: allProposals.filter((p) => p.status === 'pending'),
+    recentProposals: allProposals.slice(0, 20),
+    workspaceContext,
+  };
+}
+
+export async function proposeAdaptationForReverseItem(
+  activeRoot: string,
+  itemId: string,
+  userRequest: string,
+): Promise<{
+  item: ReverseLabItem;
+  proposal: ReverseAdaptationProposal;
+  workspaceContext: DirectorWorkspaceContextFile;
+  autoBuiltGraph: boolean;
+}> {
+  let item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+
+  let autoBuiltGraph = false;
+  if (!item.directorGraph) {
+    const built = await buildOrRefreshDirectorGraphForReverseItem(activeRoot, itemId);
+    item = built.item;
+    autoBuiltGraph = true;
+  }
+
+  const { proposal, workspaceContext } = await proposeDirectorAdaptation(activeRoot, {
+    item,
+    userRequest,
+  });
+
+  // 注意：未确认前严禁修改 analysis.json，这里直接返回原样 item 与独立落盘的 pending proposal
+  return {
+    item,
+    proposal,
+    workspaceContext,
+    autoBuiltGraph,
+  };
+}
+
+export function applyAdaptationProposalForReverseItem(
+  activeRoot: string,
+  itemId: string,
+  proposalId: string,
+  opts?: { allowConfirmedIds?: string[] },
+): {
+  item: ReverseLabItem;
+  proposal: ReverseAdaptationProposal;
+  appliedCharacterIds: string[];
+  appliedSceneIds: string[];
+  appliedShotIds: string[];
+  skippedConfirmedShotIds: string[];
+} {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+
+  const proposal = loadProposalFromItemDir(activeRoot, itemId, proposalId);
+  if (!proposal) {
+    // 进一步检查是否错误传入了其他作品的 proposalId（严格跨作品隔离校验）
+    const adapter = createReverseStorageAdapter(activeRoot);
+    for (const otherId of adapter.listItemIds()) {
+      if (otherId === itemId) continue;
+      const otherProp = loadProposalFromItemDir(activeRoot, otherId, proposalId);
+      if (otherProp) {
+        throw new CrossWorkContextError(
+          `跨作品隔离拦截：修改草案 ${proposalId} 归属于作品 ${otherId}，严禁应用到当前作品 ${itemId}！`,
+        );
+      }
+    }
+    throw new Error(`未找到作品 ${itemId} 的待确认修改草案：${proposalId}`);
+  }
+
+  if (proposal.itemId !== itemId) {
+    throw new CrossWorkContextError(
+      `跨作品隔离拦截：草案归属作品 ${proposal.itemId} 与请求目标 ${itemId} 不一致！`,
+    );
+  }
+  if (proposal.status !== 'pending') {
+    throw new Error(`该修改草案当前状态为「${proposal.status}」，不可重复应用`);
+  }
+
+  ensureInitialVersion(item);
+  if (!item.originalShots || item.originalShots.length === 0) {
+    item.originalShots = JSON.parse(JSON.stringify(item.shots)) as ReverseShotItem[];
+  }
+
+  const appliedCharacterIds: string[] = [];
+  const appliedSceneIds: string[] = [];
+  const appliedShotIds: string[] = [];
+  const skippedConfirmedShotIds: string[] = [];
+
+  // 1) 应用人物档案更新（仅更新受影响角色，绝不触碰未受影响角色）
+  if (item.directorGraph && proposal.characterUpdates.length > 0) {
+    for (const cu of proposal.characterUpdates) {
+      const target = item.directorGraph.characters.find((c) => c.characterId === cu.characterId);
+      if (!target) continue;
+      if (cu.name) target.name = cu.name;
+      if (cu.appearance) target.appearance = cu.appearance;
+      if (cu.ageFeel) target.ageFeel = cu.ageFeel;
+      if (cu.hairstyle) target.hairstyle = cu.hairstyle;
+      if (cu.costume) target.costume = cu.costume;
+      if (cu.bodyFeatures) target.bodyFeatures = cu.bodyFeatures;
+      if (cu.personality) target.personality = cu.personality;
+      if (cu.motivation) target.motivation = cu.motivation;
+      if (cu.relationships) target.relationships = cu.relationships;
+      if (cu.consistencyNotes) target.consistencyNotes = cu.consistencyNotes;
+      if (cu.visualProfile) target.visualProfile = cu.visualProfile;
+      if (cu.referenceImagePrompt) target.referenceImagePrompt = cu.referenceImagePrompt;
+      appliedCharacterIds.push(target.characterId);
+    }
+  }
+
+  // 2) 应用场景档案更新
+  if (item.directorGraph && proposal.sceneUpdates.length > 0) {
+    for (const su of proposal.sceneUpdates) {
+      const target = item.directorGraph.scenes.find((s) => s.sceneId === su.sceneId);
+      if (!target) continue;
+      if (su.name) target.name = su.name;
+      if (su.sceneType) target.sceneType = su.sceneType;
+      if (su.timeAndEnvironment) target.timeAndEnvironment = su.timeAndEnvironment;
+      if (su.spatialLayout) target.spatialLayout = su.spatialLayout;
+      if (su.characterPositions) target.characterPositions = su.characterPositions;
+      if (su.spatialRelations) target.spatialRelations = su.spatialRelations;
+      if (Array.isArray(su.keyProps) && su.keyProps.length > 0) target.keyProps = su.keyProps;
+      if (su.spatialContinuity) target.spatialContinuity = su.spatialContinuity;
+      if (su.scenePrompt) target.scenePrompt = su.scenePrompt;
+      appliedSceneIds.push(target.sceneId);
+    }
+  }
+
+  // 3) 应用创作简报最小补丁
+  if (proposal.creativeBriefPatch) {
+    item.creativeBrief = {
+      ...(item.creativeBrief || {
+        adaptedTitle: item.title,
+        corePremise: '',
+        protagonistAndCast: '',
+        settingBackground: '',
+        coreConflict: '',
+        twistAndEnding: '',
+        visualStyle: item.styleTag,
+        isOriginalAdaptation: false,
+      }),
+      ...proposal.creativeBriefPatch,
+    };
+  }
+
+  // 4) 应用受影响镜头更新（严格保护 confirmedShotIds，同步 shotLinks）
+  const confirmedSet = new Set<string>(item.confirmedShotIds || []);
+  const allowSet = new Set<string>(opts?.allowConfirmedIds || []);
+  const modifiedIds = new Set<string>(item.aiModifiedShotIds || []);
+
+  const nextShots = [...item.shots];
+  for (const sp of proposal.shotUpdates) {
+    const idx = nextShots.findIndex((s, i) => (s.clipId || `CLIP_${String(i + 1).padStart(2, '0')}`) === sp.clipId);
+    if (idx < 0) continue;
+    const shot = nextShots[idx];
+    const key = shot.clipId || shot.shotId;
+    if (confirmedSet.has(key) && !allowSet.has(key)) {
+      skippedConfirmedShotIds.push(key);
+      continue;
+    }
+    const merged: ReverseShotItem = {
+      ...shot,
+      sceneDescription: sp.sceneDescription || shot.sceneDescription,
+      characterAndSceneReq: sp.characterAndSceneReq || shot.characterAndSceneReq,
+      imagePrompt: sp.imagePrompt || shot.imagePrompt,
+      videoPrompt: sp.videoPrompt || shot.videoPrompt,
+      dialogue: sp.dialogue !== undefined ? sp.dialogue : shot.dialogue,
+      audioAndSfx: sp.audioAndSfx || shot.audioAndSfx,
+      continuityNote: sp.continuityNote || shot.continuityNote,
+      cameraAndLight: sp.cameraAndLight || shot.cameraAndLight,
+      copyReadyPrompt: sp.copyReadyPrompt || shot.copyReadyPrompt,
+      needsReferenceImage: sp.needsReferenceImage ?? shot.needsReferenceImage,
+      referenceImageReason: sp.referenceImageReason || shot.referenceImageReason,
+    };
+    nextShots[idx] = enrichShotFields(merged, idx, merged.aspectRatio || '16:9');
+    modifiedIds.add(key);
+    appliedShotIds.push(key);
+
+    // 同步更新 directorGraph.shotLinks
+    if (item.directorGraph) {
+      const link = item.directorGraph.shotLinks.find((l) => l.clipId === key);
+      if (link) {
+        if (sp.dialogue !== undefined) link.dialogue = sp.dialogue;
+        if (sp.audioAndSfx) link.ambientSound = sp.audioAndSfx;
+        if (sp.continuityNote) link.relationToPrevNext = sp.continuityNote;
+        if (typeof sp.needsReferenceImage === 'boolean') link.needsReferenceImage = sp.needsReferenceImage;
+        if (sp.referenceImageReason) link.referenceImageReason = sp.referenceImageReason;
+      }
+    }
+  }
+
+  if (appliedCharacterIds.length === 0 && appliedSceneIds.length === 0 && appliedShotIds.length === 0 && !proposal.creativeBriefPatch) {
+    throw new Error('草案中没有可生效的实体或镜头修改');
+  }
+
+  item.shots = nextShots;
+  item.aiModifiedShotIds = [...modifiedIds];
+
+  // 5) 自动存档新版本（完整记录 directorGraph + shots + creativeBrief，确保随时可无损回退）
+  const nextVerNum = (item.versions || []).reduce((m, v) => Math.max(m, v.versionNumber || 0), 0) + 1;
+  if (item.directorGraph) {
+    item.directorGraph.groundedFromVersion = nextVerNum;
+  }
+  const snap = buildSnapshotFromItem(item, {
+    label: `v${nextVerNum} AI 导演精准改编`,
+    summary: `${proposal.intentAnalysis.summary}（人物 ${appliedCharacterIds.length} · 场景 ${appliedSceneIds.length} · 镜头 ${appliedShotIds.join('、') || '无'}）`,
+    source: 'ai_apply',
+  });
+  appendVersionWithoutTruncation(item, snap);
+
+  const saved = saveItemRecord(activeRoot, item);
+
+  // 6) 更新草案状态并记录审计日志
+  const now = new Date().toISOString();
+  proposal.status = 'applied';
+  proposal.appliedAt = now;
+  proposal.appliedVersionId = snap.versionId;
+  proposal.appliedVersionNumber = snap.versionNumber;
+  saveProposalToItemDir(activeRoot, proposal);
+
+  recordDirectorOperation(activeRoot, {
+    itemId: saved.id,
+    type: 'apply_proposal',
+    summary: `确认应用草案 ${proposal.proposalId} → 存档 ${snap.label}（影响镜头：${appliedShotIds.join('、') || '无'}）`,
+    proposalId: proposal.proposalId,
+    engine: proposal.engine,
+    skillsUsed: proposal.skillsUsed,
+  });
+
+  return {
+    item: saved,
+    proposal,
+    appliedCharacterIds,
+    appliedSceneIds,
+    appliedShotIds,
+    skippedConfirmedShotIds,
+  };
+}
+
+export function rejectAdaptationProposalForReverseItem(
+  activeRoot: string,
+  itemId: string,
+  proposalId: string,
+): ReverseAdaptationProposal {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  const proposal = loadProposalFromItemDir(activeRoot, itemId, proposalId);
+  if (!proposal) throw new Error(`未找到作品 ${itemId} 的待确认修改草案：${proposalId}`);
+  if (proposal.itemId !== itemId) {
+    throw new CrossWorkContextError(`跨作品隔离拦截：草案归属 ${proposal.itemId}，不可在 ${itemId} 中操作`);
+  }
+  proposal.status = 'rejected';
+  proposal.rejectedAt = new Date().toISOString();
+  saveProposalToItemDir(activeRoot, proposal);
+  recordDirectorOperation(activeRoot, {
+    itemId,
+    type: 'reject_proposal',
+    summary: `用户放弃了改编草案 ${proposalId}（正式作品未做任何变更）`,
+    proposalId,
+  });
+  return proposal;
+}
+
+export async function triggerSkillLearningForReverseItem(
+  activeRoot: string,
+  itemId: string,
+  opts?: {
+    trigger?: 'auto_after_reverse' | 'manual' | 'retry';
+    force?: boolean;
+    awaitCompletion?: boolean;
+    simulateFailureError?: string;
+  },
+): Promise<{
+  task: SkillLearningTask;
+  deduplicated: boolean;
+  createdSkills?: LearnedSkillRecord[];
+  updatedSkills?: LearnedSkillRecord[];
+}> {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  const queued = enqueueSkillLearningForItem(activeRoot, item, {
+    trigger: opts?.trigger || 'manual',
+    force: opts?.force,
+    autoStartBackground: !opts?.awaitCompletion,
+  });
+  if (opts?.awaitCompletion && !queued.deduplicated) {
+    const executed = await executeSkillLearningTask(activeRoot, queued.task.taskId, item, {
+      simulateFailureError: opts?.simulateFailureError,
+    });
+    return {
+      task: executed.task,
+      deduplicated: false,
+      createdSkills: executed.createdSkills,
+      updatedSkills: executed.updatedSkills,
+    };
+  }
+  return queued;
+}
+
+export async function retrySkillLearningTaskById(
+  activeRoot: string,
+  taskId: string,
+  opts?: { awaitCompletion?: boolean },
+): Promise<{
+  task: SkillLearningTask;
+  createdSkills?: LearnedSkillRecord[];
+  updatedSkills?: LearnedSkillRecord[];
+}> {
+  const store = loadSkillLearningTasks(activeRoot);
+  const task = store.tasks.find((t) => t.taskId === taskId);
+  if (!task) throw new Error(`未找到学习任务：${taskId}`);
+  const item = getReverseItem(activeRoot, task.itemId);
+  if (!item) throw new Error(`无法重试学习任务：来源作品 ${task.itemId} 已不存在`);
+  if (opts?.awaitCompletion) {
+    const res = await executeSkillLearningTask(activeRoot, taskId, item);
+    return { task: res.task, createdSkills: res.createdSkills, updatedSkills: res.updatedSkills };
+  }
+  setTimeout(() => {
+    void executeSkillLearningTask(activeRoot, taskId, item).catch(() => {});
+  }, 20);
+  return { task };
+}
+

@@ -385,10 +385,86 @@ export interface ReverseConsistencyAuditView {
   engine: string;
 }
 
+export type MediaChannelErrorCategoryView =
+  | 'model_not_found'
+  | 'billing_not_enabled'
+  | 'quota_zero'
+  | 'temporary_overload'
+  | 'gateway_unreachable'
+  | 'auth_invalid'
+  | 'not_configured'
+  | 'unknown';
+
+export interface MediaChannelDiagnosticReportView {
+  checkedAt: string;
+  localGateway: {
+    enabled: boolean;
+    provider: 'openai-compatible' | 'gemini';
+    baseUrl: string;
+    configuredImageModel: string;
+    reachable: boolean;
+    errorCategory?: MediaChannelErrorCategoryView;
+    error?: string;
+    availableModels: string[];
+    latencyMs: number;
+  };
+  gemini: {
+    hasEnvKey: boolean;
+    hasPanelKey: boolean;
+    activeKeySource: 'panel' | 'env' | 'none';
+    imageModel: string;
+    imageModelVerified: boolean;
+    imageModelExists?: boolean;
+    imageModelCheckErrorCategory?: MediaChannelErrorCategoryView;
+    imageModelCheckNote: string;
+    videoModel: string;
+    videoModelVerified: boolean;
+    videoModelExists?: boolean;
+    videoModelCheckErrorCategory?: MediaChannelErrorCategoryView;
+    videoModelCheckNote: string;
+    paidKeyRequiredForImageAndVideo: boolean;
+    lastImageRun?: {
+      at: string;
+      provider: string;
+      model: string;
+      status: 'ok' | 'blocked' | 'error';
+      errorCategory?: MediaChannelErrorCategoryView;
+      httpStatus?: number;
+      requiresPaidKey?: boolean;
+      message: string;
+    };
+    lastVideoRun?: {
+      at: string;
+      provider: string;
+      model: string;
+      status: 'ok' | 'blocked' | 'error';
+      errorCategory?: MediaChannelErrorCategoryView;
+      httpStatus?: number;
+      requiresPaidKey?: boolean;
+      message: string;
+    };
+  };
+  seedanceVideoChannel: {
+    configured: boolean;
+    baseUrlConfigured: boolean;
+    apiKeyConfigured: boolean;
+    model?: string;
+    endpointHost?: string;
+    note: string;
+  };
+  summary: {
+    imageChannelReady: boolean;
+    videoChannelReady: boolean;
+    blockingReason?: string;
+    recommendedAction: string;
+  };
+}
+
 export interface ReverseTestGenerationShotResultView {
+  itemId?: string;
   clipId: string;
   shotId: string;
-  status: 'succeeded' | 'failed';
+  status: 'succeeded' | 'blocked' | 'failed';
   imageRel?: string;
   mimeType?: string;
   bytes?: number;
@@ -400,6 +476,12 @@ export interface ReverseTestGenerationShotResultView {
   aspectRatio: string;
   usedReferenceImages: string[];
   engine?: string;
+  model?: string;
+  provider?: string;
+  generationParams?: Record<string, unknown>;
+  errorCategory?: MediaChannelErrorCategoryView;
+  httpStatus?: number;
+  requiresPaidKey?: boolean;
   error?: string;
   createdAt: string;
 }
@@ -413,9 +495,82 @@ export interface ReverseTestGenerationRunView {
   chainReference: boolean;
   requestedClipIds: string[];
   succeededCount: number;
+  blockedCount?: number;
   failedCount: number;
+  shortCircuitedByQuota?: boolean;
   manifestRel: string;
   shots: ReverseTestGenerationShotResultView[];
+}
+
+export type ReverseVideoStageView =
+  | 'prompt_ready'
+  | 'image_generated'
+  | 'video_submitted'
+  | 'video_succeeded'
+  | 'video_saved'
+  | 'video_decoded_verified'
+  | 'blocked'
+  | 'failed';
+
+export interface ReverseVideoGenerationShotResultView {
+  itemId: string;
+  clipId: string;
+  shotId: string;
+  promptVersionNumber: number;
+  versionId: string;
+  stage: ReverseVideoStageView;
+  stageTimeline: { stage: ReverseVideoStageView; at: string; detail: string }[];
+  status: 'verified' | 'blocked' | 'failed';
+  videoRel?: string;
+  mimeType?: string;
+  referenceImageRel?: string;
+  usedReferenceImages: string[];
+  promptUsed: string;
+  imagePromptSnapshot: string;
+  videoPromptSnapshot: string;
+  copyReadyPromptSnapshot: string;
+  aspectRatio: '16:9' | '9:16';
+  durationSec: number;
+  resolution: '360p' | '720p' | '1080p';
+  engine?: string;
+  model?: string;
+  provider?: string;
+  interactionId?: string;
+  generationParams?: Record<string, unknown>;
+  decodeProbe?: {
+    width?: number;
+    height?: number;
+    durationSec?: number;
+    fps?: number;
+    videoCodec?: string;
+    audioCodec?: string;
+    hasAudio: boolean;
+    bytes: number;
+    decodeOk: boolean;
+    decodeError?: string;
+    previewFrameRel?: string;
+  };
+  errorCategory?: MediaChannelErrorCategoryView;
+  httpStatus?: number;
+  requiresPaidKey?: boolean;
+  error?: string;
+  createdAt: string;
+  completedAt: string;
+}
+
+export interface ReverseVideoGenerationRunView {
+  runId: string;
+  createdAt: string;
+  promptVersionNumber: number;
+  versionId: string;
+  channelEngine: string;
+  requestedClipIds: string[];
+  verifiedCount: number;
+  blockedCount: number;
+  failedCount: number;
+  shortCircuitedByQuota?: boolean;
+  manifestRel: string;
+  shots: ReverseVideoGenerationShotResultView[];
 }
 
 export interface ReverseOriginalityReportView {
@@ -466,6 +621,8 @@ export interface ReverseShotItemView {
   recommendedModel?: string;
   editUsageNote?: string;
   copyReadyPrompt?: string;
+  needsReferenceImage?: boolean;
+  referenceImageReason?: string;
 }
 
 export interface ReverseProductionPlanView {
@@ -580,9 +737,11 @@ export interface ReverseLabItemView {
   videoRel?: string;
   productionPlan?: ReverseProductionPlanView;
   deepAnalysis?: ReverseDeepAnalysisView;
+  directorGraph?: ReverseDirectorGraphView;
   creativeBrief?: ReverseCreativeBriefView;
   consistencyAudit?: ReverseConsistencyAuditView;
   testGenerationRuns?: ReverseTestGenerationRunView[];
+  videoGenerationRuns?: ReverseVideoGenerationRunView[];
   originalityReport?: ReverseOriginalityReportView;
   dimensions: { dimension: string; extracted: string; directorIntent: string }[];
   shots: ReverseShotItemView[];
@@ -663,10 +822,20 @@ export interface ReverseParseJobView {
   acquisitionStage: ReverseAcquisitionStageView;
   acquisitionChannel?: ReverseAcquisitionChannelView;
   failureCategory?: ReverseLinkFailureCategoryView;
+  failureStage?: 'parse' | 'download' | 'ai_analysis';
+  unifiedParse?: {
+    platform: string;
+    platformLabel: string;
+    parseStatus: string;
+    parserEngine: string;
+    imageList: string[];
+    errorCode: string | null;
+    errorMessage: string | null;
+  };
   sourceUrl: string;
   cleanUrl: string;
   resolvedUrl?: string;
-  platform: 'douyin' | 'other';
+  platform: 'douyin' | 'bilibili' | 'kuaishou' | 'xiaohongshu' | 'xigua' | 'other';
   awemeId?: string;
   userNotes?: string;
   metadata: {
@@ -926,12 +1095,26 @@ export async function apiAuditReverseConsistency(id: string) {
   );
 }
 
+export async function apiDiagnoseReverseMediaChannels() {
+  return apiGet<{ ok: boolean; report: MediaChannelDiagnosticReportView }>('/api/reverse-lab/media-channels/status');
+}
+
 export async function apiTestGenerateReverseShots(
   id: string,
-  payload?: { clipIds?: string[]; chainReference?: boolean },
+  payload?: { clipIds?: string[]; chainReference?: boolean; useSourceKeyframeRef?: boolean },
 ) {
   return apiPost<{ ok: boolean; item: ReverseLabItemView; run: ReverseTestGenerationRunView }>(
     `/api/reverse-lab/items/${encodeURIComponent(id)}/test-generate`,
+    payload || {},
+  );
+}
+
+export async function apiTestGenerateReverseVideos(
+  id: string,
+  payload?: { clipIds?: string[]; resolution?: '360p' | '720p' | '1080p'; referenceImageRunId?: string },
+) {
+  return apiPost<{ ok: boolean; item: ReverseLabItemView; run: ReverseVideoGenerationRunView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(id)}/test-generate-videos`,
     payload || {},
   );
 }
@@ -1067,6 +1250,343 @@ export async function apiRestoreReverseShots(itemId: string) {
   return apiPost<{ ok: boolean; item: ReverseLabItemView }>(
     `/api/reverse-lab/items/${encodeURIComponent(itemId)}/restore-shots`,
     {},
+  );
+}
+
+// ================= 爆款反推 · AI 改编导演 & 全局技能学习 API =================
+
+export interface ReverseStoryUnderstandingView {
+  premise: string;
+  background: string;
+  cause: string;
+  development: string;
+  conflict: string;
+  result: string;
+  characterRelationsSummary: string;
+  characterMotivations: { characterId?: string; characterName: string; motivation: string }[];
+  suspenseAndTwists: string;
+  emotionArc: string;
+  openingHookReason: string;
+  endingRetentionReason: string;
+  unverifiedItems: string[];
+}
+
+export interface ReverseCharacterProfileView {
+  characterId: string;
+  name: string;
+  role: string;
+  appearance: string;
+  ageFeel: string;
+  hairstyle: string;
+  costume: string;
+  bodyFeatures: string;
+  personality: string;
+  motivation: string;
+  relationships: string;
+  consistencyNotes: string;
+  visualProfile: string;
+  referenceImagePrompt: string;
+  appearingClipIds: string[];
+  unverifiedFields: string[];
+}
+
+export interface ReverseSceneProfileView {
+  sceneId: string;
+  name: string;
+  sceneType: string;
+  timeAndEnvironment: string;
+  spatialLayout: string;
+  characterPositions: string;
+  spatialRelations: string;
+  keyProps: string[];
+  spatialContinuity: string;
+  scenePrompt: string;
+  appearingClipIds: string[];
+}
+
+export interface ReverseShotUnderstandingView {
+  clipId: string;
+  shotId: string;
+  characterIds: string[];
+  sceneId: string;
+  props: string[];
+  shotSize: string;
+  cameraAngle: string;
+  cameraMovement: string;
+  characterActions: string;
+  expressions: string;
+  eyeline: string;
+  dialogue: string;
+  narration: string;
+  subtitles: string;
+  ambientSound: string;
+  musicAndEmotion: string;
+  relationToPrevNext: string;
+  needsReferenceImage: boolean;
+  referenceImageReason: string;
+}
+
+export interface ReverseDirectorGraphView {
+  schemaVersion: 1;
+  extractedAt: string;
+  engine: string;
+  groundedFromVersion: number;
+  story: ReverseStoryUnderstandingView;
+  characters: ReverseCharacterProfileView[];
+  scenes: ReverseSceneProfileView[];
+  shotLinks: ReverseShotUnderstandingView[];
+}
+
+export interface SelectedSkillRefView {
+  zone: 'default' | 'learned';
+  skillId: string;
+  name: string;
+  category: string;
+  version?: number;
+  reason: string;
+  sourceItemIds?: string[];
+}
+
+export interface DirectorFieldDiffView {
+  field: string;
+  label: string;
+  before: string;
+  after: string;
+}
+
+export interface DirectorEntityDiffView {
+  entityType: 'character' | 'scene' | 'brief' | 'shot';
+  entityId: string;
+  entityLabel: string;
+  fields: DirectorFieldDiffView[];
+}
+
+export interface DirectorConstraintCheckView {
+  constraint: string;
+  passed: boolean;
+  detail: string;
+}
+
+export interface ReverseAdaptationProposalView {
+  proposalId: string;
+  itemId: string;
+  itemTitle: string;
+  baseVersionNumber: number;
+  status: 'pending' | 'applied' | 'rejected';
+  createdAt: string;
+  appliedAt?: string;
+  appliedVersionId?: string;
+  appliedVersionNumber?: number;
+  rejectedAt?: string;
+  userRequest: string;
+  reply: string;
+  engine: string;
+  intentAnalysis: {
+    summary: string;
+    editScope: string;
+    targetEntities: string[];
+    requestedChanges: string[];
+    preservedConstraints: string[];
+    unverifiedQuestions: string[];
+  };
+  impactPlan: {
+    affectedCharacterIds: string[];
+    affectedSceneIds: string[];
+    affectedClipIds: string[];
+    unaffectedEntities: string[];
+    impactChain: string[];
+    interactionChecks: string[];
+    sideEffectExplanations: string[];
+  };
+  diffs: DirectorEntityDiffView[];
+  constraintAudit: DirectorConstraintCheckView[];
+  contextAudit: {
+    itemId: string;
+    itemTitle: string;
+    baseVersionNumber: number;
+    includedStoryUnderstanding: boolean;
+    includedCharacterIds: string[];
+    includedSceneIds: string[];
+    includedClipIds: string[];
+    includedObservedFactsCount: number;
+    includedChatTurns: number;
+    otherItemIdsIncluded: string[];
+    skillsUsed: SelectedSkillRefView[];
+  };
+  skillsUsed: SelectedSkillRefView[];
+  followUps: string[];
+}
+
+export interface DirectorWorkspaceStateView {
+  itemId: string;
+  itemTitle: string;
+  currentVersionNumber: number;
+  directorGraph: ReverseDirectorGraphView | null;
+  pendingProposals: ReverseAdaptationProposalView[];
+  recentProposals: ReverseAdaptationProposalView[];
+  workspaceContext: {
+    itemId: string;
+    updatedAt: string;
+    chatHistory: {
+      id: string;
+      role: 'user' | 'assistant';
+      text: string;
+      createdAt: string;
+      proposalId?: string;
+      affectedShotIds?: string[];
+      followUps?: string[];
+    }[];
+    operations: {
+      operationId: string;
+      itemId: string;
+      type: string;
+      summary: string;
+      proposalId?: string;
+      engine?: string;
+      createdAt: string;
+    }[];
+  };
+}
+
+export interface LearnedSkillRecordView {
+  skillId: string;
+  slug: string;
+  zone: 'learned';
+  name: string;
+  category: string;
+  status: 'active' | 'disabled';
+  currentVersion: number;
+  summary: string;
+  applicableConditions: string[];
+  executionMethod: string[];
+  antiPatterns: string[];
+  qualityScore: number;
+  usageCount: number;
+  sources: { itemId: string; itemTitle: string; extractedAt: string; evidenceSummary: string }[];
+  versions: { version: number; createdAt: string; changeType: string; changeNote: string; sourceItemId: string; sourceItemTitle: string }[];
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SkillLearningTaskView {
+  taskId: string;
+  itemId: string;
+  itemTitle: string;
+  trigger: string;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  attempts: number;
+  createdSkillIds: string[];
+  updatedSkillIds: string[];
+  skippedDuplicates: string[];
+  resultSummary: string;
+  engine?: string;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+  completedAt?: string;
+}
+
+export interface SkillLearningOverviewView {
+  defaultSkillsRoot: string;
+  defaultSkillsCount: number;
+  defaultSkillsReadonly: true;
+  learnedSkillsRoot: string;
+  learnedSkillsCount: number;
+  activeLearnedSkillsCount: number;
+  learnedSkills: LearnedSkillRecordView[];
+  recentTasks: SkillLearningTaskView[];
+  taskStats: {
+    pending: number;
+    running: number;
+    completed: number;
+    failed: number;
+  };
+}
+
+export async function apiGetDirectorWorkspace(itemId: string) {
+  return apiGet<{ ok: boolean; workspace: DirectorWorkspaceStateView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/director/workspace`,
+  );
+}
+
+export async function apiExtractDirectorGraph(itemId: string) {
+  return apiPost<{ ok: boolean; item: ReverseLabItemView; directorGraph: ReverseDirectorGraphView; engine: string }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/director/extract-graph`,
+    { upgradeShotPrompts: true },
+  );
+}
+
+export async function apiProposeDirectorAdaptation(itemId: string, userRequest: string) {
+  return apiPost<{
+    ok: boolean;
+    item: ReverseLabItemView;
+    proposal: ReverseAdaptationProposalView;
+    workspaceContext: DirectorWorkspaceStateView['workspaceContext'];
+    autoBuiltGraph: boolean;
+  }>(`/api/reverse-lab/items/${encodeURIComponent(itemId)}/director/propose`, { userRequest });
+}
+
+export async function apiApplyDirectorProposal(itemId: string, proposalId: string) {
+  return apiPost<{
+    ok: boolean;
+    item: ReverseLabItemView;
+    proposal: ReverseAdaptationProposalView;
+    appliedCharacterIds: string[];
+    appliedSceneIds: string[];
+    appliedShotIds: string[];
+    skippedConfirmedShotIds: string[];
+  }>(`/api/reverse-lab/items/${encodeURIComponent(itemId)}/director/proposals/${encodeURIComponent(proposalId)}/apply`, {});
+}
+
+export async function apiRejectDirectorProposal(itemId: string, proposalId: string) {
+  return apiPost<{ ok: boolean; proposal: ReverseAdaptationProposalView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/director/proposals/${encodeURIComponent(proposalId)}/reject`,
+    {},
+  );
+}
+
+export async function apiClearDirectorChat(itemId: string) {
+  return apiPost<{ ok: boolean; workspaceContext: DirectorWorkspaceStateView['workspaceContext'] }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/director/chat/clear`,
+    {},
+  );
+}
+
+export async function apiGetSkillLearningOverview() {
+  return apiGet<{ ok: boolean; overview: SkillLearningOverviewView }>('/api/reverse-lab/skill-learning/overview');
+}
+
+export async function apiTriggerSkillLearning(itemId: string, opts?: { force?: boolean; awaitCompletion?: boolean }) {
+  return apiPost<{ ok: boolean; task: SkillLearningTaskView; deduplicated: boolean }>(
+    `/api/reverse-lab/skill-learning/learn/${encodeURIComponent(itemId)}`,
+    opts || {},
+  );
+}
+
+export async function apiRetrySkillLearningTask(taskId: string) {
+  return apiPost<{ ok: boolean; task: SkillLearningTaskView }>(
+    `/api/reverse-lab/skill-learning/tasks/${encodeURIComponent(taskId)}/retry`,
+    {},
+  );
+}
+
+export async function apiSetLearnedSkillStatus(skillId: string, status: 'active' | 'disabled') {
+  const res = await fetch(`/api/reverse-lab/skill-learning/learned/${encodeURIComponent(skillId)}/status`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ status }),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || '更新学习技能状态失败');
+  }
+  return res.json() as Promise<{ ok: boolean; skill: LearnedSkillRecordView }>;
+}
+
+export async function apiRollbackLearnedSkill(skillId: string, targetVersion: number) {
+  return apiPost<{ ok: boolean; skill: LearnedSkillRecordView }>(
+    `/api/reverse-lab/skill-learning/learned/${encodeURIComponent(skillId)}/rollback`,
+    { targetVersion },
   );
 }
 
@@ -1797,3 +2317,121 @@ export async function apiExportFinalCutMp4(project: string) {
     store: ShotProductionStoreView;
   }>(`/api/projects/${encodeURIComponent(project)}/final-cut/export-mp4`, {});
 }
+
+// ==================== 爆款反推持久化状态、完整性对账与完整 ZIP 备份恢复 ====================
+
+export interface ReverseStorageStatusView {
+  checkedAt: string;
+  requestedMode: 'auto' | 'local' | 'cloud';
+  activeAdapter: 'local_fs';
+  resolvedRootDir: string;
+  usedEnvOverride: boolean;
+  envVarName: 'REVERSE_LAB_DATA_DIR' | 'DRAMA_ROOT' | 'DEFAULT_SANDBOX';
+  isCloudRun: boolean;
+  cloudRunService?: string;
+  cloudRunRevision?: string;
+  mountFsType: string;
+  mountPoint: string;
+  isEphemeralFs: boolean;
+  durability: 'host_persistent' | 'ephemeral_overlay_unsafe' | 'cloud_unconfigured_blocked';
+  cloudPersistenceReady: boolean;
+  firestoreConfigured: boolean;
+  gcsConfigured: boolean;
+  overallPersistenceStatus: 'LOCAL_PERSISTENT' | 'BLOCKED';
+  coldStartSafe: boolean;
+  warningLevel: 'none' | 'critical';
+  warningMessage: string;
+  recommendedAction: string;
+}
+
+export interface ReverseStorageIntegrityReportView {
+  checkedAt: string;
+  storageStatus: ReverseStorageStatusView;
+  totalItems: number;
+  passedItems: number;
+  warnItems: number;
+  failedItems: number;
+  totalErrors: number;
+  totalWarnings: number;
+  overallStatus: 'pass' | 'warn' | 'fail';
+  items: Array<{
+    itemId: string;
+    title: string;
+    versionCount: number;
+    snapshotFilesOnDisk: number;
+    hasV1Baseline: boolean;
+    shotCount: number;
+    referencedMediaCount: number;
+    verifiedMediaCount: number;
+    diskFileCount: number;
+    diskTotalBytes: number;
+    status: 'pass' | 'warn' | 'fail';
+    issues: Array<{
+      itemId: string;
+      severity: 'error' | 'warn';
+      code: string;
+      relPath?: string;
+      detail: string;
+    }>;
+  }>;
+}
+
+export interface ReverseRestoreResultView {
+  restoredAt: string;
+  conflictPolicy: 'reject' | 'rename_copy';
+  totalRestoredItems: number;
+  totalVerifiedFiles: number;
+  allHashesVerified: boolean;
+  items: Array<{
+    sourceItemId: string;
+    restoredItemId: string;
+    renamed: boolean;
+    title: string;
+    versionCount: number;
+    shotCount: number;
+    verifiedFileCount: number;
+    allHashesVerified: boolean;
+  }>;
+}
+
+export async function apiGetReverseStorageStatus(): Promise<{ ok: boolean; status: ReverseStorageStatusView }> {
+  const res = await fetch('/api/reverse-lab/storage/status');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '检查反推存储状态失败');
+  return data;
+}
+
+export async function apiGetReverseStorageIntegrity(): Promise<{
+  ok: boolean;
+  report: ReverseStorageIntegrityReportView;
+}> {
+  const res = await fetch('/api/reverse-lab/storage/integrity');
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || '执行完整性自检失败');
+  return data;
+}
+
+export function getReverseBackupExportUrl(itemId?: string): string {
+  return itemId
+    ? `/api/reverse-lab/backup/export?itemId=${encodeURIComponent(itemId)}`
+    : '/api/reverse-lab/backup/export';
+}
+
+export async function apiRestoreReverseBackupZip(
+  file: File,
+  conflictPolicy: 'reject' | 'rename_copy' = 'reject',
+): Promise<{ ok: boolean; result: ReverseRestoreResultView }> {
+  const form = new FormData();
+  form.append('backup', file);
+  form.append('conflictPolicy', conflictPolicy);
+  const res = await fetch('/api/reverse-lab/backup/restore', {
+    method: 'POST',
+    body: form,
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data.error || '备份校验恢复失败');
+  }
+  return data;
+}
+

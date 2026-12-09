@@ -267,7 +267,7 @@ function resolveGeminiTextModel(cfg: AiChannelConfig): string {
 
 function isTransientGeminiError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || '');
-  return /\b(503|429|500)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|try again later/i.test(msg);
+  return /\b(503|429|500|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED|GEMINI_CALL_TIMEOUT|high demand|overloaded|try again later|timed out/i.test(msg);
 }
 
 async function generateGeminiContentWithResilience(params: {
@@ -275,42 +275,63 @@ async function generateGeminiContentWithResilience(params: {
   primaryModel: string;
   contents: unknown;
   config: Record<string, unknown>;
+  perCallTimeoutMs?: number;
 }): Promise<{ text: string; usedModel: string }> {
   const ai = new GoogleGenAI({
     apiKey: params.geminiKey,
     httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
   });
   const candidates = Array.from(
-    new Set([params.primaryModel, 'gemini-3.1-flash-lite', 'gemini-4-neon'].filter(Boolean)),
+    new Set([params.primaryModel, 'gemini-4-hydrogen', 'gemini-3.1-flash-lite'].filter(Boolean)),
   );
+  const timeoutMs = params.perCallTimeoutMs ?? 40_000;
   let lastErr: unknown;
+  const errSummary: string[] = [];
   for (let i = 0; i < candidates.length; i++) {
     const model = candidates[i];
-    for (let attempt = 0; attempt < 2; attempt++) {
+    const maxAttempts = i === candidates.length - 1 ? 2 : 1;
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
       try {
-        const resp = await ai.models.generateContent({
-          model,
-          contents: params.contents as never,
-          config: params.config as never,
-        });
+        const resp = await Promise.race([
+          ai.models.generateContent({
+            model,
+            contents: params.contents as never,
+            config: params.config as never,
+          }),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error(`GEMINI_CALL_TIMEOUT (${model} 超过 ${Math.round(timeoutMs / 1000)}s 未响应)`)),
+              timeoutMs,
+            );
+          }),
+        ]);
         const raw = (resp.text || '').trim();
         if (!raw) throw new Error(`Gemini 模型 (${model}) 返回空响应`);
         return { text: raw, usedModel: model };
       } catch (err) {
         lastErr = err;
+        const msg = err instanceof Error ? err.message : String(err || '');
+        errSummary.push(`${model}#${attempt + 1}: ${msg.slice(0, 180)}`);
         if (!isTransientGeminiError(err)) {
           throw err;
         }
-        if (attempt === 0) {
-          await new Promise((r) => setTimeout(r, 1800));
+        if (attempt + 1 < maxAttempts) {
+          await new Promise((r) => setTimeout(r, 2000));
         }
+      } finally {
+        if (timer) clearTimeout(timer);
       }
     }
   }
-  if (isTransientGeminiError(lastErr)) {
-    throw new Error('多模态 AI 模型当前高峰拥堵（503），视频已成功下载，请稍候几秒点击重试即可完成分析');
+  const lastMsg = lastErr instanceof Error ? lastErr.message : String(lastErr || '');
+  if (/\b429\b|RESOURCE_EXHAUSTED/i.test(lastMsg)) {
+    throw new Error(`Gemini 文本模型触发限流/配额耗尽（429）：${errSummary.join(' | ')}`);
   }
-  throw lastErr instanceof Error ? lastErr : new Error('Gemini 模型暂时繁忙，请稍后重试');
+  if (isTransientGeminiError(lastErr)) {
+    throw new Error(`Gemini AI 模型暂时高峰拥堵（503/超时），请稍候重试：${errSummary.join(' | ')}`);
+  }
+  throw lastErr instanceof Error ? lastErr : new Error(`Gemini 模型调用失败：${errSummary.join(' | ')}`);
 }
 
 export async function callStudioTextAI(params: {
@@ -710,6 +731,466 @@ export async function callStudioAudioTranscribeAI(params: {
   };
 }
 
+export type MediaChannelErrorCategory =
+  | 'model_not_found'
+  | 'billing_not_enabled'
+  | 'quota_zero'
+  | 'temporary_overload'
+  | 'gateway_unreachable'
+  | 'auth_invalid'
+  | 'not_configured'
+  | 'unknown';
+
+export interface ClassifiedMediaError {
+  category: MediaChannelErrorCategory;
+  httpStatus?: number;
+  retryable: boolean;
+  requiresPaidKey: boolean;
+  rawMessage: string;
+  userMessage: string;
+}
+
+export class StudioMediaChannelError extends Error {
+  category: MediaChannelErrorCategory;
+  provider: string;
+  model: string;
+  httpStatus?: number;
+  retryable: boolean;
+  requiresPaidKey: boolean;
+  rawMessage: string;
+
+  constructor(info: {
+    message: string;
+    category: MediaChannelErrorCategory;
+    provider: string;
+    model: string;
+    httpStatus?: number;
+    retryable: boolean;
+    requiresPaidKey: boolean;
+    rawMessage: string;
+  }) {
+    super(info.message);
+    this.name = 'StudioMediaChannelError';
+    this.category = info.category;
+    this.provider = info.provider;
+    this.model = info.model;
+    this.httpStatus = info.httpStatus;
+    this.retryable = info.retryable;
+    this.requiresPaidKey = info.requiresPaidKey;
+    this.rawMessage = info.rawMessage;
+  }
+}
+
+export const VERIFIED_GEMINI_IMAGE_MODELS = new Set([
+  'gemini-3.1-flash-lite-image',
+  'gemini-nano-banana-3',
+  'gemini-3-pro-image',
+]);
+
+export const VERIFIED_GEMINI_VIDEO_MODELS = new Set(['gemini-omni-1.2-flash']);
+
+const lastMediaChannelDiagnostics = new Map<
+  'image' | 'video',
+  {
+    at: string;
+    provider: string;
+    model: string;
+    status: 'ok' | 'blocked' | 'error';
+    errorCategory?: MediaChannelErrorCategory;
+    httpStatus?: number;
+    requiresPaidKey?: boolean;
+    message: string;
+  }
+>();
+
+function extractHttpStatusFromError(err: unknown, rawMsg: string): number | undefined {
+  const obj = err as { status?: number; code?: number; response?: { status?: number } } | null;
+  if (typeof obj?.status === 'number' && obj.status >= 100) return obj.status;
+  if (typeof obj?.code === 'number' && obj.code >= 100 && obj.code < 600) return obj.code;
+  if (typeof obj?.response?.status === 'number') return obj.response.status;
+  const jsonCode = rawMsg.match(/"code"\s*:\s*(\d{3})/);
+  if (jsonCode?.[1]) return Number(jsonCode[1]);
+  const httpCode = rawMsg.match(/\bHTTP\s+(\d{3})\b/i);
+  if (httpCode?.[1]) return Number(httpCode[1]);
+  return undefined;
+}
+
+export function classifyGeminiMediaError(err: unknown, model: string): ClassifiedMediaError {
+  const errObj = err as { message?: unknown; error?: { message?: unknown } } | null;
+  let rawMessage = '未知通道错误';
+  if (err instanceof Error && err.message) {
+    rawMessage = err.message;
+  } else if (typeof errObj?.message === 'string' && errObj.message.trim()) {
+    rawMessage = errObj.message;
+  } else if (typeof errObj?.error?.message === 'string' && errObj.error.message.trim()) {
+    rawMessage = errObj.error.message;
+  } else if (typeof err === 'string' && err.trim()) {
+    rawMessage = err;
+  } else if (err && typeof err === 'object') {
+    try {
+      rawMessage = JSON.stringify(err);
+    } catch {
+      rawMessage = String(err);
+    }
+  }
+  const httpStatus = extractHttpStatusFromError(err, rawMessage);
+
+  // 1) 模型不存在（404 NOT_FOUND）
+  if (httpStatus === 404 || /NOT_FOUND|models\/[^\s]+ is not found|model.*not found/i.test(rawMessage)) {
+    return {
+      category: 'model_not_found',
+      httpStatus: httpStatus ?? 404,
+      retryable: false,
+      requiresPaidKey: false,
+      rawMessage,
+      userMessage: `模型不存在或当前 API 版本不支持该模型（${model}，HTTP 404 NOT_FOUND）。请核对受支持的生图/生视频模型名称。`,
+    };
+  }
+
+  // 2) 密钥无效或权限不足（401 / 403）
+  if (
+    httpStatus === 401 ||
+    httpStatus === 403 ||
+    /API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|invalid api key/i.test(rawMessage)
+  ) {
+    return {
+      category: 'auth_invalid',
+      httpStatus: httpStatus ?? 403,
+      retryable: false,
+      requiresPaidKey: true,
+      rawMessage,
+      userMessage: `Gemini API Key 无效或无权访问 ${model}（HTTP ${httpStatus ?? 403}），请在 AI Studio 授权配置有效的付费 API Key。`,
+    };
+  }
+
+  // 3) 429 RESOURCE_EXHAUSTED：严格区分「免费层未开通计费 / 配额为零（limit: 0）」与「临时限流过载」
+  const is429 = httpStatus === 429 || /RESOURCE_EXHAUSTED|\b429\b|exceeded your current quota/i.test(rawMessage);
+  if (is429) {
+    const hasLimitZero = /\blimit\s*:\s*0\b/i.test(rawMessage);
+    const hasFreeTier = /free_tier|FreeTier|billing|plan and billing/i.test(rawMessage);
+    if (hasLimitZero && hasFreeTier) {
+      return {
+        category: 'billing_not_enabled',
+        httpStatus: 429,
+        retryable: false,
+        requiresPaidKey: true,
+        rawMessage,
+        userMessage: `Gemini ${model} 返回 HTTP 429 RESOURCE_EXHAUSTED（免费层配额 limit=0，未开通计费）。该模型需要已开通计费的付费 Gemini API Key，或启用可用的本地生图网关（127.0.0.1:18765）；已停止无意义重试。`,
+      };
+    }
+    if (hasLimitZero) {
+      return {
+        category: 'quota_zero',
+        httpStatus: 429,
+        retryable: false,
+        requiresPaidKey: true,
+        rawMessage,
+        userMessage: `Gemini ${model} 返回 HTTP 429 RESOURCE_EXHAUSTED（当前项目配额上限 limit=0）。请检查配额与计费状态，已停止无意义重试。`,
+      };
+    }
+    return {
+      category: 'temporary_overload',
+      httpStatus: 429,
+      retryable: true,
+      requiresPaidKey: false,
+      rawMessage,
+      userMessage: `Gemini ${model} 触发速率限制或临时过载（HTTP 429，非零配额）。请稍候后再试。`,
+    };
+  }
+
+  // 4) 503 / 500 临时过载
+  if (httpStatus === 503 || httpStatus === 500 || /UNAVAILABLE|overloaded|high demand|try again later/i.test(rawMessage)) {
+    return {
+      category: 'temporary_overload',
+      httpStatus: httpStatus ?? 503,
+      retryable: true,
+      requiresPaidKey: false,
+      rawMessage,
+      userMessage: `Gemini ${model} 服务临时过载（HTTP ${httpStatus ?? 503}），请稍候再试。`,
+    };
+  }
+
+  return {
+    category: 'unknown',
+    httpStatus,
+    retryable: false,
+    requiresPaidKey: false,
+    rawMessage,
+    userMessage: `Gemini ${model} 调用异常：${rawMessage.slice(0, 260)}`,
+  };
+}
+
+export interface MediaChannelDiagnosticReport {
+  checkedAt: string;
+  localGateway: {
+    enabled: boolean;
+    provider: AiChannelProvider;
+    baseUrl: string;
+    configuredImageModel: string;
+    reachable: boolean;
+    errorCategory?: MediaChannelErrorCategory;
+    error?: string;
+    availableModels: string[];
+    latencyMs: number;
+  };
+  gemini: {
+    hasEnvKey: boolean;
+    hasPanelKey: boolean;
+    activeKeySource: 'panel' | 'env' | 'none';
+    imageModel: string;
+    imageModelVerified: boolean;
+    imageModelExists?: boolean;
+    imageModelCheckErrorCategory?: MediaChannelErrorCategory;
+    imageModelCheckNote: string;
+    videoModel: string;
+    videoModelVerified: boolean;
+    videoModelExists?: boolean;
+    videoModelCheckErrorCategory?: MediaChannelErrorCategory;
+    videoModelCheckNote: string;
+    paidKeyRequiredForImageAndVideo: boolean;
+    lastImageRun?: {
+      at: string;
+      provider: string;
+      model: string;
+      status: 'ok' | 'blocked' | 'error';
+      errorCategory?: MediaChannelErrorCategory;
+      httpStatus?: number;
+      requiresPaidKey?: boolean;
+      message: string;
+    };
+    lastVideoRun?: {
+      at: string;
+      provider: string;
+      model: string;
+      status: 'ok' | 'blocked' | 'error';
+      errorCategory?: MediaChannelErrorCategory;
+      httpStatus?: number;
+      requiresPaidKey?: boolean;
+      message: string;
+    };
+  };
+  seedanceVideoChannel: {
+    configured: boolean;
+    baseUrlConfigured: boolean;
+    apiKeyConfigured: boolean;
+    model?: string;
+    endpointHost?: string;
+    note: string;
+  };
+  summary: {
+    imageChannelReady: boolean;
+    videoChannelReady: boolean;
+    blockingReason?: string;
+    recommendedAction: string;
+  };
+}
+
+/**
+ * 零配额消耗的多模态生图/生视频通道诊断：
+ * 1) 探测本地生图网关（127.0.0.1:18765 等）是否可达；
+ * 2) 检查 Gemini Key 来源、受支持生图/生视频模型配置，并用不消耗生图配额的 models.get 校验模型是否存在（区分 404 模型不存在 vs 401/403 鉴权失败）；
+ * 3) 检查是否配置了独立的 Seedance / 外部视频生成通道；
+ * 4) 绝不发无意义的生图重试消耗配额。
+ */
+export async function diagnoseMediaGenerationChannels(activeRoot: string): Promise<MediaChannelDiagnosticReport> {
+  const cfg = loadAiChannelConfig(activeRoot);
+  const envGeminiKey = process.env.GEMINI_API_KEY?.trim() || '';
+  const panelGeminiKey = cfg.provider === 'gemini' ? cfg.apiKey.trim() : '';
+  const geminiKey = panelGeminiKey || envGeminiKey;
+  const activeKeySource: 'panel' | 'env' | 'none' = panelGeminiKey ? 'panel' : envGeminiKey ? 'env' : 'none';
+
+  // 1) 探测本地/OpenAI 兼容网关（1.5s 短超时，零配额消耗）
+  const gwT0 = Date.now();
+  let gwReachable = false;
+  let gwModels: string[] = [];
+  let gwErr = '';
+  let gwCategory: MediaChannelErrorCategory | undefined;
+  if (cfg.enabled && cfg.provider === 'openai-compatible' && cfg.baseUrl) {
+    try {
+      const headers: Record<string, string> = {};
+      if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+      const mUrl = buildGatewayEndpoint(cfg.baseUrl, '/v1/models');
+      const mRes = await directHttpRequest(mUrl, { headers, timeoutMs: 1800 });
+      if (mRes.status >= 200 && mRes.status < 300) {
+        gwReachable = true;
+        try {
+          const parsed = JSON.parse(mRes.buffer.toString('utf8')) as { data?: { id?: string }[] };
+          gwModels = Array.isArray(parsed.data) ? parsed.data.map((m) => String(m.id || '')).filter(Boolean) : [];
+        } catch {
+          gwModels = [];
+        }
+      } else {
+        gwCategory = mRes.status === 401 || mRes.status === 403 ? 'auth_invalid' : 'unknown';
+        gwErr = `本地网关 HTTP ${mRes.status}`;
+      }
+    } catch (e) {
+      gwCategory = 'gateway_unreachable';
+      gwErr = e instanceof Error ? e.message : '连接本地网关失败';
+    }
+  } else {
+    gwCategory = 'not_configured';
+    gwErr = cfg.enabled ? '当前未启用 OpenAI 兼容网关' : '本地调试网关已关闭';
+  }
+  const gwLatencyMs = Date.now() - gwT0;
+
+  // 2) 检查 Gemini 模型配置（绝不静默切换至非生图模型）
+  const configuredGeminiImg =
+    cfg.provider === 'gemini' && cfg.imageModel && !/^agy-/i.test(cfg.imageModel)
+      ? cfg.imageModel.trim()
+      : '';
+  const imageModel =
+    configuredGeminiImg && VERIFIED_GEMINI_IMAGE_MODELS.has(configuredGeminiImg)
+      ? configuredGeminiImg
+      : 'gemini-3.1-flash-lite-image';
+  const videoModel = 'gemini-omni-1.2-flash';
+
+  let imageModelExists: boolean | undefined;
+  let imageModelCheckErrorCategory: MediaChannelErrorCategory | undefined;
+  let imageModelCheckNote = '未配置 GEMINI_API_KEY';
+  let videoModelExists: boolean | undefined;
+  let videoModelCheckErrorCategory: MediaChannelErrorCategory | undefined;
+  let videoModelCheckNote = '未配置 GEMINI_API_KEY';
+
+  if (geminiKey) {
+    const ai = new GoogleGenAI({
+      apiKey: geminiKey,
+      httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+    });
+    const probeModelMeta = async (modelName: string) => {
+      try {
+        const meta = await ai.models.get({ model: modelName });
+        return {
+          exists: true,
+          note: `模型元数据校验通过（${meta.name || modelName}，支持真实生成；免费层配额 limit=0 时仍需开通付费计费 Key）`,
+        };
+      } catch (e) {
+        const cls = classifyGeminiMediaError(e, modelName);
+        return {
+          exists: cls.category !== 'model_not_found',
+          category: cls.category,
+          note: cls.userMessage,
+        };
+      }
+    };
+    const imgProbe = await probeModelMeta(imageModel);
+    imageModelExists = imgProbe.exists;
+    imageModelCheckErrorCategory = imgProbe.category;
+    imageModelCheckNote = imgProbe.note;
+    // gemini-omni-1.2-flash 仅通过 Gemini Interactions API (ai.interactions.create) 提供，不在 models.get 列表中，需付费 API Key
+    videoModelExists = VERIFIED_GEMINI_VIDEO_MODELS.has(videoModel);
+    videoModelCheckErrorCategory = lastMediaChannelDiagnostics.get('video')?.errorCategory;
+    videoModelCheckNote =
+      lastMediaChannelDiagnostics.get('video')?.message ||
+      `已配置受支持的 Gemini Interactions 视频模型（${videoModel}），需开通计费的付费 Gemini API Key 调用 ai.interactions.create`;
+  }
+
+  // 3) 检查独立 Seedance / 外部视频生成配置
+  const seedanceUrl = process.env.SEEDANCE_VIDEO_API_URL?.trim() || '';
+  const seedanceKey = process.env.SEEDANCE_VIDEO_API_KEY?.trim() || '';
+  const seedanceModel = process.env.SEEDANCE_VIDEO_MODEL?.trim() || 'doubao-seedance-1-0-pro-250528';
+  const seedanceConfigured = Boolean(seedanceUrl && seedanceKey);
+  let seedanceHost: string | undefined;
+  if (seedanceUrl) {
+    try {
+      seedanceHost = new URL(seedanceUrl).host;
+    } catch {
+      seedanceHost = 'invalid-url';
+    }
+  }
+
+  const lastImageRun = lastMediaChannelDiagnostics.get('image');
+  const lastVideoRun = lastMediaChannelDiagnostics.get('video');
+
+  const geminiImageBlocked =
+    !geminiKey ||
+    imageModelExists === false ||
+    imageModelCheckErrorCategory === 'auth_invalid' ||
+    lastImageRun?.errorCategory === 'billing_not_enabled' ||
+    lastImageRun?.errorCategory === 'quota_zero' ||
+    lastImageRun?.errorCategory === 'auth_invalid';
+  const geminiVideoBlocked =
+    !geminiKey ||
+    videoModelExists === false ||
+    videoModelCheckErrorCategory === 'auth_invalid' ||
+    lastVideoRun?.errorCategory === 'billing_not_enabled' ||
+    lastVideoRun?.errorCategory === 'quota_zero' ||
+    lastVideoRun?.errorCategory === 'auth_invalid';
+
+  const imageChannelReady = gwReachable || !geminiImageBlocked;
+  const videoChannelReady = seedanceConfigured || !geminiVideoBlocked;
+
+  let blockingReason: string | undefined;
+  let recommendedAction = '真实生图与视频通道已就绪，可直接执行镜头生成。';
+  if (!gwReachable && geminiImageBlocked) {
+    blockingReason =
+      lastImageRun?.errorCategory === 'billing_not_enabled' || lastImageRun?.errorCategory === 'quota_zero'
+        ? `本地生图网关（${cfg.baseUrl}）不可达，且 Gemini ${imageModel} 免费层配额为 0（HTTP 429 RESOURCE_EXHAUSTED，未开通计费）。`
+        : !geminiKey
+          ? `本地生图网关（${cfg.baseUrl}）不可达，且未配置 GEMINI_API_KEY。`
+          : imageModelCheckNote;
+    recommendedAction =
+      '请在 AI Studio 的付费模型授权入口选择已开通计费的 Gemini API Key（无需在聊天框粘贴密钥），或在本地环境启动 127.0.0.1:18765 生图网关。';
+  } else if (!videoChannelReady) {
+    blockingReason =
+      lastVideoRun?.message ||
+      `独立 Seedance 视频 API 未配置，且 Gemini ${videoModel} 同样需要已开通计费的付费 API Key。`;
+    recommendedAction =
+      '请在 AI Studio 授权配置已开通计费的 Gemini API Key 以启用 gemini-omni-1.2-flash 真实视频生成，或配置 SEEDANCE_VIDEO_API_URL/SEEDANCE_VIDEO_API_KEY。';
+  } else if (!gwReachable && geminiKey) {
+    recommendedAction =
+      `本地生图网关（${cfg.baseUrl}）未运行，将直接走 Gemini ${imageModel} / ${videoModel}（若当前 Key 为免费层，首次请求将精确识别 billing_not_enabled 并停止重试）。`;
+  }
+
+  return {
+    checkedAt: new Date().toISOString(),
+    localGateway: {
+      enabled: cfg.enabled,
+      provider: cfg.provider,
+      baseUrl: cfg.baseUrl,
+      configuredImageModel: cfg.imageModel,
+      reachable: gwReachable,
+      errorCategory: gwCategory,
+      error: gwErr || undefined,
+      availableModels: gwModels,
+      latencyMs: gwLatencyMs,
+    },
+    gemini: {
+      hasEnvKey: Boolean(envGeminiKey),
+      hasPanelKey: Boolean(panelGeminiKey),
+      activeKeySource,
+      imageModel,
+      imageModelVerified: VERIFIED_GEMINI_IMAGE_MODELS.has(imageModel),
+      imageModelExists,
+      imageModelCheckErrorCategory,
+      imageModelCheckNote,
+      videoModel,
+      videoModelVerified: VERIFIED_GEMINI_VIDEO_MODELS.has(videoModel),
+      videoModelExists,
+      videoModelCheckErrorCategory,
+      videoModelCheckNote,
+      paidKeyRequiredForImageAndVideo: true,
+      lastImageRun,
+      lastVideoRun,
+    },
+    seedanceVideoChannel: {
+      configured: seedanceConfigured,
+      baseUrlConfigured: Boolean(seedanceUrl),
+      apiKeyConfigured: Boolean(seedanceKey),
+      model: seedanceConfigured ? seedanceModel : undefined,
+      endpointHost: seedanceHost,
+      note: seedanceConfigured
+        ? `已检测到独立 Seedance 视频生成通道（host=${seedanceHost || 'custom'}，model=${seedanceModel}），真实视频生成将优先调用该通道并严格轮询任务至真实 MP4 下载落盘。`
+        : '当前环境未配置独立 Seedance 视频生成服务密钥（仅内置 Seedance 提示词风格规范）；配置 SEEDANCE_VIDEO_API_URL + SEEDANCE_VIDEO_API_KEY + SEEDANCE_VIDEO_MODEL 即可启用，否则将走 Gemini Interactions API (gemini-omni-1.2-flash)。',
+    },
+    summary: {
+      imageChannelReady,
+      videoChannelReady,
+      blockingReason,
+      recommendedAction,
+    },
+  };
+}
+
 function sizeToGeminiAspectRatio(size?: string): '16:9' | '9:16' | '1:1' | '4:3' | '3:4' {
   const s = String(size || '').trim();
   if (s === '16:9' || s === '9:16' || s === '1:1' || s === '4:3' || s === '3:4') return s;
@@ -729,7 +1210,14 @@ export async function callStudioImageAI(params: {
   size?: string;
   refImageAbsPaths?: string[];
   count?: number;
-}): Promise<{ buffers: Buffer[]; mimeType: string; engine: string }> {
+}): Promise<{
+  buffers: Buffer[];
+  mimeType: string;
+  engine: string;
+  model: string;
+  provider: string;
+  generationParams: Record<string, unknown>;
+}> {
   const cfg = loadAiChannelConfig(params.activeRoot);
   const geminiKey = (cfg.provider === 'gemini' && cfg.apiKey) || process.env.GEMINI_API_KEY?.trim() || '';
 
@@ -742,15 +1230,16 @@ export async function callStudioImageAI(params: {
     refImages.push({ mimeType, dataBase64, dataUri: `data:${mimeType};base64,${dataBase64}` });
   }
 
-  // 1) 优先尝试已启用的 OpenAI 兼容生图网关
+  // 1) 优先尝试已启用的 OpenAI 兼容生图网关（保留现有通道与回退机制）
   if (cfg.enabled && cfg.provider === 'openai-compatible' && cfg.baseUrl) {
+    const gatewayModel = cfg.imageModel || DEFAULT_LOCAL_DEBUG_CHANNEL.imageModel;
     try {
       const endpoint = buildGatewayEndpoint(cfg.baseUrl, '/v1/images/generations');
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
 
       const body: Record<string, unknown> = {
-        model: cfg.imageModel || DEFAULT_LOCAL_DEBUG_CHANNEL.imageModel,
+        model: gatewayModel,
         prompt: params.prompt,
         n: Math.max(1, Math.min(params.count || 1, 2)),
         size: params.size || '1024x1024',
@@ -793,21 +1282,55 @@ export async function callStudioImageAI(params: {
           buffers.push(imgRes.buffer);
         }
       }
+      lastMediaChannelDiagnostics.set('image', {
+        at: new Date().toISOString(),
+        provider: 'openai-compatible',
+        model: gatewayModel,
+        status: 'ok',
+        message: `本地网关生图成功（${buffers.length} 张）`,
+      });
       return {
         buffers,
         mimeType: 'image/png',
-        engine: `${cfg.label} (${cfg.imageModel})`,
+        engine: `${cfg.label} (${gatewayModel})`,
+        model: gatewayModel,
+        provider: 'openai-compatible',
+        generationParams: {
+          size: params.size || '1024x1024',
+          count: Math.max(1, Math.min(params.count || 1, 2)),
+          refImageCount: refImages.length,
+        },
       };
     } catch (gatewayErr) {
       if (!geminiKey || !isLocalGatewayUnreachableError(gatewayErr, cfg.baseUrl)) {
-        throw gatewayErr;
+        const rawMsg = gatewayErr instanceof Error ? gatewayErr.message : String(gatewayErr);
+        const isUnreachable = isLocalGatewayUnreachableError(gatewayErr, cfg.baseUrl);
+        throw new StudioMediaChannelError({
+          message: isUnreachable
+            ? `本地生图网关（${cfg.baseUrl}）不可达且未配置 GEMINI_API_KEY：${rawMsg}`
+            : rawMsg,
+          category: isUnreachable ? 'gateway_unreachable' : 'unknown',
+          provider: 'openai-compatible',
+          model: gatewayModel,
+          retryable: false,
+          requiresPaidKey: isUnreachable && !geminiKey,
+          rawMessage: rawMsg,
+        });
       }
     }
   }
 
-  // 2) 当本地调试网关未启动或已选择 Gemini 通道时，调用真实 Gemini 图像生成通道（绝不伪造结果）
+  // 2) 当本地调试网关不可达或已选择 Gemini 通道时，调用经过验证的真实 Gemini 图像生成模型（绝不切换至非生图模型，绝不无意义重试）
   if (!geminiKey) {
-    throw new Error('未检测到可用的真实生图通道：本地网关未运行且未配置 GEMINI_API_KEY。');
+    throw new StudioMediaChannelError({
+      message: '未检测到可用的真实生图通道：本地网关未运行且未配置 GEMINI_API_KEY。',
+      category: 'not_configured',
+      provider: 'gemini',
+      model: 'gemini-3.1-flash-lite-image',
+      retryable: false,
+      requiresPaidKey: true,
+      rawMessage: 'GEMINI_API_KEY is empty and local gateway is unreachable',
+    });
   }
 
   const ai = new GoogleGenAI({
@@ -819,6 +1342,19 @@ export async function callStudioImageAI(params: {
     cfg.provider === 'gemini' && cfg.imageModel && !/^agy-/i.test(cfg.imageModel)
       ? cfg.imageModel.trim()
       : '';
+  // 严禁自动切换到未证明具备生图能力的模型
+  if (configuredGeminiImg && !VERIFIED_GEMINI_IMAGE_MODELS.has(configuredGeminiImg)) {
+    throw new StudioMediaChannelError({
+      message: `配置的图像模型 ${configuredGeminiImg} 未在已验证生图模型列表中（仅允许：${[...VERIFIED_GEMINI_IMAGE_MODELS].join('、')}），拒绝静默降级至非生图模型。`,
+      category: 'model_not_found',
+      provider: 'gemini',
+      model: configuredGeminiImg,
+      httpStatus: 400,
+      retryable: false,
+      requiresPaidKey: false,
+      rawMessage: `Unverified image model: ${configuredGeminiImg}`,
+    });
+  }
   const imageModel = configuredGeminiImg || 'gemini-3.1-flash-lite-image';
 
   const parts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[] = [];
@@ -847,13 +1383,27 @@ export async function callStudioImageAI(params: {
       } as never,
     });
   } catch (e) {
-    const rawMsg = e instanceof Error ? e.message : String(e);
-    if (/429|RESOURCE_EXHAUSTED|quota/i.test(rawMsg)) {
-      throw new Error(
-        `真实生图通道受限（Gemini ${imageModel} 返回 429 RESOURCE_EXHAUSTED：当前免费配额 limit=0，需开通计费配额或启动本地生图网关 127.0.0.1:18765）`,
-      );
-    }
-    throw e;
+    const cls = classifyGeminiMediaError(e, imageModel);
+    lastMediaChannelDiagnostics.set('image', {
+      at: new Date().toISOString(),
+      provider: 'gemini',
+      model: imageModel,
+      status: cls.retryable ? 'error' : 'blocked',
+      errorCategory: cls.category,
+      httpStatus: cls.httpStatus,
+      requiresPaidKey: cls.requiresPaidKey,
+      message: cls.userMessage,
+    });
+    throw new StudioMediaChannelError({
+      message: cls.userMessage,
+      category: cls.category,
+      provider: 'gemini',
+      model: imageModel,
+      httpStatus: cls.httpStatus,
+      retryable: cls.retryable,
+      requiresPaidKey: cls.requiresPaidKey,
+      rawMessage: cls.rawMessage,
+    });
   }
 
   const buffers: Buffer[] = [];
@@ -868,13 +1418,481 @@ export async function callStudioImageAI(params: {
   }
 
   if (buffers.length === 0) {
-    throw new Error(`Gemini 图像模型 (${imageModel}) 未返回有效图片数据`);
+    throw new StudioMediaChannelError({
+      message: `Gemini 图像模型 (${imageModel}) 未返回有效图片数据`,
+      category: 'unknown',
+      provider: 'gemini',
+      model: imageModel,
+      retryable: false,
+      requiresPaidKey: false,
+      rawMessage: 'No inlineData image part returned by Gemini image model',
+    });
   }
+
+  lastMediaChannelDiagnostics.set('image', {
+    at: new Date().toISOString(),
+    provider: 'gemini',
+    model: imageModel,
+    status: 'ok',
+    message: `Gemini (${imageModel}) 真实生图成功（${buffers.length} 张）`,
+  });
 
   return {
     buffers,
     mimeType,
     engine: `Gemini (${imageModel})`,
+    model: imageModel,
+    provider: 'gemini',
+    generationParams: {
+      aspectRatio,
+      size: params.size || '1792x1024',
+      refImageCount: refImages.length,
+    },
+  };
+}
+
+async function callSeedanceVideoChannel(params: {
+  apiUrl: string;
+  apiKey: string;
+  model: string;
+  prompt: string;
+  aspectRatio: '16:9' | '9:16';
+  durationSec: number;
+  resolution: '360p' | '720p' | '1080p';
+  refImageAbsPaths?: string[];
+  onSubmitted?: (info: { model: string; provider: string; taskId?: string }) => void;
+}): Promise<{
+  buffer: Buffer;
+  mimeType: string;
+  engine: string;
+  model: string;
+  provider: string;
+  interactionId?: string;
+  generationParams: Record<string, unknown>;
+}> {
+  const cleanUrl = params.apiUrl.replace(/\/+$/, '');
+  const isArkTasksApi = /\/contents\/generations\/tasks$/i.test(cleanUrl);
+  const headers: Record<string, string> = {
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${params.apiKey}`,
+  };
+
+  let firstRefDataUri = '';
+  for (const absPath of (params.refImageAbsPaths || []).slice(0, 1)) {
+    if (!fs.existsSync(absPath)) continue;
+    const ext = path.extname(absPath).toLowerCase().replace('.', '');
+    const mimeType = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+    firstRefDataUri = `data:${mimeType};base64,${fs.readFileSync(absPath).toString('base64')}`;
+  }
+
+  const reqBody: Record<string, unknown> = isArkTasksApi
+    ? {
+        model: params.model,
+        content: [
+          {
+            type: 'text',
+            text: `${params.prompt} --ratio ${params.aspectRatio} --dur ${params.durationSec} --resolution ${params.resolution}`,
+          },
+          ...(firstRefDataUri
+            ? [{ type: 'image_url', image_url: { url: firstRefDataUri } }]
+            : []),
+        ],
+      }
+    : {
+        model: params.model,
+        prompt: params.prompt,
+        aspect_ratio: params.aspectRatio,
+        duration: params.durationSec,
+        resolution: params.resolution,
+        ...(firstRefDataUri ? { image: firstRefDataUri } : {}),
+      };
+
+  const submitRes = await directHttpRequest(cleanUrl, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(reqBody),
+    timeoutMs: 60000,
+  });
+  const submitText = submitRes.buffer.toString('utf8');
+  if (submitRes.status < 200 || submitRes.status >= 300) {
+    const cls = classifyGeminiMediaError({ status: submitRes.status, message: submitText }, params.model);
+    lastMediaChannelDiagnostics.set('video', {
+      at: new Date().toISOString(),
+      provider: isArkTasksApi ? 'seedance-ark' : 'seedance-custom',
+      model: params.model,
+      status: cls.retryable ? 'error' : 'blocked',
+      errorCategory: cls.category,
+      httpStatus: submitRes.status,
+      requiresPaidKey: false,
+      message: `Seedance 视频任务提交失败（HTTP ${submitRes.status}）：${submitText.slice(0, 220)}`,
+    });
+    throw new StudioMediaChannelError({
+      message: `Seedance 视频任务提交失败（HTTP ${submitRes.status}）：${submitText.slice(0, 220)}`,
+      category: cls.category,
+      provider: isArkTasksApi ? 'seedance-ark' : 'seedance-custom',
+      model: params.model,
+      httpStatus: submitRes.status,
+      retryable: cls.retryable,
+      requiresPaidKey: false,
+      rawMessage: submitText.slice(0, 600),
+    });
+  }
+
+  let parsedSubmit: Record<string, unknown> = {};
+  try {
+    parsedSubmit = JSON.parse(submitText) as Record<string, unknown>;
+  } catch {
+    throw new StudioMediaChannelError({
+      message: `Seedance 接口返回非 JSON 响应：${submitText.slice(0, 200)}`,
+      category: 'unknown',
+      provider: isArkTasksApi ? 'seedance-ark' : 'seedance-custom',
+      model: params.model,
+      retryable: false,
+      requiresPaidKey: false,
+      rawMessage: submitText.slice(0, 400),
+    });
+  }
+
+  const taskId = String(
+    parsedSubmit.id || (parsedSubmit.data as { id?: string } | undefined)?.id || '',
+  ).trim();
+  const providerName = isArkTasksApi ? 'seedance-ark' : 'seedance-custom';
+  params.onSubmitted?.({ model: params.model, provider: providerName, taskId: taskId || undefined });
+
+  const extractVideoUrl = (obj: Record<string, unknown>): string => {
+    const content = obj.content as { video_url?: string } | undefined;
+    const output = obj.output as { video_url?: string } | undefined;
+    const dataArr = Array.isArray(obj.data) ? (obj.data as Array<{ url?: string; video_url?: string }>) : [];
+    return String(
+      content?.video_url ||
+        output?.video_url ||
+        obj.video_url ||
+        obj.url ||
+        dataArr[0]?.video_url ||
+        dataArr[0]?.url ||
+        '',
+    ).trim();
+  };
+
+  let videoUrl = extractVideoUrl(parsedSubmit);
+  let base64Video = String(
+    (Array.isArray(parsedSubmit.data) ? (parsedSubmit.data as Array<{ b64_json?: string }>)[0]?.b64_json : '') ||
+      '',
+  ).trim();
+
+  // 若为异步任务（返回 id 但尚未产出 video_url），严格轮询至终端状态，绝不把提交成功当成视频生成成功
+  if (!videoUrl && !base64Video && taskId) {
+    const pollUrl = `${cleanUrl}/${encodeURIComponent(taskId)}`;
+    const pollDeadline = Date.now() + 300_000;
+    while (Date.now() < pollDeadline) {
+      await new Promise((r) => setTimeout(r, 4000));
+      const pollRes = await directHttpRequest(pollUrl, {
+        method: 'GET',
+        headers: { Authorization: `Bearer ${params.apiKey}` },
+        timeoutMs: 30000,
+      });
+      const pollStr = pollRes.buffer.toString('utf8');
+      if (pollRes.status < 200 || pollRes.status >= 300) {
+        throw new StudioMediaChannelError({
+          message: `Seedance 任务 ${taskId} 轮询失败（HTTP ${pollRes.status}）：${pollStr.slice(0, 200)}`,
+          category: 'unknown',
+          provider: providerName,
+          model: params.model,
+          httpStatus: pollRes.status,
+          retryable: true,
+          requiresPaidKey: false,
+          rawMessage: pollStr.slice(0, 500),
+        });
+      }
+      const pollJson = JSON.parse(pollStr) as Record<string, unknown>;
+      const status = String(pollJson.status || '').toLowerCase();
+      if (status === 'succeeded' || status === 'completed' || status === 'success') {
+        videoUrl = extractVideoUrl(pollJson);
+        break;
+      }
+      if (status === 'failed' || status === 'cancelled' || status === 'canceled' || status === 'expired') {
+        const errDetail =
+          (pollJson.error as { message?: string } | undefined)?.message ||
+          String(pollJson.failure_reason || pollJson.message || status);
+        throw new StudioMediaChannelError({
+          message: `Seedance 任务 ${taskId} 生成失败（status=${status}）：${errDetail}`,
+          category: 'unknown',
+          provider: providerName,
+          model: params.model,
+          retryable: false,
+          requiresPaidKey: false,
+          rawMessage: pollStr.slice(0, 600),
+        });
+      }
+    }
+  }
+
+  let videoBuffer: Buffer | null = null;
+  if (base64Video) {
+    videoBuffer = Buffer.from(base64Video, 'base64');
+  } else if (videoUrl) {
+    const dlRes = await directHttpRequest(videoUrl, { timeoutMs: 120000 });
+    if (dlRes.status < 200 || dlRes.status >= 300 || dlRes.buffer.length < 4096) {
+      throw new StudioMediaChannelError({
+        message: `Seedance 任务 ${taskId || '-'} 已返回视频地址，但下载真实 MP4 失败（HTTP ${dlRes.status}，${dlRes.buffer.length} bytes）`,
+        category: 'unknown',
+        provider: providerName,
+        model: params.model,
+        httpStatus: dlRes.status,
+        retryable: true,
+        requiresPaidKey: false,
+        rawMessage: `Failed to download Seedance video: HTTP ${dlRes.status}`,
+      });
+    }
+    videoBuffer = dlRes.buffer;
+  }
+
+  if (!videoBuffer || videoBuffer.length < 4096) {
+    throw new StudioMediaChannelError({
+      message: `Seedance 视频任务（taskId=${taskId || '-'}）未产出有效 MP4 文件（任务提交≠生成成功）`,
+      category: 'unknown',
+      provider: providerName,
+      model: params.model,
+      retryable: false,
+      requiresPaidKey: false,
+      rawMessage: 'Seedance task finished or timed out without downloadable video bytes',
+    });
+  }
+
+  lastMediaChannelDiagnostics.set('video', {
+    at: new Date().toISOString(),
+    provider: providerName,
+    model: params.model,
+    status: 'ok',
+    message: `Seedance (${params.model}) 真实视频生成并下载成功（${(videoBuffer.length / 1024 / 1024).toFixed(2)} MB）`,
+  });
+
+  return {
+    buffer: videoBuffer,
+    mimeType: 'video/mp4',
+    engine: `Seedance (${params.model})`,
+    model: params.model,
+    provider: providerName,
+    interactionId: taskId || undefined,
+    generationParams: {
+      aspectRatio: params.aspectRatio,
+      duration: `${params.durationSec}s`,
+      resolution: params.resolution,
+      refImageCount: firstRefDataUri ? 1 : 0,
+      protocol: isArkTasksApi ? 'volcengine-ark-tasks' : 'compatible-video-api',
+    },
+  };
+}
+
+/**
+ * 真实视频生成通道（优先独立 Seedance / Volcengine Ark API，未配置时回退 Gemini Interactions API · gemini-omni-1.2-flash）。
+ * 严禁用静态图或假视频冒充视频生成；严格区分「任务提交」「生成成功」「取得真实视频字节」；
+ * 遇到配额为零 / 未开通计费 / 模型不存在 / 鉴权失败时立即停止，绝不无意义重试。
+ */
+export async function callStudioVideoAI(params: {
+  activeRoot: string;
+  prompt: string;
+  aspectRatio?: '16:9' | '9:16';
+  durationSec?: number;
+  resolution?: '360p' | '720p' | '1080p';
+  refImageAbsPaths?: string[];
+  previousInteractionId?: string;
+  onSubmitted?: (info: { model: string; provider: string; taskId?: string }) => void;
+}): Promise<{
+  buffer: Buffer;
+  mimeType: string;
+  engine: string;
+  model: string;
+  provider: string;
+  interactionId?: string;
+  generationParams: Record<string, unknown>;
+}> {
+  const cfg = loadAiChannelConfig(params.activeRoot);
+  const aspectRatio: '16:9' | '9:16' = params.aspectRatio === '9:16' ? '9:16' : '16:9';
+  const clampedDur = Math.max(3, Math.min(15, Math.round(Number(params.durationSec || 5))));
+  const duration = `${clampedDur}s`;
+  const resolution = params.resolution || '720p';
+
+  // 1) 若已配置独立 Seedance / Volcengine Ark 视频生成环境变量，优先走真实 Seedance 异步任务通道
+  const seedanceUrl = process.env.SEEDANCE_VIDEO_API_URL?.trim() || '';
+  const seedanceKey = process.env.SEEDANCE_VIDEO_API_KEY?.trim() || '';
+  const seedanceModel = process.env.SEEDANCE_VIDEO_MODEL?.trim() || 'doubao-seedance-1-0-pro-250528';
+  if (seedanceUrl && seedanceKey) {
+    return callSeedanceVideoChannel({
+      apiUrl: seedanceUrl,
+      apiKey: seedanceKey,
+      model: seedanceModel,
+      prompt: params.prompt,
+      aspectRatio,
+      durationSec: clampedDur,
+      resolution,
+      refImageAbsPaths: params.refImageAbsPaths,
+      onSubmitted: params.onSubmitted,
+    });
+  }
+
+  // 2) 回退 Gemini Interactions API (gemini-omni-1.2-flash)
+  const geminiKey = (cfg.provider === 'gemini' && cfg.apiKey) || process.env.GEMINI_API_KEY?.trim() || '';
+  const videoModel = 'gemini-omni-1.2-flash';
+
+  if (!geminiKey) {
+    throw new StudioMediaChannelError({
+      message: '未配置可用的真实视频生成通道：未配置独立 Seedance 视频接口（SEEDANCE_VIDEO_API_URL/SEEDANCE_VIDEO_API_KEY），且 GEMINI_API_KEY 为空。',
+      category: 'not_configured',
+      provider: 'gemini',
+      model: videoModel,
+      retryable: false,
+      requiresPaidKey: true,
+      rawMessage: 'GEMINI_API_KEY is empty and no Seedance video endpoint is configured',
+    });
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey: geminiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+
+  const inputItems: Array<
+    | { type: 'image'; mime_type: string; data: string }
+    | { type: 'text'; text: string }
+  > = [];
+
+  for (const absPath of (params.refImageAbsPaths || []).slice(0, 3)) {
+    if (!fs.existsSync(absPath)) continue;
+    const ext = path.extname(absPath).toLowerCase().replace('.', '');
+    const mime_type = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+    inputItems.push({
+      type: 'image',
+      mime_type,
+      data: fs.readFileSync(absPath).toString('base64'),
+    });
+  }
+  inputItems.push({ type: 'text', text: params.prompt });
+
+  params.onSubmitted?.({ model: videoModel, provider: 'gemini-interactions' });
+
+  let interaction: {
+    id?: string;
+    output_video?: { data?: string; uri?: string; mime_type?: string } | null;
+    steps?: Array<{
+      type?: string;
+      content?: Array<{ type?: string; data?: string; uri?: string; mime_type?: string }>;
+    }>;
+  };
+  try {
+    interaction = (await ai.interactions.create(
+      {
+        model: videoModel,
+        ...(params.previousInteractionId ? { previous_interaction_id: params.previousInteractionId } : {}),
+        input: inputItems.length === 1 ? params.prompt : (inputItems as never),
+        background: false,
+        store: true,
+        stream: false,
+        response_format: {
+          type: 'video',
+          aspect_ratio: aspectRatio,
+          duration,
+          resolution,
+        },
+      } as never,
+      { timeout: 300000 } as never,
+    )) as typeof interaction;
+  } catch (e) {
+    const cls = classifyGeminiMediaError(e, videoModel);
+    lastMediaChannelDiagnostics.set('video', {
+      at: new Date().toISOString(),
+      provider: 'gemini-interactions',
+      model: videoModel,
+      status: cls.retryable ? 'error' : 'blocked',
+      errorCategory: cls.category,
+      httpStatus: cls.httpStatus,
+      requiresPaidKey: cls.requiresPaidKey,
+      message: cls.userMessage,
+    });
+    throw new StudioMediaChannelError({
+      message: cls.userMessage,
+      category: cls.category,
+      provider: 'gemini-interactions',
+      model: videoModel,
+      httpStatus: cls.httpStatus,
+      retryable: cls.retryable,
+      requiresPaidKey: cls.requiresPaidKey,
+      rawMessage: cls.rawMessage,
+    });
+  }
+
+  let videoPart = interaction.output_video || null;
+  if (!videoPart && Array.isArray(interaction.steps)) {
+    for (const step of interaction.steps) {
+      if (step?.type === 'model_output' && Array.isArray(step.content)) {
+        const found = step.content.find((c) => c?.type === 'video' && (c.data || c.uri));
+        if (found) {
+          videoPart = found;
+          break;
+        }
+      }
+    }
+  }
+
+  let videoBuffer: Buffer | null = null;
+  const mimeType = videoPart?.mime_type || 'video/mp4';
+
+  if (videoPart?.data) {
+    videoBuffer = Buffer.from(videoPart.data, 'base64');
+  } else if (videoPart?.uri) {
+    const dlUrl = videoPart.uri.includes('key=')
+      ? videoPart.uri
+      : `${videoPart.uri}${videoPart.uri.includes('?') ? '&' : '?'}key=${encodeURIComponent(geminiKey)}`;
+    const dlRes = await directHttpRequest(dlUrl, { timeoutMs: 120000 });
+    if (dlRes.status < 200 || dlRes.status >= 300 || dlRes.buffer.length < 4096) {
+      throw new StudioMediaChannelError({
+        message: `视频任务已返回 URI，但下载真实 MP4 失败（HTTP ${dlRes.status}，${dlRes.buffer.length} bytes）`,
+        category: 'unknown',
+        provider: 'gemini-interactions',
+        model: videoModel,
+        httpStatus: dlRes.status,
+        retryable: true,
+        requiresPaidKey: false,
+        rawMessage: `Failed to download video from URI: HTTP ${dlRes.status}`,
+      });
+    }
+    videoBuffer = dlRes.buffer;
+  }
+
+  if (!videoBuffer || videoBuffer.length < 4096) {
+    throw new StudioMediaChannelError({
+      message: `Gemini 视频模型 (${videoModel}) 未返回有效视频字节数据（任务提交≠生成成功）`,
+      category: 'unknown',
+      provider: 'gemini-interactions',
+      model: videoModel,
+      retryable: false,
+      requiresPaidKey: false,
+      rawMessage: 'Interaction returned without valid video data/uri',
+    });
+  }
+
+  lastMediaChannelDiagnostics.set('video', {
+    at: new Date().toISOString(),
+    provider: 'gemini-interactions',
+    model: videoModel,
+    status: 'ok',
+    message: `Gemini (${videoModel}) 真实视频生成成功（${(videoBuffer.length / 1024 / 1024).toFixed(2)} MB）`,
+  });
+
+  return {
+    buffer: videoBuffer,
+    mimeType,
+    engine: `Gemini Interactions (${videoModel})`,
+    model: videoModel,
+    provider: 'gemini-interactions',
+    interactionId: interaction.id,
+    generationParams: {
+      aspectRatio,
+      duration,
+      resolution,
+      refImageCount: Math.min(3, (params.refImageAbsPaths || []).filter((p) => fs.existsSync(p)).length),
+      previousInteractionId: params.previousInteractionId || undefined,
+    },
   };
 }
 
