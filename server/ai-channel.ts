@@ -188,7 +188,7 @@ export async function testAiChannelConnection(
       ok: true,
       provider: 'gemini',
       latencyMs: Date.now() - t0,
-      models: [cfg.textModel || 'gemini-2.5-flash'],
+      models: [resolveGeminiTextModel(cfg)],
     };
   }
 
@@ -249,6 +249,70 @@ export function cleanModelJsonOutput(raw: string): string {
   return trimmed.replace(/^```[a-z]*\r?\n?/i, '').replace(/\r?\n?```$/, '').trim();
 }
 
+function isLocalGatewayUnreachableError(err: unknown, baseUrl: string): boolean {
+  const isLocal = /^https?:\/\/(127\.0\.0\.1|localhost)(:\d+)?(\/|$)/i.test(baseUrl.trim());
+  if (!isLocal) return false;
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /ECONNREFUSED|ECONNRESET|ENOTFOUND|EHOSTUNREACH|connect ECONN/i.test(msg);
+}
+
+function resolveGeminiTextModel(cfg: AiChannelConfig): string {
+  const configured = cfg.provider === 'gemini' && cfg.textModel ? cfg.textModel.trim() : '';
+  const envModel = process.env.GEMINI_MODEL?.trim() || '';
+  const candidate = configured || envModel || 'gemini-4-hydrogen';
+  // 屏蔽已废弃旧模型名（含 gemini-1.5 / 2.0 / 2.5），自动映射至受支持模型
+  if (/^gemini-(1\.5|2\.0|2\.5|pro\b)/i.test(candidate)) return 'gemini-4-hydrogen';
+  return candidate;
+}
+
+function isTransientGeminiError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return /\b(503|429|500)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|high demand|overloaded|try again later/i.test(msg);
+}
+
+async function generateGeminiContentWithResilience(params: {
+  geminiKey: string;
+  primaryModel: string;
+  contents: unknown;
+  config: Record<string, unknown>;
+}): Promise<{ text: string; usedModel: string }> {
+  const ai = new GoogleGenAI({
+    apiKey: params.geminiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+  const candidates = Array.from(
+    new Set([params.primaryModel, 'gemini-3.1-flash-lite', 'gemini-4-neon'].filter(Boolean)),
+  );
+  let lastErr: unknown;
+  for (let i = 0; i < candidates.length; i++) {
+    const model = candidates[i];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const resp = await ai.models.generateContent({
+          model,
+          contents: params.contents as never,
+          config: params.config as never,
+        });
+        const raw = (resp.text || '').trim();
+        if (!raw) throw new Error(`Gemini 模型 (${model}) 返回空响应`);
+        return { text: raw, usedModel: model };
+      } catch (err) {
+        lastErr = err;
+        if (!isTransientGeminiError(err)) {
+          throw err;
+        }
+        if (attempt === 0) {
+          await new Promise((r) => setTimeout(r, 1800));
+        }
+      }
+    }
+  }
+  if (isTransientGeminiError(lastErr)) {
+    throw new Error('多模态 AI 模型当前高峰拥堵（503），视频已成功下载，请稍候几秒点击重试即可完成分析');
+  }
+  throw lastErr instanceof Error ? lastErr : new Error('Gemini 模型暂时繁忙，请稍后重试');
+}
+
 export async function callStudioTextAI(params: {
   activeRoot: string;
   systemInstruction: string;
@@ -257,66 +321,70 @@ export async function callStudioTextAI(params: {
   geminiSchema?: Record<string, unknown>;
 }): Promise<{ text: string; engine: string }> {
   const cfg = loadAiChannelConfig(params.activeRoot);
+  const geminiKey = (cfg.provider === 'gemini' && cfg.apiKey) || process.env.GEMINI_API_KEY?.trim() || '';
 
   // 1) 启用了 OpenAI 兼容调试通道
   if (cfg.enabled && cfg.provider === 'openai-compatible' && cfg.baseUrl) {
-    const endpoint = buildGatewayEndpoint(cfg.baseUrl, '/v1/chat/completions');
-    const headers: Record<string, string> = {
-      'Content-Type': 'application/json',
-    };
-    if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
-    const sysText = params.jsonMode
-      ? `${params.systemInstruction}\n\n严格输出纯 JSON 对象，不要包含 markdown 代码围栏或前后说明。`
-      : params.systemInstruction;
+    try {
+      const endpoint = buildGatewayEndpoint(cfg.baseUrl, '/v1/chat/completions');
+      const headers: Record<string, string> = {
+        'Content-Type': 'application/json',
+      };
+      if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+      const sysText = params.jsonMode
+        ? `${params.systemInstruction}\n\n严格输出纯 JSON 对象，不要包含 markdown 代码围栏或前后说明。`
+        : params.systemInstruction;
 
-    const payload = JSON.stringify({
-      model: cfg.textModel || DEFAULT_LOCAL_DEBUG_CHANNEL.textModel,
-      stream: false,
-      messages: [
-        { role: 'system', content: sysText },
-        { role: 'user', content: params.prompt },
-      ],
-    });
-    const res = await directHttpRequest(endpoint, {
-      method: 'POST',
-      headers,
-      body: payload,
-      timeoutMs: 185000,
-    });
-    const bodyStr = res.buffer.toString('utf8');
-    if (res.status < 200 || res.status >= 300) {
-      let errMsg = `调试网关 HTTP ${res.status}`;
-      try {
-        const j = JSON.parse(bodyStr) as { error?: { message?: string } | string };
-        errMsg = typeof j.error === 'string' ? j.error : j.error?.message || errMsg;
-      } catch {
-        errMsg = `${errMsg}: ${bodyStr.slice(0, 240)}`;
+      const payload = JSON.stringify({
+        model: cfg.textModel || DEFAULT_LOCAL_DEBUG_CHANNEL.textModel,
+        stream: false,
+        messages: [
+          { role: 'system', content: sysText },
+          { role: 'user', content: params.prompt },
+        ],
+      });
+      const res = await directHttpRequest(endpoint, {
+        method: 'POST',
+        headers,
+        body: payload,
+        timeoutMs: 185000,
+      });
+      const bodyStr = res.buffer.toString('utf8');
+      if (res.status < 200 || res.status >= 300) {
+        let errMsg = `调试网关 HTTP ${res.status}`;
+        try {
+          const j = JSON.parse(bodyStr) as { error?: { message?: string } | string };
+          errMsg = typeof j.error === 'string' ? j.error : j.error?.message || errMsg;
+        } catch {
+          errMsg = `${errMsg}: ${bodyStr.slice(0, 240)}`;
+        }
+        throw new Error(errMsg);
       }
-      throw new Error(errMsg);
+      const parsed = JSON.parse(bodyStr) as {
+        choices?: { message?: { content?: string } }[];
+      };
+      const text = parsed.choices?.[0]?.message?.content?.trim() || '';
+      if (!text) throw new Error('调试网关返回空响应');
+      return {
+        text: params.jsonMode ? cleanModelJsonOutput(text) : text,
+        engine: `${cfg.label} (${cfg.textModel})`,
+      };
+    } catch (gatewayErr) {
+      // 本地调试网关未启动但环境存在 Gemini Key 时，自动切换到真实 Gemini 通道（绝不伪造结果）
+      if (!geminiKey || !isLocalGatewayUnreachableError(gatewayErr, cfg.baseUrl)) {
+        throw gatewayErr;
+      }
     }
-    const parsed = JSON.parse(bodyStr) as {
-      choices?: { message?: { content?: string } }[];
-    };
-    const text = parsed.choices?.[0]?.message?.content?.trim() || '';
-    if (!text) throw new Error('调试网关返回空响应');
-    return {
-      text: params.jsonMode ? cleanModelJsonOutput(text) : text,
-      engine: `${cfg.label} (${cfg.textModel})`,
-    };
   }
 
   // 2) Gemini 通道（后台秘钥或面板内填入）
-  const geminiKey = (cfg.provider === 'gemini' && cfg.apiKey) || process.env.GEMINI_API_KEY?.trim() || '';
   if (!geminiKey) {
     throw new Error('未配置可用的 AI 通道：请在右上角「更多 › AI 调试通道」启用本地调试网关（127.0.0.1:18765）或配置 Gemini Key。');
   }
-  const ai = new GoogleGenAI({
-    apiKey: geminiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
-  const model = (cfg.provider === 'gemini' && cfg.textModel) || process.env.GEMINI_MODEL?.trim() || 'gemini-2.5-flash';
-  const resp = await ai.models.generateContent({
-    model,
+  const model = resolveGeminiTextModel(cfg);
+  const { text: raw, usedModel } = await generateGeminiContentWithResilience({
+    geminiKey,
+    primaryModel: model,
     contents: params.prompt,
     config: {
       systemInstruction: params.systemInstruction,
@@ -324,11 +392,335 @@ export async function callStudioTextAI(params: {
       ...(params.geminiSchema ? { responseSchema: params.geminiSchema as never } : {}),
     },
   });
-  const raw = (resp.text || '').trim();
   return {
     text: params.jsonMode ? cleanModelJsonOutput(raw) : raw,
-    engine: `Gemini (${model})`,
+    engine: `Gemini (${usedModel})`,
   };
+}
+
+export interface StudioMediaPart {
+  mimeType: string;
+  dataBase64: string;
+  label?: string;
+}
+
+/**
+ * 真实多模态 AI 调用：支持直接传入压缩后的视频 MP4（含音轨）或抽帧图片，
+ * 让模型真实「看到画面、听到声音」，绝不凭标题和文字臆测视频内容。
+ */
+export async function callStudioMultimodalAI(params: {
+  activeRoot: string;
+  systemInstruction: string;
+  prompt: string;
+  mediaParts: StudioMediaPart[];
+  jsonMode?: boolean;
+}): Promise<{ text: string; engine: string; modality: 'video' | 'images' }> {
+  const cfg = loadAiChannelConfig(params.activeRoot);
+  const geminiKey = (cfg.provider === 'gemini' && cfg.apiKey) || process.env.GEMINI_API_KEY?.trim() || '';
+  const hasVideoOrAudio = params.mediaParts.some((p) => /^(video|audio)\//i.test(p.mimeType));
+  const imageParts = params.mediaParts.filter((p) => /^image\//i.test(p.mimeType));
+
+  // 1) 若存在真实视频/音轨且 Gemini 通道可用，优先走 Gemini 原生多模态视频理解（同时看画面 + 听台词音效）
+  if (geminiKey && (hasVideoOrAudio || cfg.provider === 'gemini' || !cfg.enabled)) {
+    const model = resolveGeminiTextModel(cfg);
+    const parts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[] = [];
+    for (const mp of params.mediaParts) {
+      if (mp.label) parts.push({ text: mp.label });
+      parts.push({
+        inlineData: {
+          mimeType: mp.mimeType,
+          data: mp.dataBase64,
+        },
+      });
+    }
+    parts.push({ text: params.prompt });
+
+    const { text: raw, usedModel } = await generateGeminiContentWithResilience({
+      geminiKey,
+      primaryModel: model,
+      contents: { parts },
+      config: {
+        systemInstruction: params.systemInstruction,
+        ...(params.jsonMode ? { responseMimeType: 'application/json' } : {}),
+      },
+    });
+    return {
+      text: params.jsonMode ? cleanModelJsonOutput(raw) : raw,
+      engine: `Gemini (${usedModel})`,
+      modality: hasVideoOrAudio ? 'video' : 'images',
+    };
+  }
+
+  // 2) 若仅配置了 OpenAI 兼容视觉网关，则发送抽帧关键图片进行真实视觉分析
+  if (cfg.enabled && cfg.provider === 'openai-compatible' && cfg.baseUrl && imageParts.length > 0) {
+    try {
+      const endpoint = buildGatewayEndpoint(cfg.baseUrl, '/v1/chat/completions');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+      const sysText = params.jsonMode
+        ? `${params.systemInstruction}\n\n严格输出纯 JSON 对象，不要包含 markdown 代码围栏或前后说明。`
+        : params.systemInstruction;
+
+      const userContent: Record<string, unknown>[] = [{ type: 'text', text: params.prompt }];
+      for (const img of imageParts.slice(0, 12)) {
+        if (img.label) userContent.push({ type: 'text', text: img.label });
+        userContent.push({
+          type: 'image_url',
+          image_url: { url: `data:${img.mimeType};base64,${img.dataBase64}` },
+        });
+      }
+
+      const res = await directHttpRequest(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify({
+          model: cfg.textModel || DEFAULT_LOCAL_DEBUG_CHANNEL.textModel,
+          stream: false,
+          messages: [
+            { role: 'system', content: sysText },
+            { role: 'user', content: userContent },
+          ],
+        }),
+        timeoutMs: 210000,
+      });
+      const bodyStr = res.buffer.toString('utf8');
+      if (res.status < 200 || res.status >= 300) {
+        throw new Error(`视觉网关 HTTP ${res.status}: ${bodyStr.slice(0, 220)}`);
+      }
+      const parsed = JSON.parse(bodyStr) as { choices?: { message?: { content?: string } }[] };
+      const text = parsed.choices?.[0]?.message?.content?.trim() || '';
+      if (!text) throw new Error('视觉网关返回空响应');
+      return {
+        text: params.jsonMode ? cleanModelJsonOutput(text) : text,
+        engine: `${cfg.label} (${cfg.textModel})`,
+        modality: 'images',
+      };
+    } catch (gatewayErr) {
+      if (!geminiKey || !isLocalGatewayUnreachableError(gatewayErr, cfg.baseUrl)) {
+        throw gatewayErr;
+      }
+    }
+  }
+
+  // 3) 最终兜底到 Gemini 多模态（如上一步网关不可达）
+  if (geminiKey) {
+    const model = resolveGeminiTextModel(cfg);
+    const parts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[] = [
+      ...params.mediaParts.map((mp) => ({
+        inlineData: { mimeType: mp.mimeType, data: mp.dataBase64 },
+      })),
+      { text: params.prompt },
+    ];
+    const { text: raw, usedModel } = await generateGeminiContentWithResilience({
+      geminiKey,
+      primaryModel: model,
+      contents: { parts },
+      config: {
+        systemInstruction: params.systemInstruction,
+        ...(params.jsonMode ? { responseMimeType: 'application/json' } : {}),
+      },
+    });
+    return {
+      text: params.jsonMode ? cleanModelJsonOutput(raw) : raw,
+      engine: `Gemini (${usedModel})`,
+      modality: hasVideoOrAudio ? 'video' : 'images',
+    };
+  }
+
+  throw new Error('未配置可用的多模态 AI 通道，无法真实分析视频画面，请在「更多 › AI 调试通道」检查配置。');
+}
+
+export interface StudioAudioSegment {
+  startSec: number;
+  endSec: number;
+  timeRange: string;
+  type: 'dialogue' | 'narration' | 'bgm' | 'ambient_sfx';
+  speaker?: string;
+  text: string;
+  confidence: 'high' | 'medium' | 'low';
+  verificationNote?: string;
+}
+
+export interface StudioAudioTranscriptResult {
+  rawTranscript: string;
+  segments: StudioAudioSegment[];
+  audioSummary: {
+    hasDialogue: boolean;
+    hasNarration: boolean;
+    bgmStyle: string;
+    ambientFeatures: string;
+  };
+  engine: string;
+  verifiedAt: string;
+}
+
+/**
+ * 独立音频转写与时间戳校验：优先使用 Gemini 专用转写模型（gemini-3.5-transcribe），
+ * 明确区分人物对白（dialogue）、旁白（narration）、背景音乐（bgm）与环境音（ambient_sfx）。
+ * 严禁编造未听到的台词。
+ */
+export async function callStudioAudioTranscribeAI(params: {
+  activeRoot: string;
+  audioBase64: string;
+  mimeType: string;
+  durationSec: number;
+}): Promise<StudioAudioTranscriptResult> {
+  const cfg = loadAiChannelConfig(params.activeRoot);
+  const geminiKey = (cfg.provider === 'gemini' && cfg.apiKey) || process.env.GEMINI_API_KEY?.trim() || '';
+  if (!geminiKey) {
+    throw new Error('缺少 Gemini 通道密钥，无法执行独立音频转写');
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey: geminiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+
+  const systemInstruction = `你是专业影视后期音频听写师与声音剪辑师。
+你会收到一条真实短视频的完整提取音轨（总时长约 ${params.durationSec.toFixed(1)} 秒）。
+请严格忠实于你实际听到的声音完成逐段转写与时间轴校验，绝不猜测或编造任何未听清的台词！
+
+【分类定义（严格区分）】
+- dialogue：画面中角色的实际开口对白（尽量标注说话人特征，如「男声」「女声」「老人」等）
+- narration：画外音/旁白/独白解说
+- bgm：背景音乐的进入、转折、情绪推高或停顿（简述曲风、乐器、节奏变化）
+- ambient_sfx：关键环境音与动作音效（如雨声、脚步、关门、碰撞、叹气、电子提示音等）
+
+【时间戳校验铁律】
+1. 所有 startSec / endSec 必须严格落在 [0, ${params.durationSec.toFixed(2)}] 范围内，且 startSec <= endSec。
+2. 对白和旁白必须逐字准确转写（听不清处标「[听不清]」，绝不自行补写）。
+3. 若全程无对白仅有 BGM/环境音，dialogue 类返回 0 条并在 rawTranscript 写明「无口播/对白」。
+4. 严格输出纯 JSON 对象，无 markdown 代码围栏。`;
+
+  const prompt = `请仔细聆听这段 ${params.durationSec.toFixed(1)} 秒音轨，输出如下 JSON：
+{
+  "rawTranscript": "按时间顺序汇总的全部真实口语对白与旁白纯文本（若无人声写“无口播/对白”）",
+  "audioSummary": {
+    "hasDialogue": true,
+    "hasNarration": false,
+    "bgmStyle": "简述背景音乐曲风、配器与情绪进出点（无则写“无明显BGM”）",
+    "ambientFeatures": "简述主要环境音与关键动作音效"
+  },
+  "segments": [
+    {
+      "startSec": 0.0,
+      "endSec": 3.2,
+      "timeRange": "00:00.0-00:03.2",
+      "type": "dialogue",
+      "speaker": "男声/女声/旁白/配乐/环境",
+      "text": "实际听到的原话或声音描述",
+      "confidence": "high",
+      "verificationNote": "声学特征校验说明（如：人声清晰/带轻微混响/与BGM叠加）"
+    }
+  ]
+}`;
+
+  const audioParts = [
+    {
+      inlineData: {
+        mimeType: params.mimeType,
+        data: params.audioBase64,
+      },
+    },
+    { text: prompt },
+  ];
+
+  const candidates = ['gemini-3.5-transcribe', resolveGeminiTextModel(cfg), 'gemini-3.1-flash-lite'];
+  const uniqueCandidates = Array.from(new Set(candidates.filter(Boolean)));
+  let rawText = '';
+  let usedModel = uniqueCandidates[0];
+  let lastErr: unknown;
+
+  for (const model of uniqueCandidates) {
+    try {
+      const resp = await ai.models.generateContent({
+        model,
+        contents: { parts: audioParts } as never,
+        config: {
+          systemInstruction,
+          responseMimeType: 'application/json',
+        } as never,
+      });
+      const txt = (resp.text || '').trim();
+      if (!txt) throw new Error(`音频转写模型 (${model}) 返回空响应`);
+      rawText = cleanModelJsonOutput(txt);
+      usedModel = model;
+      break;
+    } catch (err) {
+      lastErr = err;
+    }
+  }
+
+  if (!rawText) {
+    throw lastErr instanceof Error ? lastErr : new Error('独立音频转写失败');
+  }
+
+  const parsed = JSON.parse(rawText) as {
+    rawTranscript?: string;
+    audioSummary?: Partial<StudioAudioTranscriptResult['audioSummary']>;
+    segments?: Partial<StudioAudioSegment>[];
+  };
+
+  const formatTs = (sec: number) => {
+    const clamped = Math.max(0, Math.min(params.durationSec, Number.isFinite(sec) ? sec : 0));
+    const m = Math.floor(clamped / 60);
+    const s = (clamped % 60).toFixed(1).padStart(4, '0');
+    return `${String(m).padStart(2, '0')}:${s}`;
+  };
+
+  const validTypes = new Set(['dialogue', 'narration', 'bgm', 'ambient_sfx']);
+  const segments: StudioAudioSegment[] = (Array.isArray(parsed.segments) ? parsed.segments : [])
+    .filter((s) => s && typeof s.text === 'string' && s.text.trim())
+    .map((s) => {
+      const startSec = Math.max(0, Math.min(params.durationSec, Number(s.startSec ?? 0)));
+      const endSec = Math.max(startSec, Math.min(params.durationSec, Number(s.endSec ?? startSec + 1)));
+      const rawType = String(s.type || 'dialogue').toLowerCase();
+      const type = (validTypes.has(rawType) ? rawType : 'dialogue') as StudioAudioSegment['type'];
+      const rawConf = String(s.confidence || 'medium').toLowerCase();
+      const confidence = (rawConf === 'high' || rawConf === 'low' ? rawConf : 'medium') as StudioAudioSegment['confidence'];
+      return {
+        startSec: Number(startSec.toFixed(2)),
+        endSec: Number(endSec.toFixed(2)),
+        timeRange: `${formatTs(startSec)}-${formatTs(endSec)}`,
+        type,
+        speaker: s.speaker ? String(s.speaker).trim() : undefined,
+        text: String(s.text).trim(),
+        confidence,
+        verificationNote: s.verificationNote ? String(s.verificationNote).trim() : undefined,
+      };
+    })
+    .sort((a, b) => a.startSec - b.startSec);
+
+  const hasDialogue =
+    parsed.audioSummary?.hasDialogue ?? segments.some((s) => s.type === 'dialogue');
+  const hasNarration =
+    parsed.audioSummary?.hasNarration ?? segments.some((s) => s.type === 'narration');
+
+  return {
+    rawTranscript: String(parsed.rawTranscript || '').trim() || (hasDialogue || hasNarration ? segments.filter((s) => s.type === 'dialogue' || s.type === 'narration').map((s) => s.text).join(' ') : '无口播/对白'),
+    segments,
+    audioSummary: {
+      hasDialogue: Boolean(hasDialogue),
+      hasNarration: Boolean(hasNarration),
+      bgmStyle: String(parsed.audioSummary?.bgmStyle || '').trim() || '未检测到明显配乐特征',
+      ambientFeatures: String(parsed.audioSummary?.ambientFeatures || '').trim() || '未检测到显著环境音特征',
+    },
+    engine: `Gemini (${usedModel})`,
+    verifiedAt: new Date().toISOString(),
+  };
+}
+
+function sizeToGeminiAspectRatio(size?: string): '16:9' | '9:16' | '1:1' | '4:3' | '3:4' {
+  const s = String(size || '').trim();
+  if (s === '16:9' || s === '9:16' || s === '1:1' || s === '4:3' || s === '3:4') return s;
+  const m = s.match(/^(\d+)x(\d+)$/i);
+  if (m) {
+    const w = Number(m[1]);
+    const h = Number(m[2]);
+    if (w > h * 1.2) return '16:9';
+    if (h > w * 1.2) return '9:16';
+  }
+  return '1:1';
 }
 
 export async function callStudioImageAI(params: {
@@ -339,70 +731,150 @@ export async function callStudioImageAI(params: {
   count?: number;
 }): Promise<{ buffers: Buffer[]; mimeType: string; engine: string }> {
   const cfg = loadAiChannelConfig(params.activeRoot);
-  if (!cfg.enabled || cfg.provider !== 'openai-compatible' || !cfg.baseUrl) {
-    throw new Error('当前未启用兼容生图接口的本地调试通道（请在「更多 › AI 调试通道」开启本地网关）');
-  }
-  const refDataUris: string[] = [];
+  const geminiKey = (cfg.provider === 'gemini' && cfg.apiKey) || process.env.GEMINI_API_KEY?.trim() || '';
+
+  const refImages: { mimeType: string; dataBase64: string; dataUri: string }[] = [];
   for (const absPath of (params.refImageAbsPaths || []).slice(0, 3)) {
     if (!fs.existsSync(absPath)) continue;
     const ext = path.extname(absPath).toLowerCase().replace('.', '');
-    const mime = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
-    const b64 = fs.readFileSync(absPath).toString('base64');
-    refDataUris.push(`data:${mime};base64,${b64}`);
+    const mimeType = ext === 'jpg' || ext === 'jpeg' ? 'image/jpeg' : ext === 'webp' ? 'image/webp' : 'image/png';
+    const dataBase64 = fs.readFileSync(absPath).toString('base64');
+    refImages.push({ mimeType, dataBase64, dataUri: `data:${mimeType};base64,${dataBase64}` });
   }
 
-  const endpoint = buildGatewayEndpoint(cfg.baseUrl, '/v1/images/generations');
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
-
-  const body: Record<string, unknown> = {
-    model: cfg.imageModel || DEFAULT_LOCAL_DEBUG_CHANNEL.imageModel,
-    prompt: params.prompt,
-    n: Math.max(1, Math.min(params.count || 1, 2)),
-    size: params.size || '1024x1024',
-    response_format: 'url',
-  };
-  if (refDataUris.length > 0) {
-    body.image = refDataUris;
-  }
-
-  const res = await directHttpRequest(endpoint, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(body),
-    timeoutMs: 250000,
-  });
-  const bodyStr = res.buffer.toString('utf8');
-  if (res.status < 200 || res.status >= 300) {
-    let errMsg = `生图网关 HTTP ${res.status}`;
+  // 1) 优先尝试已启用的 OpenAI 兼容生图网关
+  if (cfg.enabled && cfg.provider === 'openai-compatible' && cfg.baseUrl) {
     try {
-      const j = JSON.parse(bodyStr) as { error?: { message?: string } | string };
-      errMsg = typeof j.error === 'string' ? j.error : j.error?.message || errMsg;
-    } catch {
-      errMsg = `${errMsg}: ${bodyStr.slice(0, 240)}`;
+      const endpoint = buildGatewayEndpoint(cfg.baseUrl, '/v1/images/generations');
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+
+      const body: Record<string, unknown> = {
+        model: cfg.imageModel || DEFAULT_LOCAL_DEBUG_CHANNEL.imageModel,
+        prompt: params.prompt,
+        n: Math.max(1, Math.min(params.count || 1, 2)),
+        size: params.size || '1024x1024',
+        response_format: 'url',
+      };
+      if (refImages.length > 0) {
+        body.image = refImages.map((r) => r.dataUri);
+      }
+
+      const res = await directHttpRequest(endpoint, {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body),
+        timeoutMs: 250000,
+      });
+      const bodyStr = res.buffer.toString('utf8');
+      if (res.status < 200 || res.status >= 300) {
+        let errMsg = `生图网关 HTTP ${res.status}`;
+        try {
+          const j = JSON.parse(bodyStr) as { error?: { message?: string } | string };
+          errMsg = typeof j.error === 'string' ? j.error : j.error?.message || errMsg;
+        } catch {
+          errMsg = `${errMsg}: ${bodyStr.slice(0, 240)}`;
+        }
+        throw new Error(errMsg);
+      }
+      const parsed = JSON.parse(bodyStr) as { data?: { url?: string; b64_json?: string }[] };
+      const items = Array.isArray(parsed.data) ? parsed.data : [];
+      if (items.length === 0) throw new Error('生图网关未返回任何图片结果');
+
+      const buffers: Buffer[] = [];
+      for (const item of items) {
+        if (item.b64_json) {
+          buffers.push(Buffer.from(item.b64_json, 'base64'));
+        } else if (item.url) {
+          const imgRes = await directHttpRequest(item.url, { timeoutMs: 30000 });
+          if (imgRes.status < 200 || imgRes.status >= 300 || imgRes.buffer.length === 0) {
+            throw new Error(`拉取生成图片失败: ${item.url}`);
+          }
+          buffers.push(imgRes.buffer);
+        }
+      }
+      return {
+        buffers,
+        mimeType: 'image/png',
+        engine: `${cfg.label} (${cfg.imageModel})`,
+      };
+    } catch (gatewayErr) {
+      if (!geminiKey || !isLocalGatewayUnreachableError(gatewayErr, cfg.baseUrl)) {
+        throw gatewayErr;
+      }
     }
-    throw new Error(errMsg);
   }
-  const parsed = JSON.parse(bodyStr) as { data?: { url?: string; b64_json?: string }[] };
-  const items = Array.isArray(parsed.data) ? parsed.data : [];
-  if (items.length === 0) throw new Error('生图网关未返回任何图片结果');
+
+  // 2) 当本地调试网关未启动或已选择 Gemini 通道时，调用真实 Gemini 图像生成通道（绝不伪造结果）
+  if (!geminiKey) {
+    throw new Error('未检测到可用的真实生图通道：本地网关未运行且未配置 GEMINI_API_KEY。');
+  }
+
+  const ai = new GoogleGenAI({
+    apiKey: geminiKey,
+    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+  });
+  const aspectRatio = sizeToGeminiAspectRatio(params.size);
+  const configuredGeminiImg =
+    cfg.provider === 'gemini' && cfg.imageModel && !/^agy-/i.test(cfg.imageModel)
+      ? cfg.imageModel.trim()
+      : '';
+  const imageModel = configuredGeminiImg || 'gemini-3.1-flash-lite-image';
+
+  const parts: ({ text: string } | { inlineData: { mimeType: string; data: string } })[] = [];
+  for (let i = 0; i < refImages.length; i++) {
+    parts.push({
+      text: `参考图 ${i + 1}（请严格保持该图中主要人物面容、发型、服装材质与环境色温一致性）：`,
+    });
+    parts.push({
+      inlineData: {
+        mimeType: refImages[i].mimeType,
+        data: refImages[i].dataBase64,
+      },
+    });
+  }
+  parts.push({ text: params.prompt });
+
+  let resp: Awaited<ReturnType<typeof ai.models.generateContent>>;
+  try {
+    resp = await ai.models.generateContent({
+      model: imageModel,
+      contents: { parts } as never,
+      config: {
+        imageConfig: {
+          aspectRatio,
+        },
+      } as never,
+    });
+  } catch (e) {
+    const rawMsg = e instanceof Error ? e.message : String(e);
+    if (/429|RESOURCE_EXHAUSTED|quota/i.test(rawMsg)) {
+      throw new Error(
+        `真实生图通道受限（Gemini ${imageModel} 返回 429 RESOURCE_EXHAUSTED：当前免费配额 limit=0，需开通计费配额或启动本地生图网关 127.0.0.1:18765）`,
+      );
+    }
+    throw e;
+  }
 
   const buffers: Buffer[] = [];
-  for (const item of items) {
-    if (item.b64_json) {
-      buffers.push(Buffer.from(item.b64_json, 'base64'));
-    } else if (item.url) {
-      const imgRes = await directHttpRequest(item.url, { timeoutMs: 30000 });
-      if (imgRes.status < 200 || imgRes.status >= 300 || imgRes.buffer.length === 0) {
-        throw new Error(`拉取生成图片失败: ${item.url}`);
-      }
-      buffers.push(imgRes.buffer);
+  let mimeType = 'image/png';
+  const candParts = resp.candidates?.[0]?.content?.parts || [];
+  for (const part of candParts as Array<{ thought?: boolean; inlineData?: { data?: string; mimeType?: string } }>) {
+    if (part.thought) continue;
+    if (part.inlineData?.data) {
+      buffers.push(Buffer.from(part.inlineData.data, 'base64'));
+      if (part.inlineData.mimeType) mimeType = part.inlineData.mimeType;
     }
   }
+
+  if (buffers.length === 0) {
+    throw new Error(`Gemini 图像模型 (${imageModel}) 未返回有效图片数据`);
+  }
+
   return {
     buffers,
-    mimeType: 'image/png',
-    engine: `${cfg.label} (${cfg.imageModel})`,
+    mimeType,
+    engine: `Gemini (${imageModel})`,
   };
 }
 

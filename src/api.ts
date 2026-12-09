@@ -271,12 +271,192 @@ export async function apiAiFixLint(
   }>(`/api/projects/${encodeURIComponent(project)}/ai-fix-lint`, payload);
 }
 
+export interface ReverseAnalysisFactView {
+  category: string;
+  timestamp?: string;
+  content: string;
+}
+
+export interface ReverseAnalysisNoteView {
+  aspect: string;
+  content: string;
+}
+
+export interface ReverseDeepBreakdownView {
+  themeAndPositioning: string;
+  coreConcept: string;
+  characterRelations: string;
+  storyStructure: string;
+  sceneProgression: string;
+  shotPacing: string;
+  actingAndAction: string;
+  dialogueAndAudio: string;
+  openingHook: string;
+  conflictDesign: string;
+  twistAndSuspense: string;
+  endingDesign: string;
+  audienceAppeal: string;
+}
+
+export interface ReverseDramaUnderstandingItemView {
+  id: string;
+  pillar: string;
+  timestamps?: string;
+  observedFact: string;
+  inference: string;
+  suggestion: string;
+}
+
+export interface ReverseSamplingStrategyView {
+  mode: 'adaptive_scene_motion' | 'uniform_legacy';
+  totalFrames: number;
+  uniformCount: number;
+  sceneCutCount: number;
+  motionPeakCount: number;
+  turningPointKeyframeRels: string[];
+  turningPointTimestamps: number[];
+  adaptiveSheetRel?: string;
+  note: string;
+}
+
+export interface StudioAudioSegmentView {
+  startSec: number;
+  endSec: number;
+  timeRange?: string;
+  type: 'dialogue' | 'narration' | 'bgm' | 'ambient_sfx';
+  speaker?: string;
+  text: string;
+  confidence?: 'high' | 'medium' | 'low';
+  verificationNote?: string;
+}
+
+export interface StudioAudioTranscriptView {
+  rawTranscript?: string;
+  segments: StudioAudioSegmentView[];
+  audioSummary?: {
+    hasDialogue: boolean;
+    hasNarration: boolean;
+    bgmStyle: string;
+    ambientFeatures: string;
+  };
+  engine: string;
+  verifiedAt?: string;
+}
+
+export interface ReverseAnalysisEvidenceView {
+  analyzedRealVideo: boolean;
+  audioIncluded: boolean;
+  audioTranscribed?: boolean;
+  audioTranscriptEngine?: string;
+  framesSampled: number;
+  samplingStrategy?: ReverseSamplingStrategyView;
+  modality: 'video' | 'images' | 'seed_preset';
+  engine: string;
+  analyzedAt: string;
+  note: string;
+}
+
+export interface ReverseDeepAnalysisView {
+  observedFacts: ReverseAnalysisFactView[];
+  inferences: ReverseAnalysisNoteView[];
+  creativeSuggestions: ReverseAnalysisNoteView[];
+  dramaUnderstanding?: ReverseDramaUnderstandingItemView[];
+  audioTranscript?: StudioAudioTranscriptView;
+  breakdown: ReverseDeepBreakdownView;
+  evidence: ReverseAnalysisEvidenceView;
+}
+
+export interface ReverseConsistencyCheckItemView {
+  dimension: string;
+  status: 'pass' | 'warn' | 'fail';
+  score: number;
+  findings: string;
+  affectedClipIds: string[];
+  fixSuggestion: string;
+}
+
+export interface ReverseConsistencyAuditView {
+  auditedAt: string;
+  promptVersionNumber: number;
+  overallScore: number;
+  overallStatus: 'pass' | 'warn' | 'fail';
+  summary: string;
+  checks: ReverseConsistencyCheckItemView[];
+  engine: string;
+}
+
+export interface ReverseTestGenerationShotResultView {
+  clipId: string;
+  shotId: string;
+  status: 'succeeded' | 'failed';
+  imageRel?: string;
+  mimeType?: string;
+  bytes?: number;
+  width?: number;
+  height?: number;
+  promptUsed: string;
+  videoPromptSnapshot: string;
+  copyReadyPromptSnapshot: string;
+  aspectRatio: string;
+  usedReferenceImages: string[];
+  engine?: string;
+  error?: string;
+  createdAt: string;
+}
+
+export interface ReverseTestGenerationRunView {
+  runId: string;
+  createdAt: string;
+  promptVersionNumber: number;
+  versionId: string;
+  channelEngine: string;
+  chainReference: boolean;
+  requestedClipIds: string[];
+  succeededCount: number;
+  failedCount: number;
+  manifestRel: string;
+  shots: ReverseTestGenerationShotResultView[];
+}
+
+export interface ReverseOriginalityReportView {
+  auditedAt: string;
+  versionNumber: number;
+  passedCopyrightGuard: boolean;
+  dialogueOverlapRatio: number;
+  structureRetained: boolean;
+  causalChainSummary: string;
+  differentiationChecks: {
+    dimension: string;
+    originalElement: string;
+    adaptedElement: string;
+    verdict: 'pass' | 'warn' | 'fail';
+  }[];
+  warnings: string[];
+  respectedConfirmedShotIds: string[];
+}
+
+export interface ReverseCreativeBriefView {
+  adaptedTitle: string;
+  corePremise: string;
+  protagonistAndCast: string;
+  settingBackground: string;
+  coreConflict: string;
+  twistAndEnding: string;
+  visualStyle: string;
+  isOriginalAdaptation: boolean;
+}
+
 export interface ReverseShotItemView {
   shotId: string;
   timeRange: string;
   dialogue: string;
   cameraAndLight: string;
   videoPrompt: string;
+  sceneDescription?: string;
+  characterAndSceneReq?: string;
+  imagePrompt?: string;
+  audioAndSfx?: string;
+  continuityNote?: string;
   clipId?: string;
   generationMode?: 'single_shot' | 'multi_shot_merge' | 'editor_title_card';
   generationModeLabel?: string;
@@ -298,13 +478,90 @@ export interface ReverseProductionPlanView {
   assemblyOrder: string[];
 }
 
+export interface ReversePublishKitFieldStalenessView {
+  stale: boolean;
+  reason: string;
+}
+
+export interface ReversePublishKitStalenessView {
+  isStale: boolean;
+  currentVersion: number;
+  kitVersion: number;
+  confirmedForVersion?: number;
+  userEdited: boolean;
+  summary: string;
+  fields: {
+    title: ReversePublishKitFieldStalenessView;
+    coverTexts: ReversePublishKitFieldStalenessView;
+    description: ReversePublishKitFieldStalenessView;
+    hashtags: ReversePublishKitFieldStalenessView;
+  };
+}
+
+export interface ReversePublishKitView {
+  titles: string[];
+  selectedTitle: string;
+  coverTexts: string[];
+  description: string;
+  hashtags: string[];
+  openingHookCopy: string;
+  endingCtaCopy: string;
+  generatedFromVersion?: number;
+  generatedFromVersionId?: string;
+  confirmedForVersion?: number;
+  userEdited?: boolean;
+  userEditedAt?: string;
+  updatedAt: string;
+}
+
+export class PublishKitOverwriteBlockedClientError extends Error {
+  code = 'PUBLISH_KIT_USER_EDITED' as const;
+  constructor(message = '当前发布素材包含你手动编辑保存的文案，请确认后再重新生成或选择手动确认沿用。') {
+    super(message);
+    this.name = 'PublishKitOverwriteBlockedClientError';
+  }
+}
+
+export interface ReverseChatMessageView {
+  id: string;
+  role: 'user' | 'assistant';
+  text: string;
+  createdAt: string;
+  followUps?: string[];
+  pendingSummary?: string;
+  editScope?: string;
+  affectedShotIds?: string[];
+}
+
+export interface ReverseVersionSnapshotView {
+  versionId: string;
+  versionNumber: number;
+  createdAt: string;
+  label: string;
+  summary: string;
+  source: 'initial' | 'ai_apply' | 'manual_edit' | 'manual_save' | 'restore' | 'publish_kit';
+  title: string;
+  creativeBrief?: ReverseCreativeBriefView;
+  shots: ReverseShotItemView[];
+  productionPlan?: ReverseProductionPlanView;
+  publishKit?: ReversePublishKitView;
+  confirmedShotIds?: string[];
+}
+
 export interface ReverseLabItemView {
   id: string;
   title: string;
   author: string;
   sourceUrl: string;
+  sourcePlatform?: 'douyin' | 'local' | 'other';
+  importMethod?: 'link_download' | 'local_upload' | 'link_and_upload' | 'seed';
+  acquisitionChannel?: ReverseAcquisitionChannelView;
+  acquisitionStage?: ReverseAcquisitionStageView;
+  originalFileName?: string;
+  userNotes?: string;
   awemeId?: string;
   createdAt: string;
+  updatedAt?: string;
   styleTag: string;
   stats?: { digg?: number; comment?: number; share?: number; collect?: number };
   probe: {
@@ -315,14 +572,28 @@ export interface ReverseLabItemView {
     shotCount: number;
     avgShotLen: number;
     shotDurs: number[];
+    hasAudio?: boolean;
   };
   contactSheetRel?: string;
+  adaptiveContactSheetRel?: string;
+  audioTrackRel?: string;
   videoRel?: string;
   productionPlan?: ReverseProductionPlanView;
+  deepAnalysis?: ReverseDeepAnalysisView;
+  creativeBrief?: ReverseCreativeBriefView;
+  consistencyAudit?: ReverseConsistencyAuditView;
+  testGenerationRuns?: ReverseTestGenerationRunView[];
+  originalityReport?: ReverseOriginalityReportView;
   dimensions: { dimension: string; extracted: string; directorIntent: string }[];
   shots: ReverseShotItemView[];
   originalShots?: ReverseShotItemView[];
   aiModifiedShotIds?: string[];
+  confirmedShotIds?: string[];
+  publishKit?: ReversePublishKitView;
+  publishKitStaleness?: ReversePublishKitStalenessView;
+  chatHistory?: ReverseChatMessageView[];
+  versions?: ReverseVersionSnapshotView[];
+  currentVersionNumber?: number;
   reusableFormula: {
     name: string;
     summary: string;
@@ -331,6 +602,126 @@ export interface ReverseLabItemView {
     antiDriftRules: string[];
   };
   linkedSkillSlug?: string;
+}
+
+export type ReverseParseJobStatusView =
+  | 'resolving'
+  | 'metadata_ready'
+  | 'awaiting_browser_auth'
+  | 'fetching_media'
+  | 'media_ready'
+  | 'analyzing'
+  | 'completed'
+  | 'blocked'
+  | 'failed';
+
+export type ReverseAcquisitionStageView =
+  | 'none'
+  | 'metadata_only'
+  | 'cover_only'
+  | 'real_video'
+  | 'multimodal_analyzed';
+
+export type ReverseAcquisitionChannelView =
+  | 'public_http'
+  | 'public_browser_render'
+  | 'authorized_browser_session'
+  | 'local_upload';
+
+export interface ReverseParseTraceStepView {
+  step: string;
+  status: 'info' | 'ok' | 'warn' | 'error';
+  detail: string;
+  ts: string;
+}
+
+export interface BrowserAuthStatusView {
+  publicBrowserEngineAvailable: boolean;
+  publicBrowserPath?: string;
+  authorizedUserBrowserConnected: boolean;
+  cdpEndpoint: string;
+  browserVersion?: string;
+  openDouyinTabsCount: number;
+  environmentType: 'cloud_preview' | 'local_desktop';
+  complianceNote: string;
+  statusMessage: string;
+}
+
+export type ReverseLinkFailureCategoryView =
+  | 'not_found'
+  | 'auth_required'
+  | 'platform_restricted'
+  | 'network_error'
+  | 'media_ready';
+
+export interface ReverseParseJobView {
+  jobId: string;
+  status: ReverseParseJobStatusView;
+  statusLabel: string;
+  userMessage: string;
+  nextActionHint: string;
+  acquisitionStage: ReverseAcquisitionStageView;
+  acquisitionChannel?: ReverseAcquisitionChannelView;
+  failureCategory?: ReverseLinkFailureCategoryView;
+  sourceUrl: string;
+  cleanUrl: string;
+  resolvedUrl?: string;
+  platform: 'douyin' | 'other';
+  awemeId?: string;
+  userNotes?: string;
+  metadata: {
+    awemeId?: string;
+    title?: string;
+    author?: string;
+    coverUrl?: string;
+    durationSec?: number;
+    stats?: { digg?: number; comment?: number; share?: number; collect?: number };
+    finalUrl?: string;
+  };
+  browserAuth: {
+    required: boolean;
+    reason?: 'captcha' | 'login_required' | 'permission_check';
+    targetUrl?: string;
+    canResumeWithAuthorizedBrowser: boolean;
+  };
+  trace: ReverseParseTraceStepView[];
+  itemId?: string;
+  item?: ReverseLabItemView;
+  engine?: string;
+  error?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface LinkInspectResultView {
+  ok: boolean;
+  canAutoDownload: boolean;
+  platform: 'douyin' | 'other';
+  rawInput: string;
+  cleanUrl: string;
+  resolvedUrl?: string;
+  awemeId?: string;
+  titleHint?: string;
+  authorHint?: string;
+  coverUrl?: string;
+  directVideoUrl?: string;
+  acquisitionStage?: ReverseAcquisitionStageView;
+  failureCategory?: ReverseLinkFailureCategoryView;
+  authRequired?: boolean;
+  authReason?: 'captcha' | 'login_required' | 'permission_check';
+  blockedReason?: string;
+  guidance?: string;
+  trace?: ReverseParseTraceStepView[];
+}
+
+export class ReverseLinkBlockedClientError extends Error {
+  code = 'LINK_DOWNLOAD_BLOCKED';
+  parsedMeta?: LinkInspectResultView;
+  constructor(message: string, parsedMeta?: LinkInspectResultView) {
+    super(message);
+    this.name = 'ReverseLinkBlockedClientError';
+    this.parsedMeta = parsedMeta;
+  }
 }
 
 export interface ReverseRemixIdeaView {
@@ -359,23 +750,211 @@ export async function apiGetReverseLab() {
   }>('/api/reverse-lab/items');
 }
 
+export async function apiInspectReverseLink(sourceUrl: string) {
+  return apiPost<{ ok: boolean; result: LinkInspectResultView }>('/api/reverse-lab/inspect-link', {
+    sourceUrl,
+  });
+}
+
+export async function apiGetReverseBrowserAuthStatus() {
+  return apiGet<{ ok: boolean; status: BrowserAuthStatusView }>('/api/reverse-lab/browser-auth/status');
+}
+
+export async function apiSaveReverseBrowserAuthConfig(cdpEndpoint: string) {
+  return apiPost<{ ok: boolean; status: BrowserAuthStatusView }>('/api/reverse-lab/browser-auth/config', {
+    cdpEndpoint,
+  });
+}
+
+export async function apiStartReverseLinkJob(payload: {
+  sourceUrl: string;
+  userNotes?: string;
+  preferAuthorizedBrowser?: boolean;
+}) {
+  return apiPost<{ ok: boolean; job: ReverseParseJobView }>('/api/reverse-lab/jobs/from-link', payload);
+}
+
+export async function apiGetReverseLinkJob(jobId: string) {
+  return apiGet<{ ok: boolean; job: ReverseParseJobView }>(`/api/reverse-lab/jobs/${encodeURIComponent(jobId)}`);
+}
+
+export async function apiResumeReverseLinkJobWithBrowser(jobId: string) {
+  return apiPost<{ ok: boolean; job: ReverseParseJobView }>(
+    `/api/reverse-lab/jobs/${encodeURIComponent(jobId)}/resume-with-browser`,
+    {},
+  );
+}
+
+export async function apiAttachLocalVideoToReverseJob(jobId: string, videoFile: File) {
+  const fd = new FormData();
+  fd.append('video', videoFile);
+  const res = await fetch(`/api/reverse-lab/jobs/${encodeURIComponent(jobId)}/attach-local-video`, {
+    method: 'POST',
+    body: fd,
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || '上传本地视频失败');
+  }
+  return res.json() as Promise<{ ok: boolean; job: ReverseParseJobView }>;
+}
+
 export async function apiAnalyzeReverseVideo(payload: {
   sourceUrl?: string;
   titleHint?: string;
+  authorHint?: string;
   userNotes?: string;
   videoFile?: File | null;
 }) {
   const fd = new FormData();
   if (payload.sourceUrl) fd.append('sourceUrl', payload.sourceUrl);
   if (payload.titleHint) fd.append('titleHint', payload.titleHint);
+  if (payload.authorHint) fd.append('authorHint', payload.authorHint);
   if (payload.userNotes) fd.append('userNotes', payload.userNotes);
   if (payload.videoFile) fd.append('video', payload.videoFile);
   const res = await fetch('/api/reverse-lab/analyze', { method: 'POST', body: fd });
   if (!res.ok) {
-    const err = await res.json().catch(() => ({}));
+    const err = (await res.json().catch(() => ({}))) as {
+      error?: string;
+      code?: string;
+      parsedMeta?: LinkInspectResultView;
+    };
+    if (res.status === 422 && err.code === 'LINK_DOWNLOAD_BLOCKED') {
+      throw new ReverseLinkBlockedClientError(err.error || '平台拦截视频下载，请上传本地视频', err.parsedMeta);
+    }
     throw new Error(err.error || '爆款反推分析失败');
   }
   return res.json() as Promise<{ ok: boolean; item: ReverseLabItemView; engine: string }>;
+}
+
+export async function apiUpdateReverseItem(
+  id: string,
+  patch: {
+    title?: string;
+    userNotes?: string;
+    creativeBrief?: Partial<ReverseCreativeBriefView>;
+    confirmedShotIds?: string[];
+    shots?: ReverseShotItemView[];
+    createSnapshot?: boolean;
+    snapshotLabel?: string;
+    snapshotSummary?: string;
+  },
+) {
+  const res = await fetch(`/api/reverse-lab/items/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || '保存作品修改失败');
+  }
+  return res.json() as Promise<{ ok: boolean; item: ReverseLabItemView }>;
+}
+
+export async function apiDuplicateReverseItem(id: string, title?: string) {
+  return apiPost<{ ok: boolean; item: ReverseLabItemView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(id)}/duplicate`,
+    { title },
+  );
+}
+
+export async function apiCreateReverseSnapshot(id: string, payload?: { label?: string; summary?: string }) {
+  return apiPost<{ ok: boolean; item: ReverseLabItemView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(id)}/snapshots`,
+    payload || {},
+  );
+}
+
+export async function apiRestoreReverseVersion(id: string, versionId: string) {
+  return apiPost<{ ok: boolean; item: ReverseLabItemView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(id)}/versions/${encodeURIComponent(versionId)}/restore`,
+    {},
+  );
+}
+
+export async function apiClearReverseChat(id: string) {
+  return apiPost<{ ok: boolean; item: ReverseLabItemView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(id)}/chat/clear`,
+    {},
+  );
+}
+
+export async function apiGeneratePublishKit(
+  id: string,
+  payload?: { platform?: string; accountTone?: string; forceOverwrite?: boolean },
+) {
+  const res = await fetch(`/api/reverse-lab/items/${encodeURIComponent(id)}/publish-kit/generate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload || {}),
+  });
+  if (!res.ok) {
+    const err = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+    if (res.status === 409 && err.code === 'PUBLISH_KIT_USER_EDITED') {
+      throw new PublishKitOverwriteBlockedClientError(err.error);
+    }
+    throw new Error(err.error || '生成发布素材失败');
+  }
+  return res.json() as Promise<{ ok: boolean; item: ReverseLabItemView; publishKit: ReversePublishKitView; engine: string }>;
+}
+
+export async function apiUpdatePublishKit(id: string, patch: Partial<ReversePublishKitView>) {
+  const res = await fetch(`/api/reverse-lab/items/${encodeURIComponent(id)}/publish-kit`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(patch),
+  });
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || '保存发布素材失败');
+  }
+  return res.json() as Promise<{ ok: boolean; item: ReverseLabItemView }>;
+}
+
+export async function apiConfirmPublishKit(id: string) {
+  return apiPost<{ ok: boolean; item: ReverseLabItemView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(id)}/publish-kit/confirm`,
+    {},
+  );
+}
+
+export async function apiAuditReverseConsistency(id: string) {
+  return apiPost<{ ok: boolean; item: ReverseLabItemView; audit: ReverseConsistencyAuditView; engine: string }>(
+    `/api/reverse-lab/items/${encodeURIComponent(id)}/consistency-audit`,
+    {},
+  );
+}
+
+export async function apiTestGenerateReverseShots(
+  id: string,
+  payload?: { clipIds?: string[]; chainReference?: boolean },
+) {
+  return apiPost<{ ok: boolean; item: ReverseLabItemView; run: ReverseTestGenerationRunView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(id)}/test-generate`,
+    payload || {},
+  );
+}
+
+export async function apiOriginalAdaptReverseItem(
+  id: string,
+  payload: {
+    newRelationship: string;
+    newSetting: string;
+    newConflict: string;
+    newEndingHint?: string;
+    visualStyleHint?: string;
+    respectConfirmed?: boolean;
+  },
+) {
+  return apiPost<{
+    ok: boolean;
+    item: ReverseLabItemView;
+    originalityReport: ReverseOriginalityReportView;
+    appliedShotIds: string[];
+    skippedConfirmedShotIds: string[];
+    engine: string;
+  }>(`/api/reverse-lab/items/${encodeURIComponent(id)}/original-adapt`, payload);
 }
 
 export async function apiDeleteReverseItem(id: string) {
@@ -426,10 +1005,19 @@ export async function apiRemixFromReverse(payload: {
 export interface ReverseShotPatchView {
   clipId?: string;
   shotId: string;
+  shotIndex?: number;
   aspectRatio?: string;
   generateDurationSec?: number;
   formatSpec?: string;
+  generationModeLabel?: string;
+  sceneDescription?: string;
+  characterAndSceneReq?: string;
+  imagePrompt?: string;
   dialogue?: string;
+  audioAndSfx?: string;
+  continuityNote?: string;
+  cameraAndLight?: string;
+  editUsageNote?: string;
   videoPrompt?: string;
   copyReadyPrompt: string;
 }
@@ -447,17 +1035,32 @@ export async function apiReverseAiAssist(payload: {
     followUps: string[];
     ideas?: ReverseRemixIdeaView[];
     draftRemix?: ReverseRemixIdeaView | null;
+    editScope?: string;
+    updatedCreativeBrief?: Partial<ReverseCreativeBriefView> | null;
     updatedShots?: ReverseShotPatchView[] | null;
     updatedSummary?: string;
+    affectedShotIds?: string[];
+    chatHistory?: ReverseChatMessageView[];
     engine: string;
   }>('/api/reverse-lab/ai-assist', payload);
 }
 
-export async function apiApplyReverseShots(itemId: string, updatedShots: ReverseShotPatchView[]) {
-  return apiPost<{ ok: boolean; item: ReverseLabItemView }>(
-    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/apply-shots`,
-    { updatedShots },
-  );
+export async function apiApplyReverseShots(
+  itemId: string,
+  payload: {
+    updatedShots: ReverseShotPatchView[];
+    summary?: string;
+    updatedCreativeBrief?: Partial<ReverseCreativeBriefView> | null;
+    respectConfirmed?: boolean;
+    allowConfirmedIds?: string[];
+  },
+) {
+  return apiPost<{
+    ok: boolean;
+    item: ReverseLabItemView;
+    appliedShotIds: string[];
+    skippedConfirmedShotIds: string[];
+  }>(`/api/reverse-lab/items/${encodeURIComponent(itemId)}/apply-shots`, payload);
 }
 
 export async function apiRestoreReverseShots(itemId: string) {

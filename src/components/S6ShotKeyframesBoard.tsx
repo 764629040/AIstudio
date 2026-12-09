@@ -308,29 +308,38 @@ export default function S6ShotKeyframesBoard({
 
             return (
               <div key={`${shot.shotId}-${idx}`} className="rounded-xl spotlight-card overflow-hidden">
-                {/* 镜头条头：镜号 + 组号 + 时长 + 景别 + 画面摘要 + 单镜动作 */}
-                <div className="px-4 py-2.5 spotlight-card-header flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-2.5 min-w-0 flex-1 flex-wrap">
-                    <span className="font-mono text-xs font-semibold text-amber-300">{shot.shotId}</span>
+                {/* 镜头条头：固定列宽对齐（镜号 / 组号 / 时长 / 景别 / 画面摘要 / 状态列 / 操作钮） */}
+                <div className="px-4 py-2.5 spotlight-card-header flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2.5 sm:gap-3">
+                  <div className="flex items-center gap-2.5 min-w-0 flex-1 overflow-hidden">
+                    <span className="font-mono text-xs font-semibold text-amber-300 w-16 shrink-0 truncate">
+                      {shot.shotId}
+                    </span>
                     {shot.groupId && (
-                      <span className="font-mono text-[11px] text-zinc-400">{shot.groupId}</span>
+                      <span className="font-mono text-[11px] text-zinc-400 w-12 shrink-0 truncate">
+                        {shot.groupId}
+                      </span>
                     )}
                     {shot.duration && (
-                      <span className="font-mono text-[11px] tabular-nums text-zinc-400">
+                      <span className="font-mono text-[11px] tabular-nums text-zinc-400 w-8 text-right shrink-0">
                         {shot.duration.endsWith('s') ? shot.duration : `${shot.duration}s`}
                       </span>
                     )}
-                    {shot.scale && <span className="text-[11px] text-zinc-400">{shot.scale}</span>}
+                    {shot.scale && (
+                      <span className="text-[11px] text-zinc-400 w-12 shrink-0 truncate">{shot.scale}</span>
+                    )}
                     {(shot.action || shot.dialogue) && (
-                      <span className="text-xs text-zinc-200 truncate max-w-[420px]">
+                      <span
+                        title={shot.action || shot.dialogue}
+                        className="text-xs text-zinc-200 truncate min-w-0 flex-1"
+                      >
                         {shot.action || shot.dialogue}
                       </span>
                     )}
                   </div>
 
-                  <div className="flex items-center gap-2 shrink-0 select-none">
+                  <div className="flex items-center justify-end gap-2 shrink-0 select-none">
                     <span
-                      className={`text-[11px] font-medium whitespace-nowrap ${
+                      className={`w-16 text-right text-[11px] font-medium tabular-nums whitespace-nowrap shrink-0 ${
                         adoptedRel ? 'text-emerald-400' : images.length > 0 ? 'text-amber-300' : 'text-zinc-500'
                       }`}
                     >

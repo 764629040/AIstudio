@@ -260,7 +260,6 @@ export default function App() {
           return rawStepFiles.filter((f) => epRe.test(f.rel));
         })()
       : rawStepFiles;
-  const linkageAlerts = (projData?.assetLinkage?.items || []).filter((it) => it.status !== 'synced');
 
   /* 「全剧（N）」带单位的真实中文计数：按各步骤真实实体去重统计，统一口径 */
   const allScopeCountLabel = (() => {
@@ -1406,12 +1405,40 @@ export default function App() {
                     </div>
                   )}
 
-                  {/* S4 定稿参考图 → S5/S6/S7 极轻单行提示条（去大红棕块、按需合并展示，不抢首屏视觉） */}
-                  {['S5', 'S6', 'S7'].includes(activeStep) && linkageAlerts.length > 0 && (() => {
-                    const unlockedIds = linkageAlerts
+                  {/* S4 资产引用条（P2-G）：仅在真正阻塞当前步时出警示与跳转；非阻塞或已满足时仅留一行浅灰「引用的资产：...」且无跳转箭头 */}
+                  {['S5', 'S6', 'S7'].includes(activeStep) && (projData?.assetLinkage?.items?.length || 0) > 0 && (() => {
+                    const allItems = projData?.assetLinkage?.items || [];
+                    const stepScopedItems = allItems.filter((it) =>
+                      it.downstreamFiles.some((d) => d.step === activeStep),
+                    );
+                    const refItems = stepScopedItems.length > 0 ? stepScopedItems : allItems;
+                    const s7HasMissingRefLint =
+                      activeStep === 'S7' && stepLint.issues.some((it) => it.code === 'H4');
+
+                    // S5 文本拆镜不被 S4 定稿图阻塞；S6 出关键帧依赖 S4 定稿图；S7 仅在定稿已更新或缺失参考图绑定(H4)时才视为阻塞
+                    const blockingAlerts =
+                      activeStep === 'S5'
+                        ? []
+                        : activeStep === 'S6'
+                          ? refItems.filter((it) => it.status !== 'synced')
+                          : refItems.filter(
+                              (it) => it.status === 'stale' || (it.status === 'unlocked' && s7HasMissingRefLint),
+                            );
+
+                    if (blockingAlerts.length === 0) {
+                      const names = refItems.map((it) => it.entityLabel).join('、');
+                      return (
+                        <div className="px-3 py-1.5 rounded-md border border-zinc-800/60 bg-[#0B0C11]/70 flex items-center gap-2 text-xs text-zinc-500 select-none">
+                          <Link2 className="w-3.5 h-3.5 text-zinc-600 shrink-0" />
+                          <span className="truncate">引用的资产：{names}</span>
+                        </div>
+                      );
+                    }
+
+                    const unlockedIds = blockingAlerts
                       .filter((it) => it.status === 'unlocked')
                       .map((it) => it.entityLabel.split(/\s+/)[0] || it.entityLabel);
-                    const outdatedIds = linkageAlerts
+                    const outdatedIds = blockingAlerts
                       .filter((it) => it.status !== 'unlocked')
                       .map((it) => it.entityLabel.split(/\s+/)[0] || it.entityLabel);
                     const summaryParts: string[] = [];
@@ -1420,7 +1447,7 @@ export default function App() {
                     return (
                       <div className="px-3 py-1.5 rounded-md border border-zinc-800/80 bg-[#0B0C11] flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400 select-none">
                         <div className="flex items-center gap-2 min-w-0">
-                          <Link2 className="w-3.5 h-3.5 text-zinc-500 shrink-0" />
+                          <Link2 className="w-3.5 h-3.5 text-amber-400/80 shrink-0" />
                           <span className="truncate">{summaryParts.join(' · ')}</span>
                         </div>
                         <div className="flex items-center gap-3 shrink-0">
@@ -1441,8 +1468,8 @@ export default function App() {
                                   'sync_asset_linkage',
                                   { file: stepMeta?.dir || '04_视频/' },
                                   {
-                                    reason: `同步更新角色/场景参考图（${linkageAlerts.length} 项）`,
-                                    instruction: linkageAlerts
+                                    reason: `同步更新角色/场景参考图（${blockingAlerts.length} 项）`,
+                                    instruction: blockingAlerts
                                       .map(
                                         (it) =>
                                           `[${it.status === 'unlocked' ? '未定稿' : '定稿已更新'}] ${it.entityLabel}（定稿图：${it.starRel || '未选'}）-> 涉及：${it.downstreamFiles.map((d) => d.rel).join('、')}`,

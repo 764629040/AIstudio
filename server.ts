@@ -23,15 +23,37 @@ import {
   aiAssistReverseLab,
   analyzeVideoIntoReverseLab,
   applyUpdatedShotsToReverseItem,
+  assertSafeReverseId,
+  attachLocalVideoToReverseParseJob,
+  auditReverseShotsConsistency,
+  clearReverseItemChat,
+  confirmPublishKitForCurrentVersion,
+  createReverseItemSnapshot,
   deleteIndependentSkill,
   deleteReverseItem,
+  duplicateReverseItem,
+  generateOriginalAdaptationForReverseItem,
+  generatePublishKitForReverseItem,
+  getBrowserAuthStatus,
   getIndependentSkillContent,
+  getReverseItem,
+  getReverseLinkParseJob,
+  inspectReferenceLink,
   listIndependentSkills,
   listReverseItems,
+  PublishKitOverwriteBlockedError,
   remixProjectFromReverseItem,
   restoreOriginalShotsOfReverseItem,
+  restoreReverseItemVersion,
+  resumeReverseLinkParseJobWithBrowser,
+  ReverseLinkBlockedError,
   reverseLabRoot,
+  saveBrowserAuthConfig,
   saveReverseItemAsIndependentSkill,
+  startReverseLinkParseJob,
+  testGenerateReverseShots,
+  updatePublishKitOfReverseItem,
+  updateReverseItemDetails,
 } from './server/reverse-lab.ts';
 import {
   GuidedLintBlockedError,
@@ -3017,40 +3039,336 @@ app.get('/api/reverse-lab/items', (_req: Request, res: Response) => {
   }
 });
 
+app.get('/api/reverse-lab/items/:id', (req: Request, res: Response) => {
+  try {
+    const item = getReverseItem(activeRoot, String(req.params.id || ''));
+    if (!item) {
+      res.status(404).json({ error: '未找到对应的爆款反推作品' });
+      return;
+    }
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '读取作品失败' });
+  }
+});
+
+app.get('/api/reverse-lab/media/:id/test_gen/:runId/:file', (req: Request, res: Response) => {
+  try {
+    const safeId = assertSafeReverseId(String(req.params.id || ''));
+    const safeRunId = String(req.params.runId || '');
+    if (!/^[a-zA-Z0-9_-]{3,64}$/.test(safeRunId)) {
+      res.status(400).send('Invalid RunId');
+      return;
+    }
+    const safeFile = path.basename(String(req.params.file || ''));
+    if (!safeFile || safeFile === '.' || safeFile === '..' || safeFile.startsWith('.') || safeFile === 'analysis.json') {
+      res.status(403).send('Forbidden');
+      return;
+    }
+    const root = reverseLabRoot(activeRoot);
+    const abs = path.resolve(root, safeId, 'test_gen', safeRunId, safeFile);
+    if (!abs.startsWith(root + path.sep) || !fs.existsSync(abs)) {
+      res.status(404).send('Not Found');
+      return;
+    }
+    res.sendFile(abs);
+  } catch {
+    res.status(400).send('Invalid Request');
+  }
+});
+
 app.get('/api/reverse-lab/media/:id/:file', (req: Request, res: Response) => {
-  const safeId = path.basename(String(req.params.id || ''));
-  const safeFile = path.basename(String(req.params.file || ''));
-  const abs = path.join(reverseLabRoot(activeRoot), safeId, safeFile);
-  if (!fs.existsSync(abs)) {
-    res.status(404).send('Not Found');
+  try {
+    const safeId = assertSafeReverseId(String(req.params.id || ''));
+    const safeFile = path.basename(String(req.params.file || ''));
+    if (!safeFile || safeFile === '.' || safeFile === '..' || safeFile === 'analysis.json') {
+      res.status(403).send('Forbidden');
+      return;
+    }
+    const root = reverseLabRoot(activeRoot);
+    const abs = path.resolve(root, safeId, safeFile);
+    if (!abs.startsWith(root + path.sep) || !fs.existsSync(abs)) {
+      res.status(404).send('Not Found');
+      return;
+    }
+    res.sendFile(abs);
+  } catch {
+    res.status(400).send('Invalid Request');
+  }
+});
+
+app.post('/api/reverse-lab/inspect-link', async (req: Request, res: Response) => {
+  try {
+    const sourceUrl = typeof req.body?.sourceUrl === 'string' ? req.body.sourceUrl : '';
+    const result = await inspectReferenceLink(sourceUrl);
+    res.json({ ok: true, result });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '链接检测失败' });
+  }
+});
+
+app.get('/api/reverse-lab/browser-auth/status', async (_req: Request, res: Response) => {
+  try {
+    const status = await getBrowserAuthStatus(activeRoot);
+    res.json({ ok: true, status });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '读取浏览器授权状态失败' });
+  }
+});
+
+app.post('/api/reverse-lab/browser-auth/config', async (req: Request, res: Response) => {
+  try {
+    const cdpEndpoint = typeof req.body?.cdpEndpoint === 'string' ? req.body.cdpEndpoint : '';
+    saveBrowserAuthConfig(activeRoot, cdpEndpoint);
+    const status = await getBrowserAuthStatus(activeRoot);
+    res.json({ ok: true, status });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '保存本机授权浏览器配置失败' });
+  }
+});
+
+app.post('/api/reverse-lab/jobs/from-link', (req: Request, res: Response) => {
+  try {
+    const sourceUrl = typeof req.body?.sourceUrl === 'string' ? req.body.sourceUrl : '';
+    const userNotes = typeof req.body?.userNotes === 'string' ? req.body.userNotes : '';
+    const preferAuthorizedBrowser = Boolean(req.body?.preferAuthorizedBrowser);
+    const job = startReverseLinkParseJob(activeRoot, {
+      sourceUrl,
+      userNotes,
+      preferAuthorizedBrowser,
+    });
+    res.json({ ok: true, job });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '创建链接解析任务失败' });
+  }
+});
+
+app.get('/api/reverse-lab/jobs/:jobId', (req: Request, res: Response) => {
+  const job = getReverseLinkParseJob(String(req.params.jobId || ''));
+  if (!job) {
+    res.status(404).json({ error: '未找到该解析任务或任务已过期' });
     return;
   }
-  res.sendFile(abs);
+  res.json({ ok: true, job });
+});
+
+app.post('/api/reverse-lab/jobs/:jobId/resume-with-browser', (req: Request, res: Response) => {
+  try {
+    const job = resumeReverseLinkParseJobWithBrowser(activeRoot, String(req.params.jobId || ''));
+    res.json({ ok: true, job });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '继续授权浏览器解析失败' });
+  }
+});
+
+app.post('/api/reverse-lab/jobs/:jobId/attach-local-video', upload.single('video'), (req: Request, res: Response) => {
+  try {
+    const uploadedFile = req.file;
+    if (!uploadedFile || !uploadedFile.buffer || uploadedFile.buffer.length === 0) {
+      res.status(400).json({ error: '请选择有效的本地视频文件（MP4 / MOV / WEBM）' });
+      return;
+    }
+    const ext = path.extname(uploadedFile.originalname || '').toLowerCase();
+    const mimeOk = /^video\//i.test(uploadedFile.mimetype || '') || ['.mp4', '.mov', '.webm', '.mkv', '.m4v'].includes(ext);
+    if (!mimeOk) {
+      res.status(400).json({ error: '仅支持上传 MP4 / MOV / WEBM / MKV 等常见视频文件' });
+      return;
+    }
+    if (uploadedFile.size > 200 * 1024 * 1024) {
+      res.status(400).json({ error: '单个视频文件不能超过 200MB' });
+      return;
+    }
+    const job = attachLocalVideoToReverseParseJob(activeRoot, String(req.params.jobId || ''), {
+      buffer: uploadedFile.buffer,
+      originalName: uploadedFile.originalname,
+    });
+    res.json({ ok: true, job });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '关联本地视频失败' });
+  }
 });
 
 app.post('/api/reverse-lab/analyze', upload.single('video'), async (req: Request, res: Response) => {
-  const tmpFile = req.file?.path;
   try {
     const sourceUrl = typeof req.body?.sourceUrl === 'string' ? req.body.sourceUrl : '';
     const titleHint = typeof req.body?.titleHint === 'string' ? req.body.titleHint : '';
+    const authorHint = typeof req.body?.authorHint === 'string' ? req.body.authorHint : '';
     const userNotes = typeof req.body?.userNotes === 'string' ? req.body.userNotes : '';
+    const uploadedFile = req.file;
+    if (uploadedFile) {
+      const ext = path.extname(uploadedFile.originalname || '').toLowerCase();
+      const mimeOk = /^video\//i.test(uploadedFile.mimetype || '') || ['.mp4', '.mov', '.webm', '.mkv', '.m4v'].includes(ext);
+      if (!mimeOk) {
+        res.status(400).json({ error: '仅支持上传 MP4 / MOV / WEBM / MKV 等常见视频文件' });
+        return;
+      }
+      if (uploadedFile.size > 200 * 1024 * 1024) {
+        res.status(400).json({ error: '单个视频文件不能超过 200MB' });
+        return;
+      }
+    }
     const out = await analyzeVideoIntoReverseLab(activeRoot, {
       sourceUrl,
-      uploadedVideoPath: tmpFile,
+      uploadedVideoBuffer: uploadedFile?.buffer,
+      uploadedOriginalName: uploadedFile?.originalname,
+      uploadedVideoPath: uploadedFile?.path,
       titleHint,
+      authorHint,
       userNotes,
     });
     res.json({ ok: true, ...out });
   } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : '爆款反推分析失败' });
-  } finally {
-    if (tmpFile && fs.existsSync(tmpFile)) {
-      try {
-        fs.unlinkSync(tmpFile);
-      } catch {
-        // ignore
-      }
+    if (e instanceof ReverseLinkBlockedError) {
+      res.status(422).json({
+        ok: false,
+        code: e.code,
+        error: e.message,
+        parsedMeta: e.parsedMeta,
+      });
+      return;
     }
+    res.status(500).json({ error: e instanceof Error ? e.message : '爆款反推分析失败' });
+  }
+});
+
+app.patch('/api/reverse-lab/items/:id', (req: Request, res: Response) => {
+  try {
+    const item = updateReverseItemDetails(activeRoot, String(req.params.id || ''), {
+      title: typeof req.body?.title === 'string' ? req.body.title : undefined,
+      userNotes: typeof req.body?.userNotes === 'string' ? req.body.userNotes : undefined,
+      creativeBrief: req.body?.creativeBrief && typeof req.body.creativeBrief === 'object' ? req.body.creativeBrief : undefined,
+      confirmedShotIds: Array.isArray(req.body?.confirmedShotIds) ? req.body.confirmedShotIds : undefined,
+      shots: Array.isArray(req.body?.shots) ? req.body.shots : undefined,
+      createSnapshot: Boolean(req.body?.createSnapshot),
+      snapshotLabel: typeof req.body?.snapshotLabel === 'string' ? req.body.snapshotLabel : undefined,
+      snapshotSummary: typeof req.body?.snapshotSummary === 'string' ? req.body.snapshotSummary : undefined,
+    });
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '保存作品修改失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/duplicate', (req: Request, res: Response) => {
+  try {
+    const item = duplicateReverseItem(
+      activeRoot,
+      String(req.params.id || ''),
+      typeof req.body?.title === 'string' ? req.body.title : undefined,
+    );
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '复制作品失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/snapshots', (req: Request, res: Response) => {
+  try {
+    const item = createReverseItemSnapshot(activeRoot, String(req.params.id || ''), {
+      label: typeof req.body?.label === 'string' ? req.body.label : undefined,
+      summary: typeof req.body?.summary === 'string' ? req.body.summary : undefined,
+    });
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '保存版本快照失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/versions/:versionId/restore', (req: Request, res: Response) => {
+  try {
+    const item = restoreReverseItemVersion(
+      activeRoot,
+      String(req.params.id || ''),
+      String(req.params.versionId || ''),
+    );
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '恢复历史版本失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/chat/clear', (req: Request, res: Response) => {
+  try {
+    const item = clearReverseItemChat(activeRoot, String(req.params.id || ''));
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '清空对话历史失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/publish-kit/generate', async (req: Request, res: Response) => {
+  try {
+    const out = await generatePublishKitForReverseItem(activeRoot, String(req.params.id || ''), {
+      platform: typeof req.body?.platform === 'string' ? req.body.platform : undefined,
+      accountTone: typeof req.body?.accountTone === 'string' ? req.body.accountTone : undefined,
+      forceOverwrite: Boolean(req.body?.forceOverwrite),
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    if (e instanceof PublishKitOverwriteBlockedError) {
+      res.status(409).json({ ok: false, code: e.code, error: e.message });
+      return;
+    }
+    res.status(500).json({ error: e instanceof Error ? e.message : '生成账号发布素材失败' });
+  }
+});
+
+app.patch('/api/reverse-lab/items/:id/publish-kit', (req: Request, res: Response) => {
+  try {
+    const item = updatePublishKitOfReverseItem(activeRoot, String(req.params.id || ''), req.body || {});
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '保存账号发布素材失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/publish-kit/confirm', (req: Request, res: Response) => {
+  try {
+    const item = confirmPublishKitForCurrentVersion(activeRoot, String(req.params.id || ''));
+    res.json({ ok: true, item });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '确认发布素材版本失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/consistency-audit', async (req: Request, res: Response) => {
+  try {
+    const out = await auditReverseShotsConsistency(activeRoot, String(req.params.id || ''));
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '六段式提示词一致性审计失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/test-generate', async (req: Request, res: Response) => {
+  try {
+    const clipIds = Array.isArray(req.body?.clipIds)
+      ? req.body.clipIds.map((x: unknown) => String(x || '').trim()).filter(Boolean)
+      : undefined;
+    const chainReference = req.body?.chainReference !== false;
+    const out = await testGenerateReverseShots(activeRoot, String(req.params.id || ''), {
+      clipIds,
+      chainReference,
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '真实通道试生成镜头失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/original-adapt', async (req: Request, res: Response) => {
+  try {
+    const out = await generateOriginalAdaptationForReverseItem(activeRoot, String(req.params.id || ''), {
+      newRelationship: typeof req.body?.newRelationship === 'string' ? req.body.newRelationship : '',
+      newSetting: typeof req.body?.newSetting === 'string' ? req.body.newSetting : '',
+      newConflict: typeof req.body?.newConflict === 'string' ? req.body.newConflict : '',
+      newEndingHint: typeof req.body?.newEndingHint === 'string' ? req.body.newEndingHint : undefined,
+      visualStyleHint: typeof req.body?.visualStyleHint === 'string' ? req.body.visualStyleHint : undefined,
+      respectConfirmed: req.body?.respectConfirmed !== false,
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '深度原创改编失败' });
   }
 });
 
@@ -3059,7 +3377,7 @@ app.delete('/api/reverse-lab/items/:id', (req: Request, res: Response) => {
     const ok = deleteReverseItem(activeRoot, String(req.params.id || ''));
     res.json({ ok });
   } catch (e) {
-    res.status(500).json({ error: e instanceof Error ? e.message : '删除反推档案失败' });
+    res.status(400).json({ error: e instanceof Error ? e.message : '删除反推档案失败' });
   }
 });
 
@@ -3120,12 +3438,21 @@ app.post('/api/reverse-lab/ai-assist', async (req: Request, res: Response) => {
 
 app.post('/api/reverse-lab/items/:id/apply-shots', (req: Request, res: Response) => {
   try {
-    const item = applyUpdatedShotsToReverseItem(
+    const out = applyUpdatedShotsToReverseItem(
       activeRoot,
       String(req.params.id || ''),
       Array.isArray(req.body?.updatedShots) ? req.body.updatedShots : [],
+      {
+        summary: typeof req.body?.summary === 'string' ? req.body.summary : undefined,
+        updatedCreativeBrief:
+          req.body?.updatedCreativeBrief && typeof req.body.updatedCreativeBrief === 'object'
+            ? req.body.updatedCreativeBrief
+            : undefined,
+        respectConfirmed: req.body?.respectConfirmed !== false,
+        allowConfirmedIds: Array.isArray(req.body?.allowConfirmedIds) ? req.body.allowConfirmedIds : undefined,
+      },
     );
-    res.json({ ok: true, item });
+    res.json({ ok: true, ...out });
   } catch (e) {
     res.status(400).json({ error: e instanceof Error ? e.message : '应用修改后的提示词失败' });
   }

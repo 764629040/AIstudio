@@ -735,6 +735,7 @@ export function DocWorkspace({
 
   const [selectedRel, setSelectedRel] = useState(textFiles[0]?.rel || '');
   const [content, setContent] = useState('');
+  const [loadingFile, setLoadingFile] = useState(Boolean(textFiles[0]?.rel));
   const [dirty, setDirty] = useState(false);
   const [savingDraft, setSavingDraft] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState('');
@@ -999,6 +1000,7 @@ export function DocWorkspace({
     const seq = ++pullSeqRef.current;
     if (!selectedRel) {
       setContent('');
+      setLoadingFile(false);
       setDirty(false);
       setExternalChanged(false);
       loadedKeyRef.current = '';
@@ -1011,7 +1013,8 @@ export function DocWorkspace({
       return;
     }
     if (!isSameFile) {
-      // 切换文件瞬间立刻清掉旧文件内容，避免慢请求返回前错显上一步内容
+      // 切换文件瞬间立刻标记读取中并清掉旧文件内容，避免慢请求返回前错显上一步内容或闪现空态
+      setLoadingFile(true);
       setContent('');
       setDirty(false);
       setExternalChanged(false);
@@ -1028,6 +1031,10 @@ export function DocWorkspace({
       loadedKeyRef.current = key;
     } catch {
       // ignore transient read failure
+    } finally {
+      if (seq === pullSeqRef.current) {
+        setLoadingFile(false);
+      }
     }
   }
 
@@ -1884,12 +1891,20 @@ export function DocWorkspace({
                               )}
                             </button>
                           </div>
-                          <div
-                            className={`prompt-body rounded-md bg-[#0C0D12] border border-zinc-800/80 px-3 py-2 text-xs text-zinc-200 leading-relaxed whitespace-pre-wrap selectable ${
-                              isExpanded ? '' : 'line-clamp-3'
-                            }`}
-                          >
-                            {g.bodyOnly}
+                          <div className="relative rounded-md bg-[#0C0D12] border border-zinc-800/80 px-3 py-2 overflow-hidden">
+                            <div
+                              className={`prompt-body text-xs text-zinc-200 leading-[1.75] whitespace-pre-wrap selectable ${
+                                isExpanded ? '' : 'line-clamp-3'
+                              }`}
+                            >
+                              {g.bodyOnly}
+                            </div>
+                            {!isExpanded && g.bodyOnly.length > 90 && (
+                              <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-x-0 bottom-0 h-5 bg-gradient-to-t from-[#0C0D12] via-[#0C0D12]/65 to-transparent"
+                              />
+                            )}
                           </div>
                         </div>
                       );
@@ -2026,6 +2041,7 @@ export function DocWorkspace({
           <S4AssetCardsView
             project={project}
             markdown={cleanMarkdownBody || content}
+            loading={loadingFile || (Boolean(selectedRel) && loadedKeyRef.current !== `${project}::${selectedRel}`)}
             viewMode={s4ViewMode}
             allImageFiles={allImageFiles}
             stars={stars}
@@ -2494,7 +2510,17 @@ export function DocWorkspace({
               ) : (
                 <Send className="w-3.5 h-3.5" />
               )}
-              改一版
+              {stepId === 'S2'
+                ? '重写故事骨架'
+                : stepId === 'S3'
+                  ? '重写剧本'
+                  : stepId === 'S4'
+                    ? '重做资产清单'
+                    : stepId === 'S7'
+                      ? '重写提示词'
+                      : stepId === 'S1'
+                        ? '重拟立项'
+                        : '重新生成一版'}
             </button>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] select-none">

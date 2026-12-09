@@ -41,9 +41,8 @@
     color: #f4f4f7;
     letter-spacing: 0.01em;
     background-image:
-      radial-gradient(1200px 680px at 14% -8%, rgba(88, 128, 206, 0.22), transparent 58%),
-      radial-gradient(960px 620px at 88% 6%, rgba(214, 152, 92, 0.14), transparent 56%),
-      radial-gradient(1100px 720px at 52% 108%, rgba(74, 146, 152, 0.13), transparent 60%);
+      radial-gradient(920px 520px at 14% -8%, rgba(88, 128, 206, 0.08), transparent 56%),
+      radial-gradient(760px 460px at 88% 6%, rgba(214, 152, 92, 0.05), transparent 54%);
     background-attachment: fixed;
   }
 
@@ -455,7 +454,7 @@ button[disabled] {
 .spotlight-card .text-\[10px\],
 .spotlight-card .text-\[10\.5px\],
 .spotlight-card .text-\[11px\] {
-  opacity: 0.7;
+  opacity: 0.94;
   transition: opacity 160ms ease;
 }
 
@@ -465,7 +464,7 @@ button[disabled] {
 .spotlight-card:focus-within .text-\[10px\],
 .spotlight-card:focus-within .text-\[10\.5px\],
 .spotlight-card:focus-within .text-\[11px\] {
-  opacity: 0.96;
+  opacity: 1;
 }
 
 .spotlight-card button .text-\[10px\],

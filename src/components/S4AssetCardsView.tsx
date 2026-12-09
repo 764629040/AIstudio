@@ -151,15 +151,25 @@ export function parseS4AssetMarkdown(
 interface S4AssetCardsViewProps {
   project: string;
   markdown: string;
+  loading?: boolean;
   viewMode: 'cards' | 'list';
   allImageFiles: FileEntry[];
   stars: Record<string, StarAdoption>;
   onSwitchToEdit?: () => void;
 }
 
+function parseTabooChips(raw: string): string[] {
+  if (!raw.trim()) return [];
+  return raw
+    .split(/[、，,;；/／|]+/)
+    .map((s) => s.replace(/^(?:禁止|禁忌|避免|不可|不要)\s*[:：]?\s*/, '').trim())
+    .filter((s) => s.length > 0);
+}
+
 export default function S4AssetCardsView({
   project,
   markdown,
+  loading = false,
   viewMode,
   allImageFiles,
   stars,
@@ -184,11 +194,37 @@ export default function S4AssetCardsView({
     [assets, categoryFilter],
   );
 
+  if (loading && assets.length === 0) {
+    return (
+      <div className="space-y-3 select-none" aria-busy="true" aria-label="正在读取资产清单">
+        <div className="text-xs text-zinc-400">正在读取资产清单…</div>
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+          {[0, 1, 2].map((idx) => (
+            <div key={idx} className="rounded-xl spotlight-card overflow-hidden animate-pulse">
+              <div className="aspect-[16/10] w-full bg-zinc-800/60" />
+              <div className="p-3.5 space-y-2.5">
+                <div className="h-4 w-1/2 rounded bg-zinc-800/80" />
+                <div className="space-y-1.5">
+                  <div className="h-3 w-full rounded bg-zinc-800/60" />
+                  <div className="h-3 w-5/6 rounded bg-zinc-800/60" />
+                </div>
+                <div className="flex gap-1.5 pt-1">
+                  <div className="h-5 w-14 rounded bg-zinc-800/60" />
+                  <div className="h-5 w-16 rounded bg-zinc-800/60" />
+                </div>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  }
+
   if (assets.length === 0) {
     return (
       <div className="rounded-xl spotlight-card p-8 text-center space-y-2 select-none">
         <Layers className="w-6 h-6 mx-auto text-zinc-500" />
-        <p className="text-sm text-zinc-200">暂未解析到结构化资产卡片</p>
+        <p className="text-sm text-zinc-200">还没有角色或场景资产</p>
         <p className="text-xs text-zinc-400">可切到「编辑」补充角色或场景条目（如 CH001｜陈九、SCN001｜雨夜破祠堂）。</p>
         {onSwitchToEdit && (
           <button
@@ -234,8 +270,18 @@ export default function S4AssetCardsView({
       </div>
 
       {viewMode === 'cards' ? (
-        /* 自适应多列网格：宽屏 4 列、中屏 3 列、窄屏 2 列，等宽等高、默认极简（编号+名称+状态+缩略图） */
-        <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-4 gap-4">
+        /* 自适应铺满网格：2–3 张资产卡自动 2/3 列铺满不留半屏空白，4 张以上 3–4 列 */
+        <div
+          className={`grid gap-4 ${
+            visibleAssets.length === 1
+              ? 'grid-cols-1 max-w-md'
+              : visibleAssets.length === 2
+                ? 'grid-cols-1 sm:grid-cols-2'
+                : visibleAssets.length === 3
+                  ? 'grid-cols-1 sm:grid-cols-2 lg:grid-cols-3'
+                  : 'grid-cols-2 md:grid-cols-3 xl:grid-cols-4'
+          }`}
+        >
           {visibleAssets.map((asset) => {
             const isHovered = hoveredId === asset.id;
             const isAdopted = asset.isStarred;
@@ -247,6 +293,9 @@ export default function S4AssetCardsView({
             const badgeClass = isAdopted
               ? 'border-emerald-700/70 bg-emerald-950/50 text-emerald-300'
               : 'border-amber-700/60 bg-amber-950/40 text-amber-300';
+            const tabooList = parseTabooChips(asset.forbidden);
+            const shownTaboos = tabooList.slice(0, 3);
+            const extraTabooCount = Math.max(0, tabooList.length - shownTaboos.length);
 
             return (
               <article
@@ -257,7 +306,7 @@ export default function S4AssetCardsView({
                 className="relative group rounded-xl spotlight-card cursor-pointer transition-all duration-150 hover:border-amber-400/70 flex flex-col h-full"
               >
                 {/* 等比缩略图槽位 */}
-                <div className="aspect-[4/3] w-full rounded-t-xl overflow-hidden bg-[#181B28] border-b border-zinc-700/50 relative flex items-center justify-center shrink-0">
+                <div className="aspect-[16/10] w-full rounded-t-xl overflow-hidden bg-[#181B28] border-b border-zinc-700/50 relative flex items-center justify-center shrink-0">
                   {asset.thumbRel ? (
                     <img
                       src={mediaUrl(project, asset.thumbRel)}
@@ -279,15 +328,44 @@ export default function S4AssetCardsView({
                   </span>
                 </div>
 
-                {/* 极简卡片底栏：仅名称 + 类别 + 详情入口（文字锁/禁忌词/锚点收进悬停浮层与点击侧栏） */}
-                <div className="px-3.5 py-3 flex items-center justify-between gap-2 mt-auto">
-                  <div className="min-w-0">
-                    <h4 className="text-sm font-semibold text-zinc-50 truncate">{asset.name}</h4>
-                    <div className="text-[11px] text-zinc-400 mt-0.5">{asset.category}</div>
+                {/* 卡面信息：标题 + 类别 + 2–3 行文字锁外貌描述 + 禁忌词标签（最多 3 个 +N） */}
+                <div className="px-3.5 py-3 flex-1 flex flex-col gap-2">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <h4 className="text-sm font-semibold text-zinc-50 truncate">{asset.name}</h4>
+                      <div className="text-[11px] text-zinc-400 mt-0.5">{asset.category}</div>
+                    </div>
+                    <span
+                      title="点击查看完整设定"
+                      className="inline-flex items-center gap-1 text-[11px] text-zinc-400 group-hover:text-amber-300 shrink-0 transition-colors pt-0.5"
+                    >
+                      <Eye className="w-3.5 h-3.5" />
+                    </span>
                   </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] text-zinc-400 group-hover:text-amber-300 shrink-0 transition-colors">
-                    <Eye className="w-3.5 h-3.5" />
-                  </span>
+
+                  <p className="text-xs leading-relaxed text-zinc-300 line-clamp-3">
+                    {asset.visualLock || '暂未填写外貌或空间文字锁，点击编辑补充。'}
+                  </p>
+
+                  {shownTaboos.length > 0 && (
+                    <div className="mt-auto pt-1.5 border-t border-zinc-800/70 flex flex-wrap items-center gap-1">
+                      <span className="text-[10px] text-rose-300/80 mr-0.5 select-none">禁忌</span>
+                      {shownTaboos.map((tb, i) => (
+                        <span
+                          key={`${tb}-${i}`}
+                          className="max-w-[130px] truncate px-1.5 py-0.5 rounded bg-rose-950/45 border border-rose-800/50 text-[10px] text-rose-200/90"
+                          title={tb}
+                        >
+                          {tb}
+                        </span>
+                      ))}
+                      {extraTabooCount > 0 && (
+                        <span className="px-1.5 py-0.5 rounded bg-zinc-800/80 text-[10px] font-mono tabular-nums text-zinc-300">
+                          +{extraTabooCount}
+                        </span>
+                      )}
+                    </div>
+                  )}
                 </div>
 
                 {/* 悬停浮层：完整文字锁 + 禁忌词 + 空间锚点 */}
