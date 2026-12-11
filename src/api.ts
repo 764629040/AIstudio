@@ -1806,6 +1806,265 @@ export async function apiRollbackLearnedSkill(skillId: string, targetVersion: nu
   );
 }
 
+// ================= 双层 AI 导演 & 镜头一键生成 API =================
+
+export type LocalPromptTargetView = 'video' | 'image';
+
+export interface LocalPromptEditDraftView {
+  draftId: string;
+  itemId: string;
+  clipId: string;
+  target: LocalPromptTargetView;
+  instruction: string;
+  beforePrompt: string;
+  afterPrompt: string;
+  changeSummary: string;
+  preservedSummary: string;
+  baseHash: string;
+  engine: string;
+  status: 'pending' | 'applied' | 'rejected';
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type ReviewIssueSeverityView = 'yellow' | 'orange' | 'red';
+export type ReviewIssueStatusView = 'open' | 'resolved' | 'ignored';
+export type ReviewIssueConfidenceView = 'high' | 'medium' | 'low';
+
+export interface GlobalReviewIssueView {
+  issueId: string;
+  clipId: string;
+  promptTarget: 'video' | 'image' | 'both';
+  severity: ReviewIssueSeverityView;
+  dimension: string;
+  locationLabel: string;
+  description: string;
+  evidence: string;
+  impact: string;
+  suggestion: string;
+  confidence: ReviewIssueConfidenceView;
+  confidenceScore: number;
+  status: ReviewIssueStatusView;
+  shotPromptHashAtReview: string;
+  isStale?: boolean;
+  updatedAt: string;
+}
+
+export interface GlobalDirectorReviewReportView {
+  reviewId: string;
+  itemId: string;
+  reviewedVersionNumber: number;
+  reviewedAt: string;
+  engine: string;
+  overallAssessment: string;
+  topSuggestions: string[];
+  focusClipIds: string[];
+  intentAwareness: {
+    explicitUserChanges: string[];
+    explicitUserPreservations: string[];
+    unspecifiedContextNotes: string[];
+  };
+  workPromptHashAtReview: string;
+  issues: GlobalReviewIssueView[];
+  isStale?: boolean;
+  staleClipIds?: string[];
+  staleReason?: string;
+}
+
+export interface SimilarWorkReferenceEntryView {
+  sourceUrl: string;
+  platform: string;
+  platformLabel: string;
+  title: string | null;
+  author: string | null;
+  description: string | null;
+  coverUrl: string | null;
+  videoUrlAvailable: boolean;
+  parseStatus: string;
+  parserEngine: string;
+  analysisBasis: 'real_parsed_media' | 'metadata_only' | 'unavailable';
+  missingDataNotes: string[];
+  structuralBreakdown?: {
+    openingHook: string;
+    climaxAndTwist: string;
+    characterRelations: string;
+    endingDesign: string;
+  };
+  contrastWithCurrentWork?: string;
+  referenceTakeaways?: string[];
+}
+
+export interface SimilarWorksResearchReportView {
+  researchId: string;
+  itemId: string;
+  createdAt: string;
+  engine: string;
+  profile: {
+    genre: string;
+    storyType: string;
+    coreConflict: string;
+    targetAudience: string;
+    emotionalHooks: string[];
+    searchKeywords: string[];
+  };
+  autoDiscovery: {
+    attempted: boolean;
+    method: string;
+    status: 'succeeded' | 'partial' | 'blocked';
+    discoveredCount: number;
+    blockedReason?: string;
+    note: string;
+  };
+  references: SimilarWorkReferenceEntryView[];
+  overallComparisonSummary: string;
+  actionableSuggestionsForCurrentWork: string[];
+  isolationNotice: string;
+}
+
+export interface SingleShotMediaStateView {
+  clipId: string;
+  currentStaticPromptHash: string;
+  hasReferenceImage: boolean;
+  referenceImageRel?: string;
+  referenceImageRunId?: string;
+  referenceImageCreatedAt?: string;
+  referenceImageStaticHash?: string;
+  referenceImageIsStale: boolean;
+  referenceImageHistoryCount: number;
+  latestImageStatus?: 'succeeded' | 'blocked' | 'failed';
+  latestImageError?: string;
+  latestImageErrorCategory?: string;
+  hasVerifiedVideo: boolean;
+  videoRel?: string;
+  videoPreviewFrameRel?: string;
+  videoRunId?: string;
+  videoCreatedAt?: string;
+  latestVideoStatus?: 'verified' | 'blocked' | 'failed';
+  latestVideoError?: string;
+  latestVideoErrorCategory?: string;
+  busyStage: 'image' | 'video' | null;
+}
+
+export async function apiListLocalPromptDrafts(itemId: string) {
+  return apiGet<{ ok: boolean; drafts: LocalPromptEditDraftView[] }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/local-prompts/drafts`,
+  );
+}
+
+export async function apiProposeLocalPrompt(
+  itemId: string,
+  payload: { clipId: string; target: LocalPromptTargetView; instruction: string },
+) {
+  return apiPost<{ ok: boolean; draft: LocalPromptEditDraftView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/local-prompts/propose`,
+    payload,
+  );
+}
+
+export async function apiApplyLocalPromptDraft(
+  itemId: string,
+  draftId: string,
+  opts?: { allowLockedOverride?: boolean },
+) {
+  return apiPost<{
+    ok: boolean;
+    item: ReverseLabItemView;
+    draft: LocalPromptEditDraftView;
+    appliedField: LocalPromptTargetView;
+    clipId: string;
+  }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/local-prompts/drafts/${encodeURIComponent(draftId)}/apply`,
+    opts || {},
+  );
+}
+
+export async function apiRejectLocalPromptDraft(itemId: string, draftId: string) {
+  return apiPost<{ ok: boolean; draft: LocalPromptEditDraftView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/local-prompts/drafts/${encodeURIComponent(draftId)}/reject`,
+    {},
+  );
+}
+
+export async function apiGetGlobalReview(itemId: string) {
+  return apiGet<{ ok: boolean; review: GlobalDirectorReviewReportView | null }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/global-review`,
+  );
+}
+
+export async function apiRunGlobalReview(itemId: string) {
+  return apiPost<{ ok: boolean; review: GlobalDirectorReviewReportView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/global-review/run`,
+    {},
+  );
+}
+
+export async function apiUpdateGlobalReviewIssue(
+  itemId: string,
+  issueId: string,
+  status: ReviewIssueStatusView,
+) {
+  const res = await fetch(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/global-review/issues/${encodeURIComponent(issueId)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ status }),
+    },
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || '更新审片问题状态失败');
+  }
+  return res.json() as Promise<{ ok: boolean; review: GlobalDirectorReviewReportView }>;
+}
+
+export async function apiGetSimilarWorksResearch(itemId: string) {
+  return apiGet<{ ok: boolean; research: SimilarWorksResearchReportView | null }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/similar-works`,
+  );
+}
+
+export async function apiRunSimilarWorksResearch(
+  itemId: string,
+  payload?: { referenceUrls?: string[]; skipAutoDiscovery?: boolean },
+) {
+  return apiPost<{ ok: boolean; research: SimilarWorksResearchReportView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/similar-works/research`,
+    payload || {},
+  );
+}
+
+export async function apiGetShotMediaStates(itemId: string) {
+  return apiGet<{ ok: boolean; states: Record<string, SingleShotMediaStateView> }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/shot-media-states`,
+  );
+}
+
+export async function apiGenerateSingleShotImage(itemId: string, clipId: string) {
+  return apiPost<{
+    ok: boolean;
+    item: ReverseLabItemView;
+    shotResult: { status: string; error?: string; errorCategory?: string; imageRel?: string } | null;
+    mediaStates: Record<string, SingleShotMediaStateView>;
+  }>(`/api/reverse-lab/items/${encodeURIComponent(itemId)}/shots/${encodeURIComponent(clipId)}/generate-image`, {});
+}
+
+export async function apiGenerateSingleShotVideo(
+  itemId: string,
+  clipId: string,
+  opts?: { resolution?: '360p' | '720p' | '1080p'; allowStaleReference?: boolean },
+) {
+  return apiPost<{
+    ok: boolean;
+    item: ReverseLabItemView;
+    shotResult: { status: string; error?: string; errorCategory?: string; videoRel?: string; stage?: string } | null;
+    mediaStates: Record<string, SingleShotMediaStateView>;
+  }>(
+    `/api/reverse-lab/items/${encodeURIComponent(itemId)}/shots/${encodeURIComponent(clipId)}/generate-video`,
+    opts || {},
+  );
+}
+
 // ================= AI 引导式导演台（阶段 A/D）API =================
 
 export type GuidedStageId = 'idea' | 'story' | 'script' | 'character' | 'shooting';

@@ -51,6 +51,24 @@ import {
   type MediaPlatformKey,
   type UnifiedMediaParseResult,
 } from './media-parser-service.ts';
+import {
+  computeStaticImagePromptHash,
+  generateLocalPromptEditDraft,
+  getGlobalDirectorReview,
+  getLocalPromptDraftById,
+  getSimilarWorksResearch,
+  listLocalPromptDrafts,
+  markLocalPromptDraftStatus,
+  runGlobalDirectorReview,
+  runSimilarWorksResearch,
+  updateGlobalReviewIssueStatus,
+  type GlobalDirectorReviewReport,
+  type GlobalReviewIssue,
+  type LocalPromptEditDraft,
+  type LocalPromptTarget,
+  type ReviewIssueStatus,
+  type SimilarWorksResearchReport,
+} from './dual-director.ts';
 
 import {
   assertSafeReverseStorageId,
@@ -312,6 +330,8 @@ export interface ReverseTestGenerationShotResult {
   height?: number;
   promptUsed: string;
   imagePromptSnapshot?: string;
+  staticPromptHash?: string;
+  staticPromptSnapshot?: string;
   videoPromptSnapshot: string;
   copyReadyPromptSnapshot: string;
   aspectRatio: string;
@@ -4602,6 +4622,8 @@ export async function testGenerateReverseShots(
         status: 'blocked',
         promptUsed,
         imagePromptSnapshot: shot.imagePrompt || '',
+        staticPromptHash: computeStaticImagePromptHash(shot),
+        staticPromptSnapshot: String(shot.imagePrompt || ''),
         videoPromptSnapshot: shot.videoPrompt,
         copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
         aspectRatio,
@@ -4665,6 +4687,8 @@ export async function testGenerateReverseShots(
         height,
         promptUsed,
         imagePromptSnapshot: shot.imagePrompt || '',
+        staticPromptHash: computeStaticImagePromptHash(shot),
+        staticPromptSnapshot: String(shot.imagePrompt || ''),
         videoPromptSnapshot: shot.videoPrompt,
         copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
         aspectRatio,
@@ -4696,6 +4720,8 @@ export async function testGenerateReverseShots(
         status: isHardBlock ? 'blocked' : 'failed',
         promptUsed,
         imagePromptSnapshot: shot.imagePrompt || '',
+        staticPromptHash: computeStaticImagePromptHash(shot),
+        staticPromptSnapshot: String(shot.imagePrompt || ''),
         videoPromptSnapshot: shot.videoPrompt,
         copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
         aspectRatio,
@@ -6277,4 +6303,456 @@ export async function retrySkillLearningTaskById(
   }, 20);
   return { task };
 }
+
+// ==================== 双层 AI 导演系统：局部提示词 AI + 全局审片 + 抖音同类研究 ====================
+
+export {
+  computeStaticImagePromptHash,
+  type GlobalDirectorReviewReport,
+  type GlobalReviewIssue,
+  type LocalPromptEditDraft,
+  type LocalPromptTarget,
+  type ReviewIssueStatus,
+  type SimilarWorksResearchReport,
+};
+
+export async function proposeLocalPromptForReverseItem(
+  activeRoot: string,
+  itemId: string,
+  params: { clipId: string; target: LocalPromptTarget; instruction: string },
+): Promise<{ draft: LocalPromptEditDraft }> {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  // 局部预览严格不修改 analysis.json
+  const draft = await generateLocalPromptEditDraft(activeRoot, item, params);
+  return { draft };
+}
+
+export function listLocalPromptDraftsForReverseItem(
+  activeRoot: string,
+  itemId: string,
+): LocalPromptEditDraft[] {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  return listLocalPromptDrafts(activeRoot, item.id);
+}
+
+export function applyLocalPromptDraftForReverseItem(
+  activeRoot: string,
+  itemId: string,
+  draftId: string,
+  opts?: { allowLockedOverride?: boolean },
+): {
+  item: ReverseLabItem;
+  draft: LocalPromptEditDraft;
+  appliedField: LocalPromptTarget;
+  clipId: string;
+} {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+
+  const draft = getLocalPromptDraftById(activeRoot, item.id, draftId);
+  if (!draft) {
+    const adapter = createReverseStorageAdapter(activeRoot);
+    for (const otherId of adapter.listItemIds()) {
+      if (otherId === item.id) continue;
+      if (getLocalPromptDraftById(activeRoot, otherId, draftId)) {
+        throw new CrossWorkContextError(
+          `跨作品隔离拦截：局部提示词草案 ${draftId} 归属于作品 ${otherId}，严禁应用到当前作品 ${item.id}！`,
+        );
+      }
+    }
+    throw new Error(`未找到局部提示词预览草案：${draftId}`);
+  }
+  if (draft.itemId !== item.id) {
+    throw new CrossWorkContextError(`跨作品隔离拦截：草案归属作品 ${draft.itemId} 与目标作品 ${item.id} 不一致！`);
+  }
+  if (draft.status !== 'pending') {
+    throw new Error(`该局部预览草案当前状态为「${draft.status}」，不可重复应用`);
+  }
+
+  const confirmedSet = new Set(item.confirmedShotIds || []);
+  if (confirmedSet.has(draft.clipId) && !opts?.allowLockedOverride) {
+    throw new ShotLockedForGenerationError(
+      `镜头 ${draft.clipId} 当前已锁定，请先解锁或明确确认覆盖后再保存局部修改。`,
+    );
+  }
+
+  const shotIdx = (item.shots || []).findIndex(
+    (s, i) => (s.clipId || s.shotId || `SHOT_${i + 1}`) === draft.clipId || s.shotId === draft.clipId,
+  );
+  if (shotIdx < 0) {
+    throw new Error(`未找到目标镜头：${draft.clipId}`);
+  }
+
+  ensureInitialVersion(item);
+  if (!item.originalShots || item.originalShots.length === 0) {
+    item.originalShots = JSON.parse(JSON.stringify(item.shots)) as ReverseShotItem[];
+  }
+
+  // 严格字段隔离：动态仅改 videoPrompt/copyReadyPrompt，静态仅改 imagePrompt，绝不触碰其他镜头与另一字段！
+  const nextShots = item.shots.map((s, idx) => {
+    if (idx !== shotIdx) return s;
+    if (draft.target === 'video') {
+      return {
+        ...s,
+        videoPrompt: draft.afterPrompt,
+        copyReadyPrompt: draft.afterPrompt,
+      };
+    }
+    return {
+      ...s,
+      imagePrompt: draft.afterPrompt,
+    };
+  });
+
+  item.shots = nextShots;
+  const modSet = new Set(item.aiModifiedShotIds || []);
+  modSet.add(draft.clipId);
+  item.aiModifiedShotIds = Array.from(modSet);
+
+  const nextVerNum = (item.versions || []).reduce((m, v) => Math.max(m, v.versionNumber || 0), 0) + 1;
+  const snap = buildSnapshotFromItem(item, {
+    label: `v${nextVerNum} 局部 AI 修改 ${draft.clipId}（${draft.target === 'video' ? '动态视频词' : '静态图片词'}）`,
+    source: 'ai_apply',
+    summary:
+      draft.changeSummary ||
+      `局部修改 ${draft.clipId} 的${draft.target === 'video' ? '动态视频提示词' : '静态首帧图片提示词'}`,
+  });
+  appendVersionWithoutTruncation(item, snap);
+
+  const saved = saveItemRecord(activeRoot, item);
+  const updatedDraft = markLocalPromptDraftStatus(activeRoot, item.id, draft.draftId, 'applied') || {
+    ...draft,
+    status: 'applied' as const,
+  };
+  return {
+    item: saved,
+    draft: updatedDraft,
+    appliedField: draft.target,
+    clipId: draft.clipId,
+  };
+}
+
+export function rejectLocalPromptDraftForReverseItem(
+  activeRoot: string,
+  itemId: string,
+  draftId: string,
+): { draft: LocalPromptEditDraft } {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  const updated = markLocalPromptDraftStatus(activeRoot, item.id, draftId, 'rejected');
+  if (!updated) throw new Error(`未找到局部提示词预览草案：${draftId}`);
+  return { draft: updated };
+}
+
+export function getGlobalReviewForReverseItem(
+  activeRoot: string,
+  itemId: string,
+): GlobalDirectorReviewReport | null {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  return getGlobalDirectorReview(activeRoot, item);
+}
+
+export async function runGlobalReviewForReverseItem(
+  activeRoot: string,
+  itemId: string,
+): Promise<GlobalDirectorReviewReport> {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  // 严格只读审片，绝不写入 analysis.json
+  return runGlobalDirectorReview(activeRoot, item);
+}
+
+export function updateGlobalReviewIssueForReverseItem(
+  activeRoot: string,
+  itemId: string,
+  issueId: string,
+  status: ReviewIssueStatus,
+): GlobalDirectorReviewReport {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  return updateGlobalReviewIssueStatus(activeRoot, item, issueId, status);
+}
+
+export function getSimilarWorksForReverseItem(
+  activeRoot: string,
+  itemId: string,
+): SimilarWorksResearchReport | null {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  return getSimilarWorksResearch(activeRoot, item.id);
+}
+
+export async function runSimilarWorksForReverseItem(
+  activeRoot: string,
+  itemId: string,
+  opts?: { referenceUrls?: string[]; skipAutoDiscovery?: boolean },
+): Promise<SimilarWorksResearchReport> {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+  return runSimilarWorksResearch(activeRoot, item, opts);
+}
+
+// ==================== 镜头卡片一键式参考图 / 视频生成（防并发重复 + 锁定规则 + 静态词哈希过期校验） ====================
+
+export class ShotGenerationBusyError extends Error {
+  code = 'SHOT_GENERATION_IN_PROGRESS' as const;
+  statusCode = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = 'ShotGenerationBusyError';
+  }
+}
+
+export class ShotLockedForGenerationError extends Error {
+  code = 'SHOT_LOCKED' as const;
+  statusCode = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = 'ShotLockedForGenerationError';
+  }
+}
+
+export class ReferenceImageStaleError extends Error {
+  code = 'REF_IMAGE_STALE_OR_MISSING' as const;
+  statusCode = 409;
+  constructor(message: string) {
+    super(message);
+    this.name = 'ReferenceImageStaleError';
+  }
+}
+
+const activeShotGenerationLocks = new Map<string, { stage: 'image' | 'video'; startedAt: string }>();
+
+function shotLockKey(itemId: string, clipId: string): string {
+  return `${itemId}::${clipId.toUpperCase()}`;
+}
+
+export interface SingleShotMediaState {
+  clipId: string;
+  currentStaticPromptHash: string;
+  hasReferenceImage: boolean;
+  referenceImageRel?: string;
+  referenceImageRunId?: string;
+  referenceImageCreatedAt?: string;
+  referenceImageStaticHash?: string;
+  referenceImageIsStale: boolean;
+  referenceImageHistoryCount: number;
+  latestImageStatus?: 'succeeded' | 'blocked' | 'failed';
+  latestImageError?: string;
+  latestImageErrorCategory?: MediaChannelErrorCategory;
+  hasVerifiedVideo: boolean;
+  videoRel?: string;
+  videoPreviewFrameRel?: string;
+  videoRunId?: string;
+  videoCreatedAt?: string;
+  latestVideoStatus?: 'verified' | 'blocked' | 'failed';
+  latestVideoError?: string;
+  latestVideoErrorCategory?: MediaChannelErrorCategory;
+  busyStage: 'image' | 'video' | null;
+}
+
+export function getShotMediaStatesForReverseItem(
+  activeRoot: string,
+  itemId: string,
+): Record<string, SingleShotMediaState> {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+
+  const states: Record<string, SingleShotMediaState> = {};
+  const rootDir = reverseLabRoot(activeRoot);
+
+  for (let i = 0; i < (item.shots || []).length; i++) {
+    const shot = item.shots[i];
+    const clipId = shot.clipId || shot.shotId || `SHOT_${i + 1}`;
+    const upper = clipId.toUpperCase();
+    const curStaticHash = computeStaticImagePromptHash(shot);
+
+    // 扫描所有历史生图批次（按新到旧，保留完整版本记录，不因单次失败覆盖旧成功图）
+    let latestSucceededImg: { shotRes: ReverseTestGenerationShotResult; runId: string } | null = null;
+    let latestImgAttempt: ReverseTestGenerationShotResult | null = null;
+    let imgHistoryCount = 0;
+
+    for (const run of item.testGenerationRuns || []) {
+      const hit = run.shots.find((sr) => (sr.clipId || sr.shotId).toUpperCase() === upper);
+      if (!hit) continue;
+      if (!latestImgAttempt) latestImgAttempt = hit;
+      if (hit.status === 'succeeded' && hit.imageRel) {
+        const abs = path.resolve(rootDir, hit.imageRel);
+        if (fs.existsSync(abs)) {
+          imgHistoryCount += 1;
+          if (!latestSucceededImg) {
+            latestSucceededImg = { shotRes: hit, runId: run.runId };
+          }
+        }
+      }
+    }
+
+    // 计算旧参考图是否因静态提示词变化而过期（仅修改动态视频词不会导致 staticPromptHash 变化！）
+    let referenceImageIsStale = false;
+    if (latestSucceededImg) {
+      const savedHash =
+        latestSucceededImg.shotRes.staticPromptHash ||
+        (latestSucceededImg.shotRes.staticPromptSnapshot !== undefined
+          ? computeStaticImagePromptHash({ imagePrompt: latestSucceededImg.shotRes.staticPromptSnapshot })
+          : undefined);
+      if (savedHash && savedHash !== curStaticHash) {
+        referenceImageIsStale = true;
+      }
+    }
+
+    // 扫描视频生成批次（仅当 video_decoded_verified 且文件存在时视为有效视频；失败绝不删除参考图）
+    let latestVerifiedVid: { shotRes: ReverseVideoGenerationShotResult; runId: string } | null = null;
+    let latestVidAttempt: ReverseVideoGenerationShotResult | null = null;
+    for (const vrun of item.videoGenerationRuns || []) {
+      const hit = vrun.shots.find((sr) => (sr.clipId || sr.shotId).toUpperCase() === upper);
+      if (!hit) continue;
+      if (!latestVidAttempt) latestVidAttempt = hit;
+      if (hit.status === 'verified' && hit.videoRel) {
+        const abs = path.resolve(rootDir, hit.videoRel);
+        if (fs.existsSync(abs)) {
+          if (!latestVerifiedVid) {
+            latestVerifiedVid = { shotRes: hit, runId: vrun.runId };
+          }
+        }
+      }
+    }
+
+    const busy = activeShotGenerationLocks.get(shotLockKey(item.id, clipId))?.stage || null;
+
+    states[clipId] = {
+      clipId,
+      currentStaticPromptHash: curStaticHash,
+      hasReferenceImage: Boolean(latestSucceededImg),
+      referenceImageRel: latestSucceededImg?.shotRes.imageRel,
+      referenceImageRunId: latestSucceededImg?.runId,
+      referenceImageCreatedAt: latestSucceededImg?.shotRes.createdAt,
+      referenceImageStaticHash: latestSucceededImg?.shotRes.staticPromptHash,
+      referenceImageIsStale,
+      referenceImageHistoryCount: imgHistoryCount,
+      latestImageStatus: latestImgAttempt?.status,
+      latestImageError: latestImgAttempt?.status !== 'succeeded' ? latestImgAttempt?.error : undefined,
+      latestImageErrorCategory: latestImgAttempt?.status !== 'succeeded' ? latestImgAttempt?.errorCategory : undefined,
+      hasVerifiedVideo: Boolean(latestVerifiedVid),
+      videoRel: latestVerifiedVid?.shotRes.videoRel,
+      videoPreviewFrameRel: latestVerifiedVid?.shotRes.decodeProbe?.previewFrameRel,
+      videoRunId: latestVerifiedVid?.runId,
+      videoCreatedAt: latestVerifiedVid?.shotRes.completedAt,
+      latestVideoStatus: latestVidAttempt?.status,
+      latestVideoError: latestVidAttempt?.status !== 'verified' ? latestVidAttempt?.error : undefined,
+      latestVideoErrorCategory: latestVidAttempt?.status !== 'verified' ? latestVidAttempt?.errorCategory : undefined,
+      busyStage: busy,
+    };
+  }
+
+  return states;
+}
+
+export async function generateSingleShotReferenceImage(
+  activeRoot: string,
+  itemId: string,
+  clipId: string,
+): Promise<{
+  item: ReverseLabItem;
+  run: ReverseTestGenerationRun;
+  shotResult: ReverseTestGenerationShotResult | null;
+  mediaStates: Record<string, SingleShotMediaState>;
+}> {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+
+  const targetShot = (item.shots || []).find(
+    (s, i) => (s.clipId || s.shotId || `SHOT_${i + 1}`).toUpperCase() === clipId.toUpperCase(),
+  );
+  if (!targetShot) throw new Error(`未找到镜头 ${clipId}`);
+  const canonicalClipId = targetShot.clipId || targetShot.shotId;
+
+  if (targetShot.generationMode === 'editor_title_card') {
+    throw new Error(`镜头 ${canonicalClipId} 为剪辑字幕卡，无需 AI 生成参考图`);
+  }
+  if ((item.confirmedShotIds || []).includes(canonicalClipId)) {
+    throw new ShotLockedForGenerationError(`镜头 ${canonicalClipId} 已锁定，请先解锁后再生成或重绘参考图`);
+  }
+
+  const key = shotLockKey(item.id, canonicalClipId);
+  if (activeShotGenerationLocks.has(key)) {
+    throw new ShotGenerationBusyError(`镜头 ${canonicalClipId} 正在生成中，请勿重复提交`);
+  }
+
+  activeShotGenerationLocks.set(key, { stage: 'image', startedAt: new Date().toISOString() });
+  try {
+    const out = await testGenerateReverseShots(activeRoot, item.id, {
+      clipIds: [canonicalClipId],
+      chainReference: true,
+    });
+    const shotResult =
+      out.run.shots.find((s) => (s.clipId || s.shotId).toUpperCase() === canonicalClipId.toUpperCase()) || null;
+    const mediaStates = getShotMediaStatesForReverseItem(activeRoot, item.id);
+    return { item: out.item, run: out.run, shotResult, mediaStates };
+  } finally {
+    activeShotGenerationLocks.delete(key);
+  }
+}
+
+export async function generateSingleShotVideo(
+  activeRoot: string,
+  itemId: string,
+  clipId: string,
+  opts?: { resolution?: '360p' | '720p' | '1080p'; allowStaleReference?: boolean },
+): Promise<{
+  item: ReverseLabItem;
+  run: ReverseVideoGenerationRun;
+  shotResult: ReverseVideoGenerationShotResult | null;
+  mediaStates: Record<string, SingleShotMediaState>;
+}> {
+  const item = getReverseItem(activeRoot, itemId);
+  if (!item) throw new Error('未找到对应的爆款反推档案');
+
+  const targetShot = (item.shots || []).find(
+    (s, i) => (s.clipId || s.shotId || `SHOT_${i + 1}`).toUpperCase() === clipId.toUpperCase(),
+  );
+  if (!targetShot) throw new Error(`未找到镜头 ${clipId}`);
+  const canonicalClipId = targetShot.clipId || targetShot.shotId;
+
+  if (targetShot.generationMode === 'editor_title_card') {
+    throw new Error(`镜头 ${canonicalClipId} 为剪辑字幕卡，无需 AI 生成视频`);
+  }
+  if ((item.confirmedShotIds || []).includes(canonicalClipId)) {
+    throw new ShotLockedForGenerationError(`镜头 ${canonicalClipId} 已锁定，请先解锁后再生成视频`);
+  }
+
+  const beforeStates = getShotMediaStatesForReverseItem(activeRoot, item.id);
+  const st = beforeStates[canonicalClipId];
+  if (!st?.hasReferenceImage || !st.referenceImageRunId) {
+    throw new ReferenceImageStaleError(`镜头 ${canonicalClipId} 尚未生成有效参考图，请先点击「生成参考图」`);
+  }
+  if (st.referenceImageIsStale && !opts?.allowStaleReference) {
+    throw new ReferenceImageStaleError(
+      `镜头 ${canonicalClipId} 的静态首帧提示词已更新，旧参考图已标记为可能过期；请先重新生成参考图，绝不悄悄复用过期参考图。`,
+    );
+  }
+
+  const key = shotLockKey(item.id, canonicalClipId);
+  if (activeShotGenerationLocks.has(key)) {
+    throw new ShotGenerationBusyError(`镜头 ${canonicalClipId} 正在生成中，请勿重复提交`);
+  }
+
+  activeShotGenerationLocks.set(key, { stage: 'video', startedAt: new Date().toISOString() });
+  try {
+    const out = await testGenerateReverseVideos(activeRoot, item.id, {
+      clipIds: [canonicalClipId],
+      resolution: opts?.resolution || '720p',
+      referenceImageRunId: st.referenceImageRunId,
+    });
+    const shotResult =
+      out.run.shots.find((s) => (s.clipId || s.shotId).toUpperCase() === canonicalClipId.toUpperCase()) || null;
+    const mediaStates = getShotMediaStatesForReverseItem(activeRoot, item.id);
+    return { item: out.item, run: out.run, shotResult, mediaStates };
+  } finally {
+    activeShotGenerationLocks.delete(key);
+  }
+}
+
 

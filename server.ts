@@ -30,6 +30,7 @@ import {
   aiAssistReverseLab,
   analyzeVideoIntoReverseLab,
   applyAdaptationProposalForReverseItem,
+  applyLocalPromptDraftForReverseItem,
   applyUpdatedShotsToReverseItem,
   assertSafeReverseId,
   attachLocalVideoToReverseParseJob,
@@ -47,20 +48,29 @@ import {
   duplicateReverseItem,
   generateOriginalAdaptationForReverseItem,
   generatePublishKitForReverseItem,
+  generateSingleShotReferenceImage,
+  generateSingleShotVideo,
   getBrowserAuthStatus,
   getDirectorWorkspaceForReverseItem,
+  getGlobalReviewForReverseItem,
   getIndependentSkillContent,
   getReverseItem,
   getReverseLinkParseJob,
   getReverseStorageStatus,
+  getShotMediaStatesForReverseItem,
+  getSimilarWorksForReverseItem,
   getSkillLearningOverview,
   inspectReferenceLink,
   listIndependentSkills,
+  listLocalPromptDraftsForReverseItem,
   listReverseItems,
   proposeAdaptationForReverseItem,
+  proposeLocalPromptForReverseItem,
   PublishKitOverwriteBlockedError,
   recoverInterruptedLearningTasks,
+  ReferenceImageStaleError,
   rejectAdaptationProposalForReverseItem,
+  rejectLocalPromptDraftForReverseItem,
   remixProjectFromReverseItem,
   restoreOriginalShotsOfReverseItem,
   restoreReverseItemVersion,
@@ -71,14 +81,19 @@ import {
   reverseLabRoot,
   ReverseStorageModeBlockedError,
   rollbackLearnedSkillVersion,
+  runGlobalReviewForReverseItem,
   runReverseStorageIntegrityAudit,
+  runSimilarWorksForReverseItem,
   saveBrowserAuthConfig,
   saveReverseItemAsIndependentSkill,
   setLearnedSkillStatus,
+  ShotGenerationBusyError,
+  ShotLockedForGenerationError,
   startReverseLinkParseJob,
   testGenerateReverseShots,
   testGenerateReverseVideos,
   triggerSkillLearningForReverseItem,
+  updateGlobalReviewIssueForReverseItem,
   updatePublishKitOfReverseItem,
   updateReverseItemDetails,
 } from './server/reverse-lab.ts';
@@ -3154,12 +3169,13 @@ app.get('/api/reverse-lab/media/:id/test_gen/:runId/:file', (req: Request, res: 
       return;
     }
     const root = reverseLabRoot(activeRoot);
-    const abs = path.resolve(root, safeId, 'test_gen', safeRunId, safeFile);
+    const rel = path.join(safeId, 'test_gen', safeRunId, safeFile);
+    const abs = path.resolve(root, rel);
     if (!abs.startsWith(root + path.sep) || !fs.existsSync(abs)) {
       res.status(404).send('Not Found');
       return;
     }
-    res.sendFile(abs);
+    res.sendFile(rel, { root });
   } catch {
     res.status(400).send('Invalid Request');
   }
@@ -3179,7 +3195,8 @@ app.get('/api/reverse-lab/media/:id/video_gen/:runId/:file', (req: Request, res:
       return;
     }
     const root = reverseLabRoot(activeRoot);
-    const abs = path.resolve(root, safeId, 'video_gen', safeRunId, safeFile);
+    const rel = path.join(safeId, 'video_gen', safeRunId, safeFile);
+    const abs = path.resolve(root, rel);
     if (!abs.startsWith(root + path.sep) || !fs.existsSync(abs)) {
       res.status(404).send('Not Found');
       return;
@@ -3210,7 +3227,7 @@ app.get('/api/reverse-lab/media/:id/video_gen/:runId/:file', (req: Request, res:
       fs.createReadStream(abs, { start, end }).pipe(res);
       return;
     }
-    res.sendFile(abs);
+    res.sendFile(rel, { root });
   } catch {
     res.status(400).send('Invalid Request');
   }
@@ -3220,17 +3237,18 @@ app.get('/api/reverse-lab/media/:id/:file', (req: Request, res: Response) => {
   try {
     const safeId = assertSafeReverseId(String(req.params.id || ''));
     const safeFile = path.basename(String(req.params.file || ''));
-    if (!safeFile || safeFile === '.' || safeFile === '..' || safeFile === 'analysis.json') {
+    if (!safeFile || safeFile === '.' || safeFile === '..' || safeFile.startsWith('.') || safeFile === 'analysis.json') {
       res.status(403).send('Forbidden');
       return;
     }
     const root = reverseLabRoot(activeRoot);
-    const abs = path.resolve(root, safeId, safeFile);
+    const rel = path.join(safeId, safeFile);
+    const abs = path.resolve(root, rel);
     if (!abs.startsWith(root + path.sep) || !fs.existsSync(abs)) {
       res.status(404).send('Not Found');
       return;
     }
-    res.sendFile(abs);
+    res.sendFile(rel, { root });
   } catch {
     res.status(400).send('Invalid Request');
   }
@@ -4257,6 +4275,175 @@ app.post('/api/reverse-lab/items/:id/director/chat/clear', (req: Request, res: R
     res.json({ ok: true, workspaceContext });
   } catch (e) {
     res.status(400).json({ error: e instanceof Error ? e.message : '清空当前作品导演对话失败' });
+  }
+});
+
+// ================= 双层 AI 导演：局部提示词 AI / 全局 AI 只读审片 / 同类作品研究 / 镜头一键生图与生视频 =================
+
+app.get('/api/reverse-lab/items/:id/local-prompts/drafts', (req: Request, res: Response) => {
+  try {
+    const drafts = listLocalPromptDraftsForReverseItem(activeRoot, String(req.params.id || ''));
+    res.json({ ok: true, drafts });
+  } catch (e) {
+    res.status(404).json({ error: e instanceof Error ? e.message : '读取局部提示词预览草案失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/local-prompts/propose', async (req: Request, res: Response) => {
+  try {
+    const clipId = String(req.body?.clipId || '').trim();
+    const target = req.body?.target === 'image' ? 'image' : 'video';
+    const instruction = String(req.body?.instruction || '').trim();
+    const out = await proposeLocalPromptForReverseItem(activeRoot, String(req.params.id || ''), {
+      clipId,
+      target,
+      instruction,
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '生成局部提示词预览失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/local-prompts/drafts/:draftId/apply', (req: Request, res: Response) => {
+  try {
+    const out = applyLocalPromptDraftForReverseItem(
+      activeRoot,
+      String(req.params.id || ''),
+      String(req.params.draftId || ''),
+      { allowLockedOverride: Boolean(req.body?.allowLockedOverride) },
+    );
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    if (e instanceof CrossWorkContextError || e instanceof ShotLockedForGenerationError) {
+      res.status(409).json({ error: e.message, code: e.code });
+      return;
+    }
+    res.status(400).json({ error: e instanceof Error ? e.message : '保存局部提示词修改失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/local-prompts/drafts/:draftId/reject', (req: Request, res: Response) => {
+  try {
+    const out = rejectLocalPromptDraftForReverseItem(
+      activeRoot,
+      String(req.params.id || ''),
+      String(req.params.draftId || ''),
+    );
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '取消局部提示词修改失败' });
+  }
+});
+
+app.get('/api/reverse-lab/items/:id/global-review', (req: Request, res: Response) => {
+  try {
+    const review = getGlobalReviewForReverseItem(activeRoot, String(req.params.id || ''));
+    res.json({ ok: true, review });
+  } catch (e) {
+    res.status(404).json({ error: e instanceof Error ? e.message : '读取全局审片结果失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/global-review/run', async (req: Request, res: Response) => {
+  try {
+    const review = await runGlobalReviewForReverseItem(activeRoot, String(req.params.id || ''));
+    res.json({ ok: true, review });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '全局 AI 审片失败' });
+  }
+});
+
+app.patch('/api/reverse-lab/items/:id/global-review/issues/:issueId', (req: Request, res: Response) => {
+  try {
+    const rawStatus = String(req.body?.status || '').trim();
+    const status = rawStatus === 'resolved' || rawStatus === 'ignored' ? rawStatus : 'open';
+    const review = updateGlobalReviewIssueForReverseItem(
+      activeRoot,
+      String(req.params.id || ''),
+      String(req.params.issueId || ''),
+      status,
+    );
+    res.json({ ok: true, review });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '更新审片问题状态失败' });
+  }
+});
+
+app.get('/api/reverse-lab/items/:id/similar-works', (req: Request, res: Response) => {
+  try {
+    const research = getSimilarWorksForReverseItem(activeRoot, String(req.params.id || ''));
+    res.json({ ok: true, research });
+  } catch (e) {
+    res.status(404).json({ error: e instanceof Error ? e.message : '读取同类作品研究失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/similar-works/research', async (req: Request, res: Response) => {
+  try {
+    const referenceUrls = Array.isArray(req.body?.referenceUrls)
+      ? req.body.referenceUrls.map((u: unknown) => String(u || '').trim()).filter(Boolean)
+      : undefined;
+    const research = await runSimilarWorksForReverseItem(activeRoot, String(req.params.id || ''), {
+      referenceUrls,
+      skipAutoDiscovery: Boolean(req.body?.skipAutoDiscovery),
+    });
+    res.json({ ok: true, research });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '抖音同类作品研究失败' });
+  }
+});
+
+app.get('/api/reverse-lab/items/:id/shot-media-states', (req: Request, res: Response) => {
+  try {
+    const states = getShotMediaStatesForReverseItem(activeRoot, String(req.params.id || ''));
+    res.json({ ok: true, states });
+  } catch (e) {
+    res.status(404).json({ error: e instanceof Error ? e.message : '读取镜头素材状态失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/shots/:clipId/generate-image', async (req: Request, res: Response) => {
+  try {
+    const out = await generateSingleShotReferenceImage(
+      activeRoot,
+      String(req.params.id || ''),
+      String(req.params.clipId || ''),
+    );
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    if (e instanceof ShotGenerationBusyError || e instanceof ShotLockedForGenerationError) {
+      res.status(409).json({ error: e.message, code: e.code });
+      return;
+    }
+    res.status(500).json({ error: e instanceof Error ? e.message : '生成镜头参考图失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/shots/:clipId/generate-video', async (req: Request, res: Response) => {
+  try {
+    const resolution =
+      req.body?.resolution === '360p' || req.body?.resolution === '1080p' ? req.body.resolution : '720p';
+    const out = await generateSingleShotVideo(
+      activeRoot,
+      String(req.params.id || ''),
+      String(req.params.clipId || ''),
+      {
+        resolution,
+        allowStaleReference: Boolean(req.body?.allowStaleReference),
+      },
+    );
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    if (
+      e instanceof ShotGenerationBusyError ||
+      e instanceof ShotLockedForGenerationError ||
+      e instanceof ReferenceImageStaleError
+    ) {
+      res.status(409).json({ error: e.message, code: e.code });
+      return;
+    }
+    res.status(500).json({ error: e instanceof Error ? e.message : '生成镜头视频失败' });
   }
 });
 

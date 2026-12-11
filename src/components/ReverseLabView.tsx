@@ -30,6 +30,7 @@ import {
   Maximize2,
   Megaphone,
   Pencil,
+  Play,
   Puzzle,
   RefreshCw,
   RotateCcw,
@@ -49,6 +50,7 @@ import {
 } from 'lucide-react';
 import {
   apiAnalyzeReverseVideo,
+  apiApplyLocalPromptDraft,
   apiApplyReverseShots,
   apiAttachLocalVideoToReverseJob,
   apiAuditReverseConsistency,
@@ -60,34 +62,44 @@ import {
   apiDiagnoseReverseMediaChannels,
   apiDuplicateReverseItem,
   apiGeneratePublishKit,
-  apiGetDirectorReview,
+  apiGenerateSingleShotImage,
+  apiGenerateSingleShotVideo,
+  apiGetGlobalReview,
   apiGetReverseBrowserAuthStatus,
   apiGetReverseLab,
   apiGetReverseLinkJob,
   apiGetReverseStorageIntegrity,
   apiGetReverseStorageStatus,
+  apiGetShotMediaStates,
+  apiListLocalPromptDrafts,
   apiOriginalAdaptReverseItem,
+  apiProposeLocalPrompt,
+  apiRejectLocalPromptDraft,
   apiRemixFromReverse,
   apiRestoreReverseBackupZip,
   apiRestoreReverseShots,
   apiRestoreReverseVersion,
   apiResumeReverseLinkJobWithBrowser,
-  apiRunDirectorReview,
   apiReverseAiAssist,
+  apiRunGlobalReview,
   apiSaveIndependentSkill,
   apiSaveReverseBrowserAuthConfig,
   apiStartReverseLinkJob,
   apiTestGenerateReverseShots,
   apiTestGenerateReverseVideos,
+  apiUpdateGlobalReviewIssue,
   apiUpdatePublishKit,
-  apiUpdateDirectorReviewFinding,
   apiUpdateReverseItem,
   getReverseBackupExportUrl,
   PublishKitOverwriteBlockedClientError,
   ReverseLinkBlockedClientError,
   type BrowserAuthStatusView,
+  type GlobalDirectorReviewReportView,
+  type GlobalReviewIssueView,
   type IndependentSkillView,
   type LinkInspectResultView,
+  type LocalPromptEditDraftView,
+  type LocalPromptTargetView,
   type MediaChannelDiagnosticReportView,
   type ReverseAcquisitionStageView,
   type ReverseChatMessageView,
@@ -100,17 +112,12 @@ import {
   type ReverseRemixIdeaView,
   type ReverseShotItemView,
   type ReverseShotPatchView,
-  type ReviewFindingView,
-  type ReviewReportView,
-  type ReviewSeverityView,
   type ReverseStorageIntegrityReportView,
   type ReverseStorageStatusView,
-  type ReverseTestGenerationRunView,
-  type ReverseVideoGenerationRunView,
+  type ReviewIssueStatusView,
+  type SingleShotMediaStateView,
 } from '../api.ts';
 import ReverseDirectorPanel from './ReverseDirectorPanel.tsx';
-import LocalShotDirector from './LocalShotDirector.tsx';
-import ReviewFindingCard from './ReviewFindingCard.tsx';
 import {
   assessShotFrame,
   parseShotStartSec,
@@ -779,8 +786,6 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
   const [auditingConsistency, setAuditingConsistency] = useState(false);
   const [testGenerating, setTestGenerating] = useState(false);
   const [videoGenerating, setVideoGenerating] = useState(false);
-  // 单镜头一键生成：防止重复提交 / 镜头串位（按作品 + 镜头键隔离）
-  const [shotJobBusy, setShotJobBusy] = useState<Record<string, { stage: 'image' | 'video' }>>({});
   const [channelDiag, setChannelDiag] = useState<MediaChannelDiagnosticReportView | null>(null);
   const [diagnosingChannels, setDiagnosingChannels] = useState(false);
   const [testGenChainRef, setTestGenChainRef] = useState(true);
@@ -789,18 +794,38 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
   const [adaptSetting, setAdaptSetting] = useState('');
   const [adaptConflict, setAdaptConflict] = useState('');
   const [adaptEndingHint, setAdaptEndingHint] = useState('');
-  const [lightboxImage, setLightboxImage] = useState<{ src: string; caption: string; kind?: 'image' | 'video' } | null>(null);
-  // 镜头缩略图悬停放大预览：Portal 到 body 的 fixed 定位浮层，避免被卡片 overflow-hidden 裁剪
-  const [hoverPreview, setHoverPreview] = useState<null | {
-    key: string;
-    cx: number;
-    anchorY: number;
-    above: boolean;
-  }>(null);
+  const [lightboxImage, setLightboxImage] = useState<{
+    src: string;
+    caption: string;
+    kind?: 'image' | 'video';
+    staleNote?: string;
+    historyCount?: number;
+  } | null>(null);
 
-  // 字幕卡镜头的原片帧有效性（valid / black / unknown）：仅对 editor_title_card 且无已生成视频/参考图的镜头做评估，
-  // 把语义分类与实际画面可用性分离；评估结果只决定是否回退到原片帧缩略图，不改动任何作品数据。
+  // 字幕卡镜头的原片帧有效性（valid / black / unknown）：语义分类不等于画面可用，仅用于选择缩略图来源。
   const [frameValidity, setFrameValidity] = useState<Record<string, FrameValidity>>({});
+
+  // 双层 AI 导演（全局审片 + 局部提示词 AI）与镜头卡片一键生成/悬停预览状态
+  const [globalReview, setGlobalReview] = useState<GlobalDirectorReviewReportView | null>(null);
+  const [runningGlobalReview, setRunningGlobalReview] = useState(false);
+  const [shotMediaStates, setShotMediaStates] = useState<Record<string, SingleShotMediaStateView>>({});
+  const [shotGenInFlight, setShotGenInFlight] = useState<Record<string, 'image' | 'video'>>({});
+  const shotGenInFlightRef = useRef<Set<string>>(new Set());
+  const [shotGenNotice, setShotGenNotice] = useState<Record<string, { tone: 'warn' | 'error' | 'ok'; text: string }>>({});
+  const [localDrafts, setLocalDrafts] = useState<LocalPromptEditDraftView[]>([]);
+  const [openLocalAiBox, setOpenLocalAiBox] = useState<{ clipId: string; target: LocalPromptTargetView } | null>(null);
+  const [localAiInput, setLocalAiInput] = useState('');
+  const [localAiProposing, setLocalAiProposing] = useState(false);
+  const [localAiApplyingId, setLocalAiApplyingId] = useState('');
+  const [expandedIssueDrawerShots, setExpandedIssueDrawerShots] = useState<Record<string, boolean>>({});
+  const [hoverPreview, setHoverPreview] = useState<{
+    kind: 'image' | 'video';
+    src: string;
+    caption: string;
+    staleNote?: string;
+    top: number;
+    left: number;
+  } | null>(null);
 
   // 专业底料区中的高级建剧与技能折叠区（保留已有能力不删除）
   const [showAdvancedRemix, setShowAdvancedRemix] = useState(false);
@@ -830,11 +855,6 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
   const [pendingSummary, setPendingSummary] = useState('');
   const [pendingScope, setPendingScope] = useState('');
   const [advisorDraftRemix, setAdvisorDraftRemix] = useState<ReverseRemixIdeaView | null>(null);
-
-  // 全局 AI 导演审片（只读）：报告独立于正式创作数据，按作品隔离
-  const [reviewReport, setReviewReport] = useState<ReviewReportView | null>(null);
-  const [reviewBusy, setReviewBusy] = useState(false);
-  const [reviewOpenFindingId, setReviewOpenFindingId] = useState<string>('');
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -966,7 +986,7 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
   const modifiedSet = new Set(activeItem?.aiModifiedShotIds || []);
   const confirmedSet = new Set(activeItem?.confirmedShotIds || []);
 
-  // 对字幕卡镜头做原片帧有效性评估：语义分类不等于画面不可用；已有已生成视频/参考图的镜头优先走那条链路，无需评估。
+  // 对字幕卡镜头做原片帧有效性评估：已有视频/参考图的镜头优先走生成链路，无需回退原片帧。
   useEffect(() => {
     setFrameValidity({});
     if (!activeItem?.videoRel) return;
@@ -976,9 +996,9 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
 
     activeItem.shots.forEach((shot, idx) => {
       const shotKey = shot.clipId || shot.shotId || `SHOT_${idx + 1}`;
-      const isBlackCard = shot.generationMode === 'editor_title_card';
-      if (!isBlackCard) return;
-      if (findLatestVerifiedVideo(activeItem, shotKey) || findLatestRefShot(activeItem, shotKey)) return;
+      if (shot.generationMode !== 'editor_title_card') return;
+      const mediaState = shotMediaStates[shotKey];
+      if (mediaState?.hasVerifiedVideo || mediaState?.hasReferenceImage) return;
       const seekSec = parseShotStartSec(shot.timeRange, durationSec, idx);
       void assessShotFrame(videoUrl, seekSec).then((result) => {
         if (cancelled) return;
@@ -989,16 +1009,13 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
     return () => {
       cancelled = true;
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [activeItem?.id, activeItem?.videoRel]);
+  }, [activeItem?.id, activeItem?.videoRel, shotMediaStates]);
 
   // 严格作品隔离：切换作品时，同步加载该作品的持久化聊天记录与草稿，彻底清空上一部作品的未应用补丁！
   useEffect(() => {
     if (!activeItem) {
       setAdvisorMessages([]);
       setPublishDraft(null);
-      setReviewReport(null);
-      setReviewOpenFindingId('');
       return;
     }
     const savedHistory = activeItem.chatHistory && activeItem.chatHistory.length > 0
@@ -1016,17 +1033,12 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
     setEditingShotIdx(null);
     setShotDraft(null);
     setExpandedShotKeys({});
-    setShotJobBusy({});
     setShowFullOverviewAnalysis(false);
     setActiveQualityTool('none');
     setVersionsOpen(false);
     setAiIdeas([]);
     setPublishOverwriteConfirm(false);
     setPublishDraft(activeItem.publishKit ? JSON.parse(JSON.stringify(activeItem.publishKit)) : null);
-    // 审片状态按作品隔离：清空上一部作品的标记/展开态，并加载本作品持久化结果
-    setReviewReport(null);
-    setReviewOpenFindingId('');
-    void loadDirectorReview(activeItem.id);
 
     if (activeItem.linkedSkillSlug) {
       setRemixSkillSlug(activeItem.linkedSkillSlug);
@@ -1050,20 +1062,41 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
     }
   }, [advisorMessages, advisorOpen]);
 
-  // 滚动 / 缩放 / 切换作品时收起悬停浮层，避免固定定位坐标与缩略图脱节
-  useEffect(() => {
-    const clear = () => setHoverPreview(null);
-    window.addEventListener('resize', clear);
-    window.addEventListener('scroll', clear, true);
-    return () => {
-      window.removeEventListener('resize', clear);
-      window.removeEventListener('scroll', clear, true);
-    };
+  const refreshDualDirectorState = useCallback(async (itemId: string) => {
+    if (!itemId) return;
+    try {
+      const [revRes, mediaRes, draftsRes] = await Promise.all([
+        apiGetGlobalReview(itemId).catch(() => ({ ok: false, review: null })),
+        apiGetShotMediaStates(itemId).catch(() => ({ ok: false, states: {} })),
+        apiListLocalPromptDrafts(itemId).catch(() => ({ ok: false, drafts: [] })),
+      ]);
+      setGlobalReview(revRes.review || null);
+      setShotMediaStates(mediaRes.states || {});
+      setLocalDrafts(draftsRes.drafts || []);
+    } catch {
+      // non-fatal
+    }
   }, []);
 
   useEffect(() => {
+    setGlobalReview(null);
+    setShotMediaStates({});
+    setShotGenNotice({});
+    setLocalDrafts([]);
+    setOpenLocalAiBox(null);
+    setLocalAiInput('');
+    setExpandedIssueDrawerShots({});
     setHoverPreview(null);
-  }, [selectedId]);
+    if (activeItem?.id) {
+      void refreshDualDirectorState(activeItem.id);
+    }
+  }, [activeItem?.id, refreshDualDirectorState]);
+
+  useEffect(() => {
+    if (activeItem?.id) {
+      void refreshDualDirectorState(activeItem.id);
+    }
+  }, [activeItem?.currentVersionNumber, activeItem?.updatedAt, activeItem?.id, refreshDualDirectorState]);
 
   function replaceActiveItemInList(updated: ReverseLabItemView) {
     setItems((prev) => {
@@ -1073,54 +1106,194 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
     });
   }
 
-  // 读取当前作品持久化的审片结果（只读 sidecar）
-  async function loadDirectorReview(itemId: string) {
-    if (!itemId) {
-      setReviewReport(null);
-      return;
-    }
+  async function handleRunGlobalReview() {
+    if (!activeItem || runningGlobalReview) return;
+    setRunningGlobalReview(true);
     try {
-      const res = await apiGetDirectorReview(itemId);
-      setReviewReport(res.report);
-    } catch {
-      setReviewReport(null);
-    }
-  }
-
-  // 触发全局审片：只读分析，不修改任何正式提示词/版本/锁定/素材
-  async function runDirectorReview() {
-    if (!activeItem || reviewBusy) return;
-    setReviewBusy(true);
-    try {
-      const res = await apiRunDirectorReview(activeItem.id);
-      setReviewReport(res.report);
-      const open = res.report.openCount;
-      onNotify(open > 0 ? `全局审片完成：发现 ${open} 个待关注问题` : '全局审片完成，未发现明显问题');
+      const res = await apiRunGlobalReview(activeItem.id);
+      setGlobalReview(res.review);
+      const openCount = (res.review.issues || []).filter((i) => i.status === 'open').length;
+      onNotify(`全局审片完成：共标记 ${openCount} 项待留意点（只读审片，未改动任何正式提示词）`);
     } catch (e) {
       onNotify(e instanceof Error ? e.message : '全局审片失败');
     } finally {
-      setReviewBusy(false);
+      setRunningGlobalReview(false);
     }
   }
 
-  async function handleReviewFindingStatus(findingId: string, status: 'resolved_by_user' | 'ignored') {
+  async function handleUpdateGlobalReviewIssue(issueId: string, status: ReviewIssueStatusView) {
     if (!activeItem) return;
     try {
-      const res = await apiUpdateDirectorReviewFinding(activeItem.id, findingId, status);
-      setReviewReport(res.report);
+      const res = await apiUpdateGlobalReviewIssue(activeItem.id, issueId, status);
+      setGlobalReview(res.review);
+      onNotify(status === 'resolved' ? '已标记该问题为已处理' : status === 'ignored' ? '已忽略该提醒（不阻止生成）' : '已重新打开该问题');
     } catch (e) {
-      onNotify(e instanceof Error ? e.message : '更新问题状态失败');
+      onNotify(e instanceof Error ? e.message : '更新审片标记失败');
     }
   }
 
-  // 从助手面板问题列表定位到对应镜头：展开卡片并滚动到镜头
-  function focusShotByKey(shotKey: string) {
-    if (!shotKey) return;
-    setExpandedShotKeys((prev) => ({ ...prev, [shotKey]: true }));
-    requestAnimationFrame(() => {
-      const el = document.querySelector(`[data-testid="shot-card-${shotKey}"]`);
+  function handleJumpToShot(clipId: string, promptTarget?: LocalPromptTargetView) {
+    setDetailTab('shots');
+    setExpandedShotKeys((prev) => ({ ...prev, [clipId]: true }));
+    if (promptTarget) {
+      setOpenLocalAiBox({ clipId, target: promptTarget });
+      setLocalAiInput('');
+      if (promptTarget === 'image') {
+        setExpandedImagePromptKeys((prev) => ({ ...prev, [clipId]: true }));
+      }
+    }
+    window.setTimeout(() => {
+      const el = document.querySelector(`[data-testid="shot-card-${clipId}"]`);
       el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+  }
+
+  async function handleProposeLocalPrompt(clipId: string, target: LocalPromptTargetView) {
+    if (!activeItem || localAiProposing || !localAiInput.trim()) return;
+    setLocalAiProposing(true);
+    try {
+      const res = await apiProposeLocalPrompt(activeItem.id, {
+        clipId,
+        target,
+        instruction: localAiInput.trim(),
+      });
+      setLocalDrafts((prev) => [
+        res.draft,
+        ...prev.filter((d) => !(d.clipId === clipId && d.target === target && d.status === 'pending')),
+      ]);
+      onNotify(`已生成 ${clipId} 的${target === 'video' ? '动态视频' : '静态首帧图片'}修改预览，请核对后再确认保存`);
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : '生成局部提示词预览失败');
+    } finally {
+      setLocalAiProposing(false);
+    }
+  }
+
+  async function handleApplyLocalPromptDraft(draft: LocalPromptEditDraftView) {
+    if (!activeItem || localAiApplyingId) return;
+    setLocalAiApplyingId(draft.draftId);
+    try {
+      const res = await apiApplyLocalPromptDraft(activeItem.id, draft.draftId);
+      replaceActiveItemInList(res.item);
+      setLocalDrafts((prev) => prev.map((d) => (d.draftId === draft.draftId ? res.draft : d)));
+      setLocalAiInput('');
+      setOpenLocalAiBox(null);
+      await refreshDualDirectorState(activeItem.id);
+      onNotify(
+        `已保存 ${draft.clipId} 的${draft.target === 'video' ? '动态视频提示词' : '静态首帧图片提示词'}（已存 v${res.item.currentVersionNumber}，其余镜头未动）`,
+      );
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : '保存局部提示词失败');
+    } finally {
+      setLocalAiApplyingId('');
+    }
+  }
+
+  async function handleRejectLocalPromptDraft(draft: LocalPromptEditDraftView) {
+    if (!activeItem) return;
+    try {
+      const res = await apiRejectLocalPromptDraft(activeItem.id, draft.draftId);
+      setLocalDrafts((prev) => prev.map((d) => (d.draftId === draft.draftId ? res.draft : d)));
+      onNotify('已取消本次局部提示词修改，原文未改动');
+    } catch (e) {
+      onNotify(e instanceof Error ? e.message : '取消修改失败');
+    }
+  }
+
+  async function handleUnifiedShotGenerate(shotKey: string, isConfirmed: boolean) {
+    if (!activeItem) return;
+    if (isConfirmed) {
+      onNotify(`镜头 ${shotKey} 已锁定，请先解锁后再生成参考图或视频`);
+      return;
+    }
+    const lockId = `${activeItem.id}::${shotKey}`;
+    if (shotGenInFlightRef.current.has(lockId)) return;
+
+    const st = shotMediaStates[shotKey];
+    const shouldGenerateImage = !st?.hasReferenceImage || st.referenceImageIsStale;
+    const stage: 'image' | 'video' = shouldGenerateImage ? 'image' : 'video';
+
+    shotGenInFlightRef.current.add(lockId);
+    setShotGenInFlight((prev) => ({ ...prev, [shotKey]: stage }));
+    setShotGenNotice((prev) => {
+      const next = { ...prev };
+      delete next[shotKey];
+      return next;
     });
+
+    try {
+      if (stage === 'image') {
+        const res = await apiGenerateSingleShotImage(activeItem.id, shotKey);
+        replaceActiveItemInList(res.item);
+        setShotMediaStates(res.mediaStates || {});
+        if (res.shotResult?.status === 'succeeded') {
+          setShotGenNotice((prev) => ({
+            ...prev,
+            [shotKey]: { tone: 'ok', text: '参考图已生成并绑定，现在可一键「生成视频」。' },
+          }));
+          onNotify(`镜头 ${shotKey} 参考图生成成功`);
+        } else {
+          const msg = res.shotResult?.error || '真实生图通道暂不可用（BLOCKED），未伪造结果';
+          setShotGenNotice((prev) => ({
+            ...prev,
+            [shotKey]: { tone: 'warn', text: `生图受限：${msg}` },
+          }));
+          onNotify(`镜头 ${shotKey} 生图未完成：${msg}`);
+        }
+      } else {
+        const res = await apiGenerateSingleShotVideo(activeItem.id, shotKey, { resolution: '720p' });
+        replaceActiveItemInList(res.item);
+        setShotMediaStates(res.mediaStates || {});
+        if (res.shotResult?.status === 'verified') {
+          setShotGenNotice((prev) => ({
+            ...prev,
+            [shotKey]: { tone: 'ok', text: '真实视频生成并通过解码校验，点击左侧缩略图可播放。' },
+          }));
+          onNotify(`镜头 ${shotKey} 视频生成成功`);
+        } else {
+          const msg = res.shotResult?.error || '真实视频通道暂不可用（BLOCKED），已保留当前参考图';
+          setShotGenNotice((prev) => ({
+            ...prev,
+            [shotKey]: { tone: 'warn', text: `生视频受限（已保留参考图）：${msg}` },
+          }));
+          onNotify(`镜头 ${shotKey} 视频未完成：${msg}`);
+        }
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : '生成失败';
+      setShotGenNotice((prev) => ({
+        ...prev,
+        [shotKey]: { tone: 'error', text: msg },
+      }));
+      onNotify(msg);
+    } finally {
+      shotGenInFlightRef.current.delete(lockId);
+      setShotGenInFlight((prev) => {
+        const next = { ...prev };
+        delete next[shotKey];
+        return next;
+      });
+    }
+  }
+
+  function handleThumbMouseEnter(
+    e: React.MouseEvent<HTMLElement>,
+    data: { kind: 'image' | 'video'; src: string; caption: string; staleNote?: string },
+  ) {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const previewW = 360;
+    const previewH = 260;
+    const vw = window.innerWidth;
+    const vh = window.innerHeight;
+    // 锚定在缩略图左缘，上下智能避让视口边界，绝不挤压卡片布局且绝不遮挡右侧操作按钮区
+    const left = Math.max(12, Math.min(rect.left, vw - previewW - 16));
+    const preferBelow = rect.bottom + previewH + 16 <= vh;
+    const top = preferBelow ? rect.bottom + 8 : Math.max(12, rect.top - previewH - 8);
+    setHoverPreview({ ...data, top, left });
+  }
+
+  function handleThumbMouseLeave() {
+    setHoverPreview(null);
   }
 
   function copyWithFeedback(key: string, text: string, label: string) {
@@ -1525,147 +1698,6 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
       onNotify(e instanceof Error ? e.message : '通道诊断失败');
     } finally {
       setDiagnosingChannels(false);
-    }
-  }
-
-  // ---- 单镜头一键生成：参考图 → 视频（两阶段同一按钮）----
-
-  /** 归一化静态图提示词，仅用于有效性比对；去除空白差异。 */
-  function normalizePromptText(text: string | undefined): string {
-    return (text || '').replace(/\s+/g, ' ').trim();
-  }
-
-  /** 取当前作品某镜头最近一次成功参考图（跨批次按时间倒序）。 */
-  function findLatestRefShot(
-    item: ReverseLabItemView,
-    shotKey: string,
-  ): ReverseTestGenerationRunView['shots'][number] | undefined {
-    const runs = item.testGenerationRuns || [];
-    for (const run of runs) {
-      const hit = (run.shots || []).find(
-        (gs) => (gs.clipId || gs.shotId) === shotKey && gs.status === 'succeeded' && gs.imageRel,
-      );
-      if (hit) return hit;
-    }
-    return undefined;
-  }
-
-  /** 取当前作品某镜头最近一次通过校验的视频。 */
-  function findLatestVerifiedVideo(
-    item: ReverseLabItemView,
-    shotKey: string,
-  ): ReverseVideoGenerationRunView['shots'][number] | undefined {
-    const runs = item.videoGenerationRuns || [];
-    for (const run of runs) {
-      const hit = (run.shots || []).find(
-        (vs) => (vs.clipId || vs.shotId) === shotKey && vs.status === 'verified' && vs.videoRel,
-      );
-      if (hit) return hit;
-    }
-    return undefined;
-  }
-
-  /** 取当前作品某镜头最近一条生图记录（成功 / 受限 / 失败，用于按钮状态与重试）。 */
-  function findLatestImageShot(
-    item: ReverseLabItemView,
-    shotKey: string,
-  ): ReverseTestGenerationRunView['shots'][number] | undefined {
-    const runs = item.testGenerationRuns || [];
-    for (const run of runs) {
-      const hit = (run.shots || []).find((gs) => (gs.clipId || gs.shotId) === shotKey);
-      if (hit) return hit;
-    }
-    return undefined;
-  }
-
-  /** 取当前作品某镜头最近一条生视频记录。 */
-  function findLatestVideoShot(
-    item: ReverseLabItemView,
-    shotKey: string,
-  ): ReverseVideoGenerationRunView['shots'][number] | undefined {
-    const runs = item.videoGenerationRuns || [];
-    for (const run of runs) {
-      const hit = (run.shots || []).find((vs) => (vs.clipId || vs.shotId) === shotKey);
-      if (hit) return hit;
-    }
-    return undefined;
-  }
-
-  /**
-   * 参考图是否仍对应当前静态图提示词：
-   * 仅比对 imagePrompt 快照；动态视频提示词（videoPrompt / copyReadyPrompt）变化不判失效。
-   */
-  function isRefShotStale(
-    item: ReverseLabItemView,
-    shot: ReverseShotItemView,
-    shotKey: string,
-  ): { stale: boolean; reason: string } {
-    const ref = findLatestRefShot(item, shotKey);
-    if (!ref) return { stale: false, reason: '' };
-    const current = normalizePromptText(shot.imagePrompt || shot.sceneDescription || shot.videoPrompt);
-    const snapshot = normalizePromptText(ref.imagePromptSnapshot);
-    if (!snapshot) {
-      // 旧批次未留存快照：不擅自判定失效，也不冒充最新
-      return { stale: false, reason: '旧批次未留存提示词快照' };
-    }
-    if (snapshot === current) return { stale: false, reason: '' };
-    return { stale: true, reason: '静态图提示词已修改，旧参考图可能过期' };
-  }
-
-  function shotJobKey(itemId: string, shotKey: string): string {
-    return `${itemId}::${shotKey}`;
-  }
-
-  async function handleSingleShotGenerate(shot: ReverseShotItemView, shotKey: string) {
-    if (!activeItem) return;
-    const jobKey = shotJobKey(activeItem.id, shotKey);
-    if (shotJobBusy[jobKey]) return; // 防重复提交
-
-    const refShot = findLatestRefShot(activeItem, shotKey);
-    const videoShot = findLatestVerifiedVideo(activeItem, shotKey);
-    const stage: 'image' | 'video' = refShot ? 'video' : 'image';
-
-    setShotJobBusy((prev) => ({ ...prev, [jobKey]: { stage } }));
-    try {
-      if (stage === 'image') {
-        const res = await apiTestGenerateReverseShots(activeItem.id, {
-          clipIds: [shotKey],
-          chainReference: false,
-        });
-        replaceActiveItemInList(res.item);
-        const shotRes = res.run.shots.find(
-          (gs) => (gs.clipId || gs.shotId) === shotKey,
-        );
-        if (shotRes?.status === 'succeeded' && shotRes.imageRel) {
-          onNotify(`${shotKey} 参考图已生成，可继续生成视频`);
-        } else if (shotRes?.status === 'blocked') {
-          onNotify(`${shotKey} 生图通道受限（BLOCKED：${shotRes.error || shotRes.errorCategory || '配额/配置不足'}），未伪造图片`);
-        } else {
-          onNotify(`${shotKey} 参考图生成失败：${shotRes?.error || '真实通道返回失败'}，原有素材未丢失`);
-        }
-      } else {
-        const res = await apiTestGenerateReverseVideos(activeItem.id, {
-          clipIds: [shotKey],
-          resolution: '720p',
-        });
-        replaceActiveItemInList(res.item);
-        const shotRes = res.run.shots.find((vs) => (vs.clipId || vs.shotId) === shotKey);
-        if (shotRes?.status === 'verified' && shotRes.videoRel) {
-          onNotify(`${shotKey} 视频已生成并通过解码校验`);
-        } else if (shotRes?.status === 'blocked') {
-          onNotify(`${shotKey} 视频通道受限（BLOCKED：${shotRes.error || shotRes.errorCategory || '配额/配置不足'}），未伪造视频，已有参考图保留`);
-        } else {
-          onNotify(`${shotKey} 视频生成失败：${shotRes?.error || '真实通道未通过校验'}，参考图未被删除`);
-        }
-      }
-    } catch (e) {
-      onNotify(e instanceof Error ? e.message : `${shotKey} 生成失败`);
-    } finally {
-      setShotJobBusy((prev) => {
-        const next = { ...prev };
-        delete next[jobKey];
-        return next;
-      });
     }
   }
 
@@ -2682,11 +2714,16 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
               {/* 页签 1（默认首屏）：可直接用于生产的六段式方案 */}
               {detailTab === 'shots' && (
                 <div className="p-4 sm:p-5 space-y-4">
-                  {/* AI 改编导演（原作品深度理解 + 独立作品上下文 + 修改前 Diff 预览 + 轻量全局技能学习状态） */}
+                  {/* 全局 AI 创作助手（导演改稿 + 全局只读审片 + 抖音同类作品研究 + 轻量全局技能状态） */}
                   <ReverseDirectorPanel
                     activeItem={activeItem}
                     onItemUpdated={replaceActiveItemInList}
                     onNotify={onNotify}
+                    globalReview={globalReview}
+                    runningGlobalReview={runningGlobalReview}
+                    onRunGlobalReview={handleRunGlobalReview}
+                    onUpdateReviewIssue={handleUpdateGlobalReviewIssue}
+                    onJumpToShot={handleJumpToShot}
                   />
 
                   {/* 完整分析报告与质检工具条（默认收起，保持页面清爽，点击随时展开） */}
@@ -3224,50 +3261,121 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                       const sceneName = shotLink?.sceneId
                         ? activeItem.directorGraph?.scenes?.find((sc) => sc.sceneId === shotLink.sceneId)?.name || ''
                         : '';
-                      const latestGenShot = findLatestRefShot(activeItem, shotKey);
-                      const latestVideoShot = findLatestVerifiedVideo(activeItem, shotKey);
-                      const latestImageRecord = findLatestImageShot(activeItem, shotKey);
-                      const latestVideoRecord = findLatestVideoShot(activeItem, shotKey);
-                      const staleness = isRefShotStale(activeItem, s, shotKey);
-                      const jobKey = shotJobKey(activeItem.id, shotKey);
-                      const busyJob = shotJobBusy[jobKey];
-                      // 本镜头关联的未闭环审片问题（open 状态；stale/已处理/忽略不标红）
-                      const shotFindings = (reviewReport?.findings || []).filter(
-                        (f) => f.status === 'open' && f.shotIds.includes(shotKey),
+                      const mediaState = shotMediaStates[shotKey];
+                      const inFlightStage = shotGenInFlight[shotKey] || mediaState?.busyStage || null;
+                      const shotOpenIssues: GlobalReviewIssueView[] = (globalReview?.issues || []).filter(
+                        (iss) => iss.clipId === shotKey && iss.status === 'open',
                       );
-                      const shotWorstSeverity: ReviewSeverityView | null = shotFindings.some((f) => f.severity === 'critical')
-                        ? 'critical'
-                        : shotFindings.some((f) => f.severity === 'warning')
-                          ? 'warning'
-                          : shotFindings.length > 0
-                            ? 'notice'
+                      const shotAllIssues: GlobalReviewIssueView[] = (globalReview?.issues || []).filter(
+                        (iss) => iss.clipId === shotKey,
+                      );
+                      const highestSeverity = shotOpenIssues.some((i) => i.severity === 'red')
+                        ? 'red'
+                        : shotOpenIssues.some((i) => i.severity === 'orange')
+                          ? 'orange'
+                          : shotOpenIssues.length > 0
+                            ? 'yellow'
                             : null;
-                      // 统一媒体预览优先级：已校验视频 → 成功参考图 → 原视频抽帧 → 占位
-                      // 帧有效性：字幕卡是语义分类，不直接等于画面不可用；有效画面才回退原片帧，黑屏占位，无法确定降级预览。
-                      const frameState = frameValidity[shotKey];
-                      const needsFrameCheck = isBlackCard && Boolean(activeItem.videoRel);
-                      const mediaKind: 'video' | 'image' | 'source-video' | 'empty' | 'unknown' = latestVideoShot
-                        ? 'video'
-                        : latestGenShot
-                          ? 'image'
-                          : !needsFrameCheck
-                            ? activeItem.videoRel
-                              ? 'source-video'
-                              : 'empty'
-                            : frameState === 'valid'
-                              ? 'source-video'
-                              : frameState === 'black'
-                                ? 'empty'
-                                : 'unknown';
-                      const parseStartSec = (range?: string): number =>
-                        parseShotStartSec(range, activeItem.probe?.duration ?? Number.POSITIVE_INFINITY, idx);
+                      const anyOpenIssueStale = shotOpenIssues.some((i) => i.isStale);
+                      const issueDrawerOpen = Boolean(expandedIssueDrawerShots[shotKey]);
+
+                      const latestGenShot = activeItem.testGenerationRuns?.[0]?.shots?.find(
+                        (gs) => (gs.clipId || gs.shotId) === shotKey && gs.status === 'succeeded' && gs.imageRel,
+                      );
+                      const refImageRel = mediaState?.referenceImageRel || latestGenShot?.imageRel || '';
+                      const hasValidRefImage = Boolean(mediaState?.hasReferenceImage && !mediaState.referenceImageIsStale);
+                      const hasStaleRefImage = Boolean(mediaState?.hasReferenceImage && mediaState.referenceImageIsStale);
+                      const hasVideo = Boolean(mediaState?.hasVerifiedVideo && mediaState.videoRel);
+
+                      const parseStartSec = (range?: string): number => {
+                        if (!range) return Math.max(0.4, idx * 4);
+                        const m = range.match(/(\d+):(\d+(?:\.\d+)?)/);
+                        if (m) return Number(m[1]) * 60 + Number(m[2]) + 0.4;
+                        const sMatch = range.match(/(\d+(?:\.\d+)?)/);
+                        if (sMatch) return Number(sMatch[1]) + 0.4;
+                        return Math.max(0.4, idx * 4);
+                      };
+
+                      // 统一预览媒资优先级：1. 已生成视频 2. 已生成参考图 3. 原视频对应帧 4. 空占位（空占位绝不触发悬停放大）
+                      const previewMedia: {
+                        kind: 'image' | 'video';
+                        src: string;
+                        caption: string;
+                        staleNote?: string;
+                        historyCount?: number;
+                      } | null = hasVideo && mediaState?.videoRel
+                        ? {
+                            kind: 'video',
+                            src: `/api/reverse-lab/media/${mediaState.videoRel}`,
+                            caption: `${shotKey} · 生成视频预览`,
+                            historyCount: mediaState.referenceImageHistoryCount,
+                          }
+                        : refImageRel
+                          ? {
+                              kind: 'image',
+                              src: `/api/reverse-lab/media/${refImageRel}`,
+                              caption: `${shotKey} · 静态首帧参考图`,
+                              staleNote: hasStaleRefImage ? '静态提示词已修改，旧参考图可能过期，建议重绘' : undefined,
+                              historyCount: mediaState?.referenceImageHistoryCount,
+                            }
+                          : activeItem.videoRel && (!isBlackCard || frameValidity[shotKey] === 'valid')
+                            ? {
+                                kind: 'video',
+                                src: `/api/reverse-lab/media/${activeItem.videoRel}#t=${parseStartSec(s.timeRange)}`,
+                                caption: `${shotKey} · 原片参考片段（${s.timeRange || `第 ${idx + 1} 段`}）`,
+                              }
+                            : null;
+
+                      // 统一单按钮文案与样式（同一时刻只显示一个生成按钮，绝不并排两个）
+                      const genBtnLabel =
+                        inFlightStage === 'image'
+                          ? '生图中…'
+                          : inFlightStage === 'video'
+                            ? '生视频中…'
+                            : hasStaleRefImage
+                              ? '重绘参考图'
+                              : hasVideo
+                                ? '重生成视频'
+                                : hasValidRefImage
+                                  ? mediaState?.latestVideoStatus === 'failed' || mediaState?.latestVideoStatus === 'blocked'
+                                    ? '重试生视频'
+                                    : '生成视频'
+                                  : mediaState?.latestImageStatus === 'failed' || mediaState?.latestImageStatus === 'blocked'
+                                    ? '重试生图'
+                                    : '生成参考图';
+
+                      const inlineMediaFeedback =
+                        shotGenNotice[shotKey] ||
+                        (hasStaleRefImage
+                          ? {
+                              tone: 'warn' as const,
+                              text: '静态图片提示词已更新，旧参考图已标为过期（历史版本已保留），请点击「重绘参考图」。',
+                            }
+                          : mediaState?.latestVideoError && hasValidRefImage
+                            ? {
+                                tone: 'warn' as const,
+                                text: `上次生视频未完成（已保留参考图）：${mediaState.latestVideoError}`,
+                              }
+                            : mediaState?.latestImageError && !mediaState?.hasReferenceImage
+                              ? {
+                                  tone: 'warn' as const,
+                                  text: `上次生图受限：${mediaState.latestImageError}`,
+                                }
+                              : null);
+
                       const statusText = isConfirmed
                         ? '已确认锁定'
-                        : isModified
-                          ? 'AI 已更新'
-                          : isBlackCard
-                            ? '剪辑字幕卡'
-                            : '待生产';
+                        : hasVideo
+                          ? '已生成视频'
+                          : hasStaleRefImage
+                            ? '参考图已过期'
+                            : hasValidRefImage
+                              ? '参考图就绪'
+                              : isModified
+                                ? 'AI 已更新'
+                                : isBlackCard
+                                  ? '剪辑字幕卡'
+                                  : '待生产';
 
                       return (
                         <div
@@ -3276,158 +3384,106 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                           className={`rounded-xl border transition-colors ${
                             isConfirmed
                               ? 'border-emerald-500/45 bg-emerald-500/[0.04]'
-                              : isModified
-                                ? 'border-cyan-500/50 bg-cyan-500/[0.05]'
-                                : 'border-zinc-800/90 bg-[#10121B]/90'
+                              : highestSeverity === 'red'
+                                ? 'border-rose-500/50 bg-rose-500/[0.03]'
+                                : isModified
+                                  ? 'border-cyan-500/50 bg-cyan-500/[0.05]'
+                                  : 'border-zinc-800/90 bg-[#10121B]/90'
                           }`}
                         >
-                          {/* 默认精简行：缩略图 + 编号时间 + 一句话画面 + 人物/场景 + 状态 + 核心操作 */}
+                          {/* 默认精简行：统一缩略图预览位 + 编号时间 + 问题标记 + 一句话画面 + 人物/场景 + 固定操作区（含单按钮生成入口） */}
                           <div className="p-4 flex flex-col sm:flex-row items-start gap-4">
-                            {/* 画面缩略图（统一媒体预览区：参考图 / 视频缩略图 / 原视频抽帧 / 占位；悬停或点击放大） */}
-                            <div className="relative shrink-0 group/thumb">
-                              <button
-                                type="button"
-                                onClick={() =>
+                            {/* 左侧统一素材预览位（悬停平滑放大，点击/触摸打开完整预览弹层；空占位不触发悬停放大） */}
+                            <button
+                              type="button"
+                              data-testid={`shot-thumb-${shotKey}`}
+                              onMouseEnter={(e) => {
+                                if (!previewMedia) return;
+                                // 对生成视频若有静态预览帧，悬停用图片展示更顺滑，点击仍播放完整视频
+                                const hoverSrc =
+                                  hasVideo && mediaState?.videoPreviewFrameRel
+                                    ? `/api/reverse-lab/media/${mediaState.videoPreviewFrameRel}`
+                                    : previewMedia.src;
+                                const hoverKind =
+                                  hasVideo && mediaState?.videoPreviewFrameRel ? 'image' : previewMedia.kind;
+                                handleThumbMouseEnter(e, {
+                                  kind: hoverKind,
+                                  src: hoverSrc,
+                                  caption: previewMedia.caption,
+                                  staleNote: previewMedia.staleNote,
+                                });
+                              }}
+                              onMouseLeave={handleThumbMouseLeave}
+                              onClick={() => {
+                                handleThumbMouseLeave();
+                                if (previewMedia) {
+                                  setLightboxImage(previewMedia);
+                                } else {
                                   setExpandedShotKeys((prev) => ({
                                     ...prev,
                                     [shotKey]: !prev[shotKey],
-                                  }))
+                                  }));
                                 }
-                                onMouseEnter={(e) => {
-                                  if (mediaKind === 'empty' || mediaKind === 'unknown') return;
-                                  const r = e.currentTarget.getBoundingClientRect();
-                                  const cx = r.left + r.width / 2;
-                                  const spaceBelow = window.innerHeight - r.bottom;
-                                  const above = spaceBelow < 220 && r.top > 220;
-                                  setHoverPreview({
-                                    key: shotKey,
-                                    cx,
-                                    anchorY: above ? r.top : r.bottom,
-                                    above,
-                                  });
-                                }}
-                                onMouseLeave={() =>
-                                  setHoverPreview((p) => (p?.key === shotKey ? null : p))
-                                }
-                                data-testid={`shot-thumb-${shotKey}`}
-                                className="w-full sm:w-32 aspect-video rounded-lg overflow-hidden border border-zinc-800 bg-[#090B11] relative text-left"
-                              >
-                                {mediaKind === 'video' && latestVideoShot ? (
+                              }}
+                              className="w-full sm:w-32 aspect-video rounded-lg overflow-hidden border border-zinc-800 hover:border-amber-400/60 bg-[#090B11] shrink-0 relative text-left transition-colors group"
+                              title={previewMedia ? '悬停放大预览 · 点击打开完整预览' : '点击展开镜头详情'}
+                            >
+                              {hasVideo && mediaState?.videoPreviewFrameRel ? (
+                                <>
+                                  <img
+                                    src={`/api/reverse-lab/media/${mediaState.videoPreviewFrameRel}`}
+                                    alt={`${shotKey} 视频预览`}
+                                    referrerPolicy="no-referrer"
+                                    className="w-full h-full object-cover"
+                                  />
+                                  <span className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 border border-white/25 flex items-center justify-center text-white">
+                                    <Play className="w-3 h-3 fill-current ml-0.5" />
+                                  </span>
+                                </>
+                              ) : hasVideo && mediaState?.videoRel ? (
+                                <>
                                   <video
-                                    src={`/api/reverse-lab/media/${latestVideoShot.videoRel}`}
+                                    src={`/api/reverse-lab/media/${mediaState.videoRel}#t=0.2`}
                                     preload="metadata"
                                     muted
                                     playsInline
-                                    poster={
-                                      latestVideoShot.decodeProbe?.previewFrameRel
-                                        ? `/api/reverse-lab/media/${latestVideoShot.decodeProbe.previewFrameRel}`
-                                        : undefined
-                                    }
                                     className="w-full h-full object-cover"
                                   />
-                                ) : mediaKind === 'image' && latestGenShot ? (
+                                  <span className="absolute bottom-1.5 right-1.5 w-6 h-6 rounded-full bg-black/75 border border-white/25 flex items-center justify-center text-white">
+                                    <Play className="w-3 h-3 fill-current ml-0.5" />
+                                  </span>
+                                </>
+                              ) : refImageRel ? (
+                                <>
                                   <img
-                                    src={`/api/reverse-lab/media/${latestGenShot.imageRel}`}
+                                    src={`/api/reverse-lab/media/${refImageRel}`}
                                     alt={shotKey}
                                     referrerPolicy="no-referrer"
                                     className="w-full h-full object-cover"
                                   />
-                                ) : mediaKind === 'source-video' ? (
-                                  <video
-                                    src={`/api/reverse-lab/media/${activeItem.videoRel}#t=${parseStartSec(s.timeRange)}`}
-                                    preload="metadata"
-                                    muted
-                                    playsInline
-                                    className="w-full h-full object-cover"
-                                  />
-                                ) : mediaKind === 'unknown' ? (
-                                  // 无法确定：降级占位，不伪造画面内容
-                                  <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-zinc-600 text-xs">
-                                    <Film className="w-4 h-4" />
-                                    <span className="font-mono">画面待确认</span>
-                                  </div>
-                                ) : (
-                                  <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-zinc-500 text-xs">
-                                    <Film className="w-4 h-4" />
-                                    <span className="font-mono">{isBlackCard ? '字幕卡' : shotKey}</span>
-                                  </div>
-                                )}
-                              </button>
-
-                              {/* 触屏点击查看大图（悬停浮层在触屏上不可靠，走灯箱） */}
-                              {mediaKind !== 'empty' && mediaKind !== 'unknown' && (
-                                <button
-                                  type="button"
-                                  aria-label={`查看 ${shotKey} 大图`}
-                                  onClick={() => {
-                                    if (mediaKind === 'video' && latestVideoShot) {
-                                      setLightboxImage({
-                                        src: `/api/reverse-lab/media/${latestVideoShot.videoRel}`,
-                                        caption: `${shotKey} · 已生成视频`,
-                                        kind: 'video',
-                                      });
-                                    } else if (mediaKind === 'image' && latestGenShot) {
-                                      setLightboxImage({
-                                        src: `/api/reverse-lab/media/${latestGenShot.imageRel}`,
-                                        caption: `${shotKey} · 参考图`,
-                                        kind: 'image',
-                                      });
-                                    } else if (activeItem.videoRel) {
-                                      setLightboxImage({
-                                        src: `/api/reverse-lab/media/${activeItem.videoRel}#t=${parseStartSec(s.timeRange)}`,
-                                        caption: `${shotKey} · 原视频抽帧`,
-                                        kind: 'video',
-                                      });
-                                    }
-                                  }}
-                                  className="absolute inset-0 z-10 rounded-lg cursor-zoom-in sm:hidden"
+                                  {hasStaleRefImage && (
+                                    <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded bg-amber-500/90 text-zinc-950 text-[10px] font-semibold">
+                                      过期
+                                    </span>
+                                  )}
+                                </>
+                              ) : activeItem.videoRel && (!isBlackCard || frameValidity[shotKey] === 'valid') ? (
+                                <video
+                                  src={`/api/reverse-lab/media/${activeItem.videoRel}#t=${parseStartSec(s.timeRange)}`}
+                                  preload="metadata"
+                                  muted
+                                  playsInline
+                                  className="w-full h-full object-cover"
                                 />
+                              ) : (
+                                <div className="w-full h-full flex flex-col items-center justify-center gap-1 text-zinc-500 text-xs">
+                                  <Film className="w-4 h-4" />
+                                  <span className="font-mono">{isBlackCard ? '字幕卡' : shotKey}</span>
+                                </div>
                               )}
+                            </button>
 
-                              {/* 悬停放大浮层：Portal 到 body 的 fixed 定位，脱离卡片 overflow-hidden 裁剪；下方空间不足时上浮 */}
-                              {mediaKind !== 'empty' && mediaKind !== 'unknown' && hoverPreview?.key === shotKey &&
-                                createPortal(
-                                  <div
-                                    className="pointer-events-none fixed z-30 -translate-x-1/2"
-                                    style={{
-                                      left: hoverPreview.cx,
-                                      ...(hoverPreview.above
-                                        ? { bottom: window.innerHeight - hoverPreview.anchorY + 8 }
-                                        : { top: hoverPreview.anchorY + 8 }),
-                                    }}
-                                  >
-                                    <div className="rounded-xl border border-zinc-700 bg-black/95 p-1.5 shadow-[0_18px_48px_rgba(0,0,0,0.8)]">
-                                      {mediaKind === 'video' && latestVideoShot ? (
-                                        <video
-                                          src={`/api/reverse-lab/media/${latestVideoShot.videoRel}`}
-                                          controls
-                                          playsInline
-                                          preload="metadata"
-                                          className="max-w-[300px] max-h-[220px] w-auto h-auto object-contain rounded-lg bg-black"
-                                        />
-                                      ) : mediaKind === 'image' && latestGenShot ? (
-                                        <img
-                                          src={`/api/reverse-lab/media/${latestGenShot.imageRel}`}
-                                          alt={shotKey}
-                                          referrerPolicy="no-referrer"
-                                          className="max-w-[300px] max-h-[220px] w-auto h-auto object-contain rounded-lg bg-black"
-                                        />
-                                      ) : (
-                                        <video
-                                          src={`/api/reverse-lab/media/${activeItem.videoRel}#t=${parseStartSec(s.timeRange)}`}
-                                          preload="metadata"
-                                          muted
-                                          playsInline
-                                          className="max-w-[300px] max-h-[220px] w-auto h-auto object-contain rounded-lg bg-black"
-                                        />
-                                      )}
-                                    </div>
-                                  </div>,
-                                  document.body,
-                                )}
-                            </div>
-
-                            {/* 中央主信息（精简高可读，无标签堆叠） */}
+                            {/* 中央主信息（精简高可读 + 醒目可点击问题标记） */}
                             <div className="min-w-0 flex-1 space-y-2">
                               <div className="flex items-center gap-2.5 flex-wrap text-xs">
                                 <span className="font-mono font-semibold text-amber-300 tabular-nums">
@@ -3444,30 +3500,56 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                                   className={
                                     isConfirmed
                                       ? 'text-emerald-300 font-medium'
-                                      : isModified
-                                        ? 'text-cyan-300 font-medium'
-                                        : 'text-zinc-400'
+                                      : hasStaleRefImage
+                                        ? 'text-amber-300 font-medium'
+                                        : hasVideo || hasValidRefImage
+                                          ? 'text-emerald-300 font-medium'
+                                          : isModified
+                                            ? 'text-cyan-300 font-medium'
+                                            : 'text-zinc-400'
                                   }
                                 >
                                   {statusText}
                                 </span>
-                                {/* 全局审片问题徽章：仅代表风险级别，不代表 AI 已证明错误 */}
-                                {shotWorstSeverity && (
+
+                                {/* 镜头问题标记（黄/橙/红三级提醒，点击展开详情，不阻止用户生成） */}
+                                {highestSeverity && (
                                   <button
                                     type="button"
-                                    data-testid={`review-badge-${shotKey}`}
-                                    onClick={() => setReviewOpenFindingId(shotFindings[0]?.findingId || '')}
-                                    className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold border ${
-                                      shotWorstSeverity === 'critical'
-                                        ? 'bg-red-500/15 border-red-500/50 text-red-300'
-                                        : shotWorstSeverity === 'warning'
-                                          ? 'bg-orange-500/15 border-orange-500/50 text-orange-300'
-                                          : 'bg-yellow-500/15 border-yellow-500/50 text-yellow-300'
+                                    data-testid={`shot-issues-badge-${shotKey}`}
+                                    onClick={() =>
+                                      setExpandedIssueDrawerShots((prev) => ({
+                                        ...prev,
+                                        [shotKey]: !prev[shotKey],
+                                      }))
+                                    }
+                                    className={`h-6 px-2 rounded-md border text-[11px] font-medium inline-flex items-center gap-1.5 transition-colors ${
+                                      highestSeverity === 'red'
+                                        ? 'border-rose-500/55 bg-rose-500/15 text-rose-200 hover:bg-rose-500/25'
+                                        : highestSeverity === 'orange'
+                                          ? 'border-orange-500/55 bg-orange-500/15 text-orange-200 hover:bg-orange-500/25'
+                                          : 'border-amber-400/50 bg-amber-500/15 text-amber-200 hover:bg-amber-500/25'
                                     }`}
-                                    title={`${shotFindings.length} 个待关注问题，点击查看`}
+                                    title="点击查看全局 AI 审片标记详情（仅为提醒，不阻止生成）"
                                   >
-                                    <AlertTriangle className="w-3 h-3" />
-                                    {shotFindings.length}
+                                    <span
+                                      className={`w-2 h-2 rounded-full ${
+                                        highestSeverity === 'red'
+                                          ? 'bg-rose-400'
+                                          : highestSeverity === 'orange'
+                                            ? 'bg-orange-400'
+                                            : 'bg-amber-300'
+                                      }`}
+                                    />
+                                    <span>
+                                      {highestSeverity === 'red'
+                                        ? '明显冲突'
+                                        : highestSeverity === 'orange'
+                                          ? '连续性风险'
+                                          : '值得留意'}{' '}
+                                      ({shotOpenIssues.length})
+                                    </span>
+                                    {anyOpenIssueStale && <span className="opacity-80">·过期</span>}
                                   </button>
                                 )}
                               </div>
@@ -3495,86 +3577,59 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                                   场景：{sceneName || (isBlackCard ? '纯黑底字幕' : s.characterAndSceneReq?.slice(0, 28) || '同原场景')}
                                 </span>
                               </div>
+
+                              {/* 单行生产状态反馈（参考图过期或真实通道受限/失败时就地提示） */}
+                              {inlineMediaFeedback && (
+                                <div
+                                  data-testid={`shot-media-notice-${shotKey}`}
+                                  className={`text-xs leading-relaxed ${
+                                    inlineMediaFeedback.tone === 'ok'
+                                      ? 'text-emerald-300'
+                                      : inlineMediaFeedback.tone === 'error'
+                                        ? 'text-rose-300'
+                                        : 'text-amber-300/95'
+                                  }`}
+                                >
+                                  {inlineMediaFeedback.text}
+                                </div>
+                              )}
                             </div>
 
-                            {/* 右侧操作按钮 */}
-                            <div className="flex flex-wrap items-center justify-end gap-2 shrink-0 self-end sm:self-center">
-                              {/* 一键生产主按钮：参考图 → 视频（单按钮两阶段，按素材状态切换；无真实通道呈现 BLOCKED） */}
-                              {!isBlackCard && (() => {
-                                const busyStage = busyJob?.stage;
-                                const hasRef = Boolean(latestGenShot);
-                                const hasVideo = Boolean(latestVideoShot);
-                                const imgRec = latestImageRecord;
-                                const vidRec = latestVideoRecord;
-                                const imageFailed = imgRec && imgRec.status !== 'succeeded';
-                                const videoFailed = vidRec && vidRec.status !== 'verified';
-                                const imageBlocked = imgRec?.status === 'blocked';
-                                const videoBlocked = vidRec?.status === 'blocked';
-
-                                let label: string;
-                                let icon: React.ReactNode;
-                                let cls: string;
-                                let disabled = false;
-                                let title = '';
-
-                                if (busyStage === 'image') {
-                                  label = '参考图生成中…';
-                                  icon = <Loader2 className="w-3.5 h-3.5 animate-spin" />;
-                                  cls = 'border-zinc-700 bg-zinc-800 text-zinc-300 cursor-wait';
-                                  disabled = true;
-                                } else if (busyStage === 'video') {
-                                  label = '视频生成中…';
-                                  icon = <Loader2 className="w-3.5 h-3.5 animate-spin" />;
-                                  cls = 'border-zinc-700 bg-zinc-800 text-zinc-300 cursor-wait';
-                                  disabled = true;
-                                } else if (hasVideo) {
-                                  label = '重新生成视频';
-                                  icon = <RefreshCw className="w-3.5 h-3.5" />;
-                                  cls = 'border-cyan-500/50 bg-cyan-500/15 text-cyan-100 hover:bg-cyan-500/25';
-                                } else if (hasRef) {
-                                  label = '生成视频';
-                                  icon = <Video className="w-3.5 h-3.5" />;
-                                  cls = 'bg-cyan-500 hover:bg-cyan-400 text-zinc-950';
-                                } else if (imageFailed) {
-                                  label = imageBlocked ? 'BLOCKED · 重生成图' : '重生成参考图';
-                                  icon = imageBlocked ? <ShieldAlert className="w-3.5 h-3.5" /> : <RefreshCw className="w-3.5 h-3.5" />;
-                                  cls = imageBlocked
-                                    ? 'border-amber-500/50 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
-                                    : 'border-rose-500/50 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20';
-                                  title = imgRec?.error || '';
-                                } else if (videoFailed && !hasRef) {
-                                  // 视频失败但参考图已不在：回到生图阶段
-                                  label = '重新生成参考图';
-                                  icon = <RefreshCw className="w-3.5 h-3.5" />;
-                                  cls = videoBlocked
-                                    ? 'border-amber-500/50 bg-amber-500/10 text-amber-200 hover:bg-amber-500/20'
-                                    : 'border-rose-500/50 bg-rose-500/10 text-rose-200 hover:bg-rose-500/20';
-                                  title = vidRec?.error || '';
-                                } else {
-                                  label = '生成参考图';
-                                  icon = <ImageIcon className="w-3.5 h-3.5" />;
-                                  cls = 'bg-amber-500 hover:bg-amber-400 text-zinc-950';
-                                }
-
-                                if (isConfirmed) {
-                                  disabled = true;
-                                  title = '镜头已确认锁定，遵守现有锁定规则，暂不允许生成覆盖';
-                                }
-
-                                return (
-                                  <button
-                                    type="button"
-                                    disabled={disabled}
-                                    title={title}
-                                    data-testid={`btn-shot-generate-${shotKey}`}
-                                    onClick={() => void handleSingleShotGenerate(s, shotKey)}
-                                    className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap ${cls}`}
-                                  >
-                                    {icon}
-                                    {label}
-                                  </button>
-                                );
-                              })()}
+                            {/* 右侧固定操作区：单按钮一键生成 + 锁定 + 复制词 + 详情 */}
+                            <div className="flex items-center gap-2 shrink-0 self-end sm:self-center flex-wrap justify-end">
+                              {!isBlackCard && (
+                                <button
+                                  type="button"
+                                  data-testid={`btn-shot-gen-${shotKey}`}
+                                  disabled={Boolean(inFlightStage) || isConfirmed}
+                                  onClick={() => void handleUnifiedShotGenerate(shotKey, isConfirmed)}
+                                  title={
+                                    isConfirmed
+                                      ? '镜头已锁定，请先解锁再生成'
+                                      : hasStaleRefImage
+                                        ? '静态提示词已修改，请先重新生成参考图'
+                                        : hasValidRefImage
+                                          ? '基于当前有效参考图和动态提示词生成视频'
+                                          : '基于静态首帧图片提示词生成参考图'
+                                  }
+                                  className={`h-8 px-3 rounded-lg text-xs font-semibold inline-flex items-center gap-1.5 transition-colors whitespace-nowrap disabled:opacity-50 ${
+                                    hasStaleRefImage
+                                      ? 'border border-amber-400/60 bg-amber-500/15 hover:bg-amber-500/25 text-amber-200'
+                                      : hasValidRefImage
+                                        ? 'bg-cyan-400 hover:bg-cyan-300 text-zinc-950'
+                                        : 'border border-cyan-400/50 bg-cyan-500/10 hover:bg-cyan-500/20 text-cyan-200'
+                                  }`}
+                                >
+                                  {inFlightStage ? (
+                                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                                  ) : hasValidRefImage ? (
+                                    <Video className="w-3.5 h-3.5" />
+                                  ) : (
+                                    <ImageIcon className="w-3.5 h-3.5" />
+                                  )}
+                                  {genBtnLabel}
+                                </button>
+                              )}
                               <button
                                 type="button"
                                 onClick={() => void handleToggleConfirmShot(shotKey)}
@@ -3583,7 +3638,7 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                                     ? 'border-emerald-400/60 bg-emerald-500/15 text-emerald-100'
                                     : 'border-zinc-800 text-zinc-300 hover:border-zinc-600'
                                 }`}
-                                title="锁定后 AI 修改其他镜头时不会覆盖本段"
+                                title="锁定后 AI 修改其他镜头或一键生成时不会覆盖本段"
                               >
                                 {isConfirmed ? <Lock className="w-3.5 h-3.5" /> : <Unlock className="w-3.5 h-3.5" />}
                                 {isConfirmed ? '已锁定' : '锁定'}
@@ -3617,30 +3672,127 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                             </div>
                           </div>
 
-                          {/* 展开区：完整画面、动作表情、运镜、对白、音效、参考图策略、图片/视频提示词与微调 */}
-                          {/* 参考词过期提示（保留旧图，仅提示，不自动删除、不冒充最新） */}
-                          {staleness.stale && latestGenShot && (
-                            <div className="px-4 pb-1 text-[11px] text-amber-300/90 flex items-center gap-1.5">
-                              <AlertTriangle className="w-3.5 h-3.5 shrink-0" />
-                              {staleness.reason}，旧图已保留，可重新生成参考图。
+                          {/* 镜头审片问题详情抽屉（点击卡片上的问题标记展开） */}
+                          {issueDrawerOpen && shotAllIssues.length > 0 && (
+                            <div
+                              data-testid={`shot-issues-drawer-${shotKey}`}
+                              className="px-4 pb-3.5 pt-3 border-t border-zinc-800/80 bg-[#0C0E16] space-y-2.5 text-xs"
+                            >
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className="text-zinc-300 font-medium">
+                                  全局 AI 审片标记（{shotOpenIssues.length} 项待处理）
+                                  <span className="text-zinc-500 font-normal ml-2">
+                                    颜色仅为提醒，不代表事实结论，你可随时忽略并继续生成
+                                  </span>
+                                </span>
+                                <div className="flex items-center gap-2">
+                                  <button
+                                    type="button"
+                                    disabled={runningGlobalReview}
+                                    onClick={() => void handleRunGlobalReview()}
+                                    className="text-cyan-300 hover:text-cyan-200 inline-flex items-center gap-1"
+                                  >
+                                    {runningGlobalReview ? <Loader2 className="w-3 h-3 animate-spin" /> : <RefreshCw className="w-3 h-3" />}
+                                    重新检查
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setExpandedIssueDrawerShots((prev) => ({ ...prev, [shotKey]: false }))
+                                    }
+                                    className="text-zinc-400 hover:text-zinc-200"
+                                  >
+                                    收起
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="space-y-2">
+                                {shotAllIssues.map((iss) => (
+                                  <div
+                                    key={iss.issueId}
+                                    className={`rounded-lg border p-3 space-y-1.5 ${
+                                      iss.status !== 'open'
+                                        ? 'border-zinc-800 bg-[#0A0C12] opacity-65'
+                                        : iss.severity === 'red'
+                                          ? 'border-rose-500/35 bg-rose-950/15'
+                                          : iss.severity === 'orange'
+                                            ? 'border-orange-500/35 bg-orange-950/15'
+                                            : 'border-amber-500/30 bg-amber-950/15'
+                                    }`}
+                                  >
+                                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span
+                                          className={`w-2 h-2 rounded-full ${
+                                            iss.severity === 'red'
+                                              ? 'bg-rose-400'
+                                              : iss.severity === 'orange'
+                                                ? 'bg-orange-400'
+                                                : 'bg-amber-300'
+                                          }`}
+                                        />
+                                        <span className="font-medium text-zinc-100">{iss.locationLabel}</span>
+                                        <span className="text-zinc-500">· {iss.dimension}</span>
+                                        <span className="text-zinc-500">
+                                          · 置信度 {iss.confidence} ({Math.round(iss.confidenceScore > 1 ? iss.confidenceScore : (iss.confidenceScore || 0.7) * 100)}%)
+                                        </span>
+                                        {iss.isStale && <span className="text-amber-300">· 提示词已更新(可能过期)</span>}
+                                      </div>
+                                      <div className="flex items-center gap-2">
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            handleJumpToShot(
+                                              shotKey,
+                                              iss.promptTarget === 'image' ? 'image' : 'video',
+                                            )
+                                          }
+                                          className="h-6 px-2 rounded border border-amber-400/40 text-amber-200 hover:bg-amber-500/15"
+                                        >
+                                          去改{iss.promptTarget === 'image' ? '静态图片词' : '动态视频词'}
+                                        </button>
+                                        {iss.status !== 'resolved' && (
+                                          <button
+                                            type="button"
+                                            onClick={() => void handleUpdateGlobalReviewIssue(iss.issueId, 'resolved')}
+                                            className="h-6 px-2 rounded border border-emerald-500/40 text-emerald-200 hover:bg-emerald-500/15"
+                                          >
+                                            已处理
+                                          </button>
+                                        )}
+                                        {iss.status !== 'ignored' && (
+                                          <button
+                                            type="button"
+                                            onClick={() => void handleUpdateGlobalReviewIssue(iss.issueId, 'ignored')}
+                                            className="h-6 px-2 rounded border border-zinc-700 text-zinc-300 hover:text-white"
+                                          >
+                                            忽略
+                                          </button>
+                                        )}
+                                      </div>
+                                    </div>
+                                    <div className="text-zinc-100 leading-relaxed">{iss.description}</div>
+                                    <div className="text-zinc-400 leading-relaxed">
+                                      <span className="text-zinc-500">AI 依据：</span>
+                                      {iss.evidence}
+                                    </div>
+                                    <div className="text-zinc-400 leading-relaxed">
+                                      <span className="text-zinc-500">可能影响：</span>
+                                      {iss.impact}
+                                    </div>
+                                    <div className="text-cyan-200/90 leading-relaxed">
+                                      <span className="text-zinc-500">建议方向：</span>
+                                      {iss.suggestion}
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
                             </div>
                           )}
 
+                          {/* 展开区：完整画面、动作表情、运镜、对白、音效、参考图策略、图片/视频提示词与双局部 AI 微调 */}
                           {isExpanded && (
                             <div className="px-4 pb-4 pt-3 border-t border-zinc-800/80 space-y-4">
-                              {/* 全局审片问题详情（只读，不改动提示词） */}
-                              {shotFindings.length > 0 && (
-                                <div className="space-y-2">
-                                  {shotFindings.map((f) => (
-                                    <ReviewFindingCard
-                                      key={f.findingId}
-                                      finding={f}
-                                      onResolve={() => void handleReviewFindingStatus(f.findingId, 'resolved_by_user')}
-                                      onIgnore={() => void handleReviewFindingStatus(f.findingId, 'ignored')}
-                                    />
-                                  ))}
-                                </div>
-                              )}
                               {isEditingThis && shotDraft ? (
                                 <div className="rounded-xl border border-amber-400/40 bg-[#0C0E16] p-4 space-y-3">
                                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -3815,92 +3967,309 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
                                     </button>
                                   </div>
 
-                                  {/* 动态视频提示词 */}
-                                  <div className="rounded-lg bg-[#090B11] border border-zinc-800/80 p-3.5 space-y-2">
-                                    <div className="flex items-center justify-between gap-2 text-xs">
-                                      <span className="font-medium text-amber-300">
-                                        {isBlackCard ? '字幕卡剪辑说明' : '动态视频提示词（豆包 / 即梦直出）'}
-                                      </span>
-                                      <button
-                                        type="button"
-                                        onClick={() =>
-                                          copyWithFeedback(`video_${shotKey}`, copyText, `第 ${idx + 1} 段动态视频提示词`)
-                                        }
-                                        className="text-zinc-400 hover:text-amber-200 inline-flex items-center gap-1"
-                                      >
-                                        {copiedKey === `video_${shotKey}` ? (
-                                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                        ) : (
-                                          <Copy className="w-3.5 h-3.5" />
-                                        )}
-                                        复制视频词
-                                      </button>
-                                    </div>
-                                    <div className="text-[13px] text-zinc-100 leading-relaxed whitespace-pre-wrap select-text">
-                                      {copyText}
-                                    </div>
-                                    <LocalShotDirector
-                                      itemId={activeItem.id}
-                                      shotKey={shotKey}
-                                      target="dynamic"
-                                      currentPrompt={copyText}
-                                      onApplied={(item) => replaceActiveItemInList(item as ReverseLabItemView)}
-                                      onNotify={onNotify}
-                                    />
-                                  </div>
-
-                                  {/* 静态首帧图片提示词 */}
-                                  {s.imagePrompt && !isBlackCard && (
-                                    <div className="rounded-lg border border-zinc-800/80 bg-[#0D1018] p-3.5 space-y-2">
-                                      <div className="flex items-center justify-between gap-2 text-xs">
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setExpandedImagePromptKeys((prev) => ({
-                                              ...prev,
-                                              [shotKey]: !(prev[shotKey] ?? true),
-                                            }))
-                                          }
-                                          className="text-zinc-200 hover:text-amber-200 inline-flex items-center gap-1.5 font-medium"
-                                        >
-                                          <ImageIcon className="w-3.5 h-3.5 text-amber-400/80" />
-                                          <span>静态首帧图片提示词</span>
-                                          {(expandedImagePromptKeys[shotKey] ?? true) ? (
-                                            <ChevronUp className="w-3.5 h-3.5" />
-                                          ) : (
-                                            <ChevronDown className="w-3.5 h-3.5" />
-                                          )}
-                                        </button>
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            copyWithFeedback(`img_${shotKey}`, s.imagePrompt || '', `第 ${idx + 1} 段静态图片提示词`)
-                                          }
-                                          className="text-zinc-400 hover:text-amber-200 inline-flex items-center gap-1"
-                                        >
-                                          {copiedKey === `img_${shotKey}` ? (
-                                            <Check className="w-3.5 h-3.5 text-emerald-400" />
-                                          ) : (
-                                            <Copy className="w-3.5 h-3.5" />
-                                          )}
-                                          复制图片词
-                                        </button>
-                                      </div>
-                                      {(expandedImagePromptKeys[shotKey] ?? true) && (
-                                        <div className="text-[13px] text-zinc-300 leading-relaxed whitespace-pre-wrap select-text">
-                                          {s.imagePrompt}
+                                  {/* 动态视频提示词 + 独立局部 AI 修改入口 */}
+                                  {(() => {
+                                    const isVideoAiOpen =
+                                      openLocalAiBox?.clipId === shotKey && openLocalAiBox?.target === 'video';
+                                    const pendingVideoDraft = localDrafts.find(
+                                      (d) => d.clipId === shotKey && d.target === 'video' && d.status === 'pending',
+                                    );
+                                    return (
+                                      <div className="rounded-lg bg-[#090B11] border border-zinc-800/80 p-3.5 space-y-2.5">
+                                        <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                                          <span className="font-medium text-amber-300">
+                                            {isBlackCard ? '字幕卡剪辑说明' : '动态视频提示词（动作 / 表情 / 运镜 / 对白 / 音效）'}
+                                          </span>
+                                          <div className="flex items-center gap-3">
+                                            {!isBlackCard && (
+                                              <button
+                                                type="button"
+                                                data-testid={`btn-local-ai-video-${shotKey}`}
+                                                onClick={() => {
+                                                  if (isVideoAiOpen) {
+                                                    setOpenLocalAiBox(null);
+                                                  } else {
+                                                    setOpenLocalAiBox({ clipId: shotKey, target: 'video' });
+                                                    setLocalAiInput('');
+                                                  }
+                                                }}
+                                                className={`inline-flex items-center gap-1 transition-colors ${
+                                                  isVideoAiOpen ? 'text-cyan-300 font-medium' : 'text-zinc-300 hover:text-cyan-300'
+                                                }`}
+                                              >
+                                                <Sparkles className="w-3.5 h-3.5" />
+                                                {isVideoAiOpen ? '收起 AI 修改' : 'AI 改动态词'}
+                                              </button>
+                                            )}
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                copyWithFeedback(`video_${shotKey}`, copyText, `第 ${idx + 1} 段动态视频提示词`)
+                                              }
+                                              className="text-zinc-400 hover:text-amber-200 inline-flex items-center gap-1"
+                                            >
+                                              {copiedKey === `video_${shotKey}` ? (
+                                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                              ) : (
+                                                <Copy className="w-3.5 h-3.5" />
+                                              )}
+                                              复制视频词
+                                            </button>
+                                          </div>
                                         </div>
-                                      )}
-                                      <LocalShotDirector
-                                        itemId={activeItem.id}
-                                        shotKey={shotKey}
-                                        target="static"
-                                        currentPrompt={s.imagePrompt || ''}
-                                        onApplied={(item) => replaceActiveItemInList(item as ReverseLabItemView)}
-                                        onNotify={onNotify}
-                                      />
-                                    </div>
-                                  )}
+
+                                        <div className="text-[13px] text-zinc-100 leading-relaxed whitespace-pre-wrap select-text">
+                                          {copyText}
+                                        </div>
+
+                                        {isVideoAiOpen && (
+                                          <div
+                                            data-testid={`local-ai-box-video-${shotKey}`}
+                                            className="pt-2.5 border-t border-zinc-800/80 space-y-2.5"
+                                          >
+                                            <div className="flex items-center gap-2">
+                                              <input
+                                                type="text"
+                                                value={localAiInput}
+                                                onChange={(e) => setLocalAiInput(e.target.value)}
+                                                onKeyDown={(e) => {
+                                                  if (e.key === 'Enter' && localAiInput.trim()) {
+                                                    e.preventDefault();
+                                                    void handleProposeLocalPrompt(shotKey, 'video');
+                                                  }
+                                                }}
+                                                data-testid={`local-ai-input-video-${shotKey}`}
+                                                placeholder="只改本条动态词：例如“放慢推镜，让角色停顿一秒再抬头，对白和服装保持不变”"
+                                                className="flex-1 h-8 rounded-lg px-3 text-xs spotlight-input"
+                                              />
+                                              <button
+                                                type="button"
+                                                disabled={localAiProposing || !localAiInput.trim()}
+                                                onClick={() => void handleProposeLocalPrompt(shotKey, 'video')}
+                                                data-testid={`btn-local-ai-propose-video-${shotKey}`}
+                                                className="h-8 px-3 rounded-lg bg-cyan-400 hover:bg-cyan-300 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                                              >
+                                                {localAiProposing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                                                预览修改
+                                              </button>
+                                            </div>
+                                            <div className="text-[11px] text-zinc-500">
+                                              严格隔离：只修改当前镜头的动态视频提示词，绝不触碰静态图片词及其他镜头。
+                                            </div>
+                                          </div>
+                                        )}
+
+                                        {pendingVideoDraft && (
+                                          <div
+                                            data-testid={`local-ai-preview-video-${shotKey}`}
+                                            className="rounded-lg border border-cyan-500/40 bg-[#0B111C] p-3 space-y-2.5 text-xs"
+                                          >
+                                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                              <span className="text-cyan-200 font-medium">
+                                                局部动态词修改预览：{pendingVideoDraft.changeSummary}
+                                              </span>
+                                              <div className="flex items-center gap-2">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => void handleRejectLocalPromptDraft(pendingVideoDraft)}
+                                                  className="h-7 px-2.5 rounded border border-zinc-700 text-zinc-300 hover:text-white"
+                                                >
+                                                  取消
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  disabled={localAiApplyingId === pendingVideoDraft.draftId}
+                                                  onClick={() => void handleApplyLocalPromptDraft(pendingVideoDraft)}
+                                                  data-testid={`btn-local-ai-apply-video-${shotKey}`}
+                                                  className="h-7 px-3 rounded bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold inline-flex items-center gap-1"
+                                                >
+                                                  {localAiApplyingId === pendingVideoDraft.draftId ? (
+                                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                                  ) : (
+                                                    <Check className="w-3 h-3" />
+                                                  )}
+                                                  确认保存
+                                                </button>
+                                              </div>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                              <div className="rounded border border-rose-500/20 bg-rose-950/15 p-2.5 text-rose-100/85 whitespace-pre-wrap leading-relaxed">
+                                                <div className="text-[11px] text-rose-300 mb-1">修改前</div>
+                                                {pendingVideoDraft.beforePrompt}
+                                              </div>
+                                              <div className="rounded border border-emerald-500/25 bg-emerald-950/15 p-2.5 text-emerald-50 whitespace-pre-wrap leading-relaxed">
+                                                <div className="text-[11px] text-emerald-300 mb-1">修改后</div>
+                                                {pendingVideoDraft.afterPrompt}
+                                              </div>
+                                            </div>
+                                            <div className="text-[11px] text-zinc-400">
+                                              保持未动：{pendingVideoDraft.preservedSummary}
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
+
+                                  {/* 静态首帧图片提示词 + 独立局部 AI 修改入口 */}
+                                  {s.imagePrompt && !isBlackCard && (() => {
+                                    const isImageAiOpen =
+                                      openLocalAiBox?.clipId === shotKey && openLocalAiBox?.target === 'image';
+                                    const pendingImageDraft = localDrafts.find(
+                                      (d) => d.clipId === shotKey && d.target === 'image' && d.status === 'pending',
+                                    );
+                                    return (
+                                      <div className="rounded-lg border border-zinc-800/80 bg-[#0D1018] p-3.5 space-y-2.5">
+                                        <div className="flex items-center justify-between gap-2 flex-wrap text-xs">
+                                          <button
+                                            type="button"
+                                            onClick={() =>
+                                              setExpandedImagePromptKeys((prev) => ({
+                                                ...prev,
+                                                [shotKey]: !(prev[shotKey] ?? true),
+                                              }))
+                                            }
+                                            className="text-zinc-200 hover:text-amber-200 inline-flex items-center gap-1.5 font-medium"
+                                          >
+                                            <ImageIcon className="w-3.5 h-3.5 text-amber-400/80" />
+                                            <span>静态首帧图片提示词（外貌 / 服装 / 场景 / 构图 / 光线）</span>
+                                            {(expandedImagePromptKeys[shotKey] ?? true) ? (
+                                              <ChevronUp className="w-3.5 h-3.5" />
+                                            ) : (
+                                              <ChevronDown className="w-3.5 h-3.5" />
+                                            )}
+                                          </button>
+                                          <div className="flex items-center gap-3">
+                                            <button
+                                              type="button"
+                                              data-testid={`btn-local-ai-image-${shotKey}`}
+                                              onClick={() => {
+                                                setExpandedImagePromptKeys((prev) => ({ ...prev, [shotKey]: true }));
+                                                if (isImageAiOpen) {
+                                                  setOpenLocalAiBox(null);
+                                                } else {
+                                                  setOpenLocalAiBox({ clipId: shotKey, target: 'image' });
+                                                  setLocalAiInput('');
+                                                }
+                                              }}
+                                              className={`inline-flex items-center gap-1 transition-colors ${
+                                                isImageAiOpen ? 'text-cyan-300 font-medium' : 'text-zinc-300 hover:text-cyan-300'
+                                              }`}
+                                            >
+                                              <Sparkles className="w-3.5 h-3.5" />
+                                              {isImageAiOpen ? '收起 AI 修改' : 'AI 改静态词'}
+                                            </button>
+                                            <button
+                                              type="button"
+                                              onClick={() =>
+                                                copyWithFeedback(`img_${shotKey}`, s.imagePrompt || '', `第 ${idx + 1} 段静态图片提示词`)
+                                              }
+                                              className="text-zinc-400 hover:text-amber-200 inline-flex items-center gap-1"
+                                            >
+                                              {copiedKey === `img_${shotKey}` ? (
+                                                <Check className="w-3.5 h-3.5 text-emerald-400" />
+                                              ) : (
+                                                <Copy className="w-3.5 h-3.5" />
+                                              )}
+                                              复制图片词
+                                            </button>
+                                          </div>
+                                        </div>
+
+                                        {(expandedImagePromptKeys[shotKey] ?? true) && (
+                                          <div className="text-[13px] text-zinc-300 leading-relaxed whitespace-pre-wrap select-text">
+                                            {s.imagePrompt}
+                                          </div>
+                                        )}
+
+                                        {isImageAiOpen && (
+                                          <div
+                                            data-testid={`local-ai-box-image-${shotKey}`}
+                                            className="pt-2.5 border-t border-zinc-800/80 space-y-2.5"
+                                          >
+                                            <div className="flex items-center gap-2">
+                                              <input
+                                                type="text"
+                                                value={localAiInput}
+                                                onChange={(e) => setLocalAiInput(e.target.value)}
+                                                onKeyDown={(e) => {
+                                                  if (e.key === 'Enter' && localAiInput.trim()) {
+                                                    e.preventDefault();
+                                                    void handleProposeLocalPrompt(shotKey, 'image');
+                                                  }
+                                                }}
+                                                data-testid={`local-ai-input-image-${shotKey}`}
+                                                placeholder="只改本条静态词：例如“光线改成冷调阴天窗光，服装和构图保持不变”"
+                                                className="flex-1 h-8 rounded-lg px-3 text-xs spotlight-input"
+                                              />
+                                              <button
+                                                type="button"
+                                                disabled={localAiProposing || !localAiInput.trim()}
+                                                onClick={() => void handleProposeLocalPrompt(shotKey, 'image')}
+                                                data-testid={`btn-local-ai-propose-image-${shotKey}`}
+                                                className="h-8 px-3 rounded-lg bg-cyan-400 hover:bg-cyan-300 disabled:bg-zinc-800 disabled:text-zinc-500 text-zinc-950 text-xs font-semibold inline-flex items-center gap-1 whitespace-nowrap"
+                                              >
+                                                {localAiProposing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
+                                                预览修改
+                                              </button>
+                                            </div>
+                                            <div className="text-[11px] text-zinc-500">
+                                              严格隔离：只修改当前镜头的静态首帧图片提示词，绝不改动态视频词及其他镜头；保存后旧参考图会自动标为过期。
+                                            </div>
+                                          </div>
+                                        )}
+
+                                        {pendingImageDraft && (
+                                          <div
+                                            data-testid={`local-ai-preview-image-${shotKey}`}
+                                            className="rounded-lg border border-cyan-500/40 bg-[#0B111C] p-3 space-y-2.5 text-xs"
+                                          >
+                                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                                              <span className="text-cyan-200 font-medium">
+                                                局部静态词修改预览：{pendingImageDraft.changeSummary}
+                                              </span>
+                                              <div className="flex items-center gap-2">
+                                                <button
+                                                  type="button"
+                                                  onClick={() => void handleRejectLocalPromptDraft(pendingImageDraft)}
+                                                  className="h-7 px-2.5 rounded border border-zinc-700 text-zinc-300 hover:text-white"
+                                                >
+                                                  取消
+                                                </button>
+                                                <button
+                                                  type="button"
+                                                  disabled={localAiApplyingId === pendingImageDraft.draftId}
+                                                  onClick={() => void handleApplyLocalPromptDraft(pendingImageDraft)}
+                                                  data-testid={`btn-local-ai-apply-image-${shotKey}`}
+                                                  className="h-7 px-3 rounded bg-cyan-400 hover:bg-cyan-300 text-zinc-950 font-semibold inline-flex items-center gap-1"
+                                                >
+                                                  {localAiApplyingId === pendingImageDraft.draftId ? (
+                                                    <Loader2 className="w-3 h-3 animate-spin" />
+                                                  ) : (
+                                                    <Check className="w-3 h-3" />
+                                                  )}
+                                                  确认保存
+                                                </button>
+                                              </div>
+                                            </div>
+                                            <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5">
+                                              <div className="rounded border border-rose-500/20 bg-rose-950/15 p-2.5 text-rose-100/85 whitespace-pre-wrap leading-relaxed">
+                                                <div className="text-[11px] text-rose-300 mb-1">修改前</div>
+                                                {pendingImageDraft.beforePrompt}
+                                              </div>
+                                              <div className="rounded border border-emerald-500/25 bg-emerald-950/15 p-2.5 text-emerald-50 whitespace-pre-wrap leading-relaxed">
+                                                <div className="text-[11px] text-emerald-300 mb-1">修改后</div>
+                                                {pendingImageDraft.afterPrompt}
+                                              </div>
+                                            </div>
+                                            <div className="text-[11px] text-zinc-400">
+                                              保持未动：{pendingImageDraft.preservedSummary}
+                                            </div>
+                                          </div>
+                                        )}
+                                      </div>
+                                    );
+                                  })()}
                                 </>
                               )}
                             </div>
@@ -4809,19 +5178,66 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
           document.body,
         )}
 
-      {/* 关键帧 / 试生成图片放大灯箱 */}
+      {/* 缩略图悬停平滑放大浮层（独立固定层，绝不撑开卡片布局，绝不遮挡右侧操作按钮） */}
+      {hoverPreview &&
+        createPortal(
+          <div
+            data-testid="shot-hover-preview"
+            style={{ top: `${hoverPreview.top}px`, left: `${hoverPreview.left}px` }}
+            className="fixed z-[115] pointer-events-none w-[360px] max-w-[calc(100vw-24px)] rounded-xl border border-zinc-700/90 bg-[#0A0C14]/95 p-2 shadow-[0_20px_54px_rgba(0,0,0,0.85)] transition-opacity duration-150"
+          >
+            <div className="rounded-lg overflow-hidden bg-black flex items-center justify-center max-h-[220px]">
+              {hoverPreview.kind === 'video' ? (
+                <video
+                  src={hoverPreview.src}
+                  muted
+                  playsInline
+                  preload="metadata"
+                  className="max-w-full max-h-[220px] w-auto h-auto object-contain"
+                />
+              ) : (
+                <img
+                  src={hoverPreview.src}
+                  alt={hoverPreview.caption}
+                  referrerPolicy="no-referrer"
+                  className="max-w-full max-h-[220px] w-auto h-auto object-contain"
+                />
+              )}
+            </div>
+            <div className="pt-1.5 px-1 flex items-center justify-between gap-2 text-[11px]">
+              <span className="text-zinc-200 truncate">{hoverPreview.caption}</span>
+              <span className="text-zinc-500 shrink-0">点击完整查看</span>
+            </div>
+            {hoverPreview.staleNote && (
+              <div className="px-1 pt-0.5 text-[11px] text-amber-300">{hoverPreview.staleNote}</div>
+            )}
+          </div>,
+          document.body,
+        )}
+
+      {/* 完整图片 / 视频预览灯箱（支持桌面点击、触控板与触摸屏） */}
       {lightboxImage &&
         createPortal(
           <div
+            data-testid="shot-media-lightbox"
             onClick={() => setLightboxImage(null)}
             className="fixed inset-0 z-[130] bg-black/85 backdrop-blur-sm flex flex-col items-center justify-center p-4 gap-3"
           >
-            <div className="flex items-center justify-between w-full max-w-5xl text-xs text-zinc-200">
-              <span className="font-medium truncate">{lightboxImage.caption}</span>
+            <div className="flex items-center justify-between w-full max-w-5xl text-xs text-zinc-200 gap-3">
+              <div className="min-w-0 flex items-center gap-2.5 flex-wrap">
+                <span className="font-medium truncate">{lightboxImage.caption}</span>
+                {lightboxImage.staleNote && (
+                  <span className="text-amber-300">· {lightboxImage.staleNote}</span>
+                )}
+                {lightboxImage.historyCount && lightboxImage.historyCount > 1 && (
+                  <span className="text-zinc-400">· 历史共 {lightboxImage.historyCount} 版参考图已保留</span>
+                )}
+              </div>
               <button
                 type="button"
+                data-testid="btn-close-lightbox"
                 onClick={() => setLightboxImage(null)}
-                className="h-8 px-3 rounded-lg border border-zinc-700 bg-zinc-900 hover:text-white inline-flex items-center gap-1"
+                className="h-8 px-3 rounded-lg border border-zinc-700 bg-zinc-900 hover:text-white inline-flex items-center gap-1 shrink-0"
               >
                 <X className="w-3.5 h-3.5" />
                 关闭预览
@@ -4831,9 +5247,10 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
               <video
                 src={lightboxImage.src}
                 controls
+                autoPlay
                 playsInline
                 onClick={(e) => e.stopPropagation()}
-                className="max-w-5xl max-h-[82vh] w-auto h-auto object-contain rounded-xl border border-zinc-700 bg-black"
+                className="max-w-5xl max-h-[82vh] w-auto h-auto rounded-xl border border-zinc-700 bg-black"
               />
             ) : (
               <img
@@ -4904,62 +5321,6 @@ export default function ReverseLabView({ onNotify, onOpenProject }: ReverseLabVi
               </div>
 
               <div ref={advisorScrollRef} className="flex-1 min-h-[180px] overflow-y-auto p-3.5 space-y-3">
-                {/* 全局 AI 导演审片入口与概览（只读分析，不改动正式创作数据） */}
-                <div className="rounded-xl border border-indigo-500/30 bg-indigo-500/[0.06] p-3 space-y-2.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="text-xs font-semibold text-indigo-100">全局审片 · AI 导演视角</div>
-                    <button
-                      type="button"
-                      disabled={reviewBusy}
-                      onClick={() => void runDirectorReview()}
-                      data-testid="btn-run-director-review"
-                      className="h-7 px-2.5 rounded-md bg-indigo-500 hover:bg-indigo-400 disabled:opacity-50 text-zinc-950 text-[11px] font-semibold inline-flex items-center gap-1 shrink-0"
-                    >
-                      {reviewBusy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Sparkles className="w-3.5 h-3.5" />}
-                      {reviewReport?.status === 'running' ? '检查中…' : '开始全局审片'}
-                    </button>
-                  </div>
-
-                  {reviewReport?.status === 'failed' && (
-                    <div className="text-[11px] text-red-300">审片失败：{reviewReport.lastError || '通道调用异常'}</div>
-                  )}
-
-                  {reviewReport && reviewReport.status === 'completed' && (
-                    <div className="space-y-2">
-                      <div className="text-[11px] text-zinc-300 leading-relaxed">{reviewReport.overallSummary}</div>
-                      <div className="flex items-center gap-3 text-[10px] text-zinc-400">
-                        <span>待处理 {reviewReport.openCount}</span>
-                        <span className="text-red-300">严重 {reviewReport.criticalCount}</span>
-                        <span className="text-orange-300">提醒 {reviewReport.warningCount}</span>
-                        <span className="text-yellow-300">留意 {reviewReport.noticeCount}</span>
-                      </div>
-                      <div className="space-y-2">
-                        {(reviewReport.findings || [])
-                          .filter((f) => f.status === 'open')
-                          .slice(0, 6)
-                          .map((f) => (
-                            <ReviewFindingCard
-                              key={f.findingId}
-                              finding={f}
-                              compact
-                              onResolve={() => void handleReviewFindingStatus(f.findingId, 'resolved_by_user')}
-                              onIgnore={() => void handleReviewFindingStatus(f.findingId, 'ignored')}
-                            />
-                          ))}
-                        {(reviewReport.findings || []).filter((f) => f.status === 'open').length === 0 && (
-                          <div className="text-[11px] text-emerald-300">未发现需要处理的明显问题。</div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-
-                  {reviewReport && reviewReport.status === 'completed' && (
-                    <div className="text-[10px] text-zinc-500 leading-relaxed">
-                      审片仅做检查与建议；是否修改由你决定，可在对应镜头旁使用局部 AI。
-                    </div>
-                  )}
-                </div>
-
                 {advisorMessages.map((m, idx) => (
                   <div key={m.id || idx} className={`flex flex-col ${m.role === 'user' ? 'items-end' : 'items-start'} gap-1.5`}>
                     <div
