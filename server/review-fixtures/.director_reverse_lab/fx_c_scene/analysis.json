@@ -1,0 +1,276 @@
+{
+  "id": "fx_c_scene",
+  "title": "夹具C · 场景连续性（出租车→厨房→出租车）",
+  "author": "审片夹具（合成）",
+  "sourceUrl": "local-fixture",
+  "sourcePlatform": "local",
+  "importMethod": "local_upload",
+  "createdAt": "2026-12-09T15:49:08.444Z",
+  "updatedAt": "2026-12-09T15:49:08.444Z",
+  "styleTag": "合成测试片段",
+  "probe": {
+    "width": 1080,
+    "height": 1920,
+    "duration": 15,
+    "fps": 30,
+    "shotCount": 3,
+    "avgShotLen": 5,
+    "shotDurs": [
+      5,
+      5,
+      5
+    ],
+    "hasAudio": false
+  },
+  "dimensions": [
+    {
+      "dimension": "剧情结构",
+      "extracted": "CLIP_01 出租车内，CLIP_02 突然到厨房且无过渡，CLIP_03 回到出租车。",
+      "directorIntent": "平实叙事。"
+    }
+  ],
+  "shots": [
+    {
+      "shotId": "CLIP_01",
+      "timeRange": "00:00–05:00",
+      "dialogue": "师傅，去前面路口。",
+      "cameraAndLight": "",
+      "videoPrompt": "出租车内，人物看向窗外划过的街灯，车辆行驶中。",
+      "sceneDescription": "人物坐在出租车后座，车窗外是街道夜景。",
+      "characterAndSceneReq": "",
+      "imagePrompt": "出租车后座，人物靠窗而坐，窗外霓虹夜景。",
+      "audioAndSfx": "",
+      "continuityNote": "现实时空：出租车内。",
+      "clipId": "CLIP_01",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    },
+    {
+      "shotId": "CLIP_02",
+      "timeRange": "05:00–10:00",
+      "dialogue": "锅里的汤该热了。",
+      "cameraAndLight": "",
+      "videoPrompt": "人物在厨房转身拿锅，场景由出租车硬切到室内厨房，缺少过渡交代。",
+      "sceneDescription": "人物突然出现在自家厨房，没有任何转场或时间跳跃说明。",
+      "characterAndSceneReq": "",
+      "imagePrompt": "同一人物站在自家厨房灶台前，场景与上一镜出租车完全不同。",
+      "audioAndSfx": "",
+      "continuityNote": "（问题）场景从出租车直接跳到厨房，无过渡、无回忆/时间跳跃设定。",
+      "clipId": "CLIP_02",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    },
+    {
+      "shotId": "CLIP_03",
+      "timeRange": "10:00–15:00",
+      "dialogue": "麻烦再开一段。",
+      "cameraAndLight": "",
+      "videoPrompt": "出租车内，人物靠回座椅，行程继续。",
+      "sceneDescription": "人物又回到出租车后座，继续行程。",
+      "characterAndSceneReq": "",
+      "imagePrompt": "人物重新坐在出租车后座，延续开场的车内场景。",
+      "audioAndSfx": "",
+      "continuityNote": "回到出租车场景。",
+      "clipId": "CLIP_03",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    }
+  ],
+  "directorGraph": {
+    "schemaVersion": 1,
+    "extractedAt": "2026-12-09T15:49:08.444Z",
+    "engine": "fixture-synthesizer",
+    "groundedFromVersion": 1,
+    "story": {
+      "premise": "CLIP_01 出租车内，CLIP_02 突然到厨房且无过渡，CLIP_03 回到出租车。",
+      "background": "现实时空的连贯行程。",
+      "cause": "现实时空的连贯行程。",
+      "development": "平实叙事。",
+      "conflict": "CLIP_01→02 场景硬切缺少过渡，也无回忆或时间跳跃设定支撑。",
+      "result": "平实叙事。",
+      "characterRelationsSummary": "乘客（主角）",
+      "characterMotivations": [
+        {
+          "characterId": "char_traveler",
+          "characterName": "乘客",
+          "motivation": "出行回家。"
+        }
+      ],
+      "suspenseAndTwists": "",
+      "emotionArc": "平实叙事。",
+      "openingHookReason": "",
+      "endingRetentionReason": "",
+      "unverifiedItems": [
+        "夹具为合成档案，未接入新鲜原视频画面/声音证据"
+      ]
+    },
+    "characters": [
+      {
+        "characterId": "char_traveler",
+        "name": "乘客",
+        "role": "主角",
+        "appearance": "普通成年人",
+        "ageFeel": "成年",
+        "hairstyle": "短发",
+        "costume": "日常外套",
+        "bodyFeatures": "",
+        "personality": "",
+        "motivation": "出行回家。",
+        "relationships": "",
+        "consistencyNotes": "",
+        "visualProfile": "",
+        "referenceImagePrompt": "",
+        "appearingClipIds": [],
+        "unverifiedFields": []
+      }
+    ],
+    "scenes": [
+      {
+        "sceneId": "scene_cab",
+        "name": "出租车内",
+        "sceneType": "实景",
+        "timeAndEnvironment": "夜晚城市街道",
+        "spatialLayout": "",
+        "characterPositions": "后座靠窗",
+        "spatialRelations": "",
+        "keyProps": [],
+        "spatialContinuity": "",
+        "scenePrompt": "",
+        "appearingClipIds": []
+      },
+      {
+        "sceneId": "scene_kitchen",
+        "name": "家中厨房",
+        "sceneType": "实景",
+        "timeAndEnvironment": "傍晚室内",
+        "spatialLayout": "",
+        "characterPositions": "灶台前",
+        "spatialRelations": "",
+        "keyProps": [
+          "锅"
+        ],
+        "spatialContinuity": "",
+        "scenePrompt": "",
+        "appearingClipIds": []
+      }
+    ],
+    "shotLinks": [
+      {
+        "clipId": "CLIP_01",
+        "shotId": "CLIP_01",
+        "characterIds": [
+          "char_traveler"
+        ],
+        "sceneId": "scene_cab",
+        "props": [],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "人物坐在出租车后座，车窗外是街道夜景。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "师傅，去前面路口。",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平实叙事。",
+        "relationToPrevNext": "现实时空：出租车内。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      },
+      {
+        "clipId": "CLIP_02",
+        "shotId": "CLIP_02",
+        "characterIds": [
+          "char_traveler"
+        ],
+        "sceneId": "scene_cab",
+        "props": [],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "人物突然出现在自家厨房，没有任何转场或时间跳跃说明。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "锅里的汤该热了。",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平实叙事。",
+        "relationToPrevNext": "（问题）场景从出租车直接跳到厨房，无过渡、无回忆/时间跳跃设定。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      },
+      {
+        "clipId": "CLIP_03",
+        "shotId": "CLIP_03",
+        "characterIds": [
+          "char_traveler"
+        ],
+        "sceneId": "scene_cab",
+        "props": [],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "人物又回到出租车后座，继续行程。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "麻烦再开一段。",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平实叙事。",
+        "relationToPrevNext": "回到出租车场景。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      }
+    ]
+  },
+  "deepAnalysis": {
+    "observedFacts": [
+      {
+        "category": "夹具",
+        "content": "CLIP_01 出租车内，CLIP_02 突然到厨房且无过渡，CLIP_03 回到出租车。"
+      }
+    ],
+    "inferences": [],
+    "creativeSuggestions": [],
+    "breakdown": {
+      "themeAndPositioning": "平实叙事。",
+      "coreConcept": "CLIP_01 出租车内，CLIP_02 突然到厨房且无过渡，CLIP_03 回到出租车。",
+      "characterRelations": "乘客",
+      "storyStructure": "CLIP_01 出租车内，CLIP_02 突然到厨房且无过渡，CLIP_03 回到出租车。",
+      "sceneProgression": "出租车内→家中厨房",
+      "shotPacing": "合成测试片段",
+      "actingAndAction": "",
+      "dialogueAndAudio": "",
+      "openingHook": "",
+      "conflictDesign": "CLIP_01→02 场景硬切缺少过渡，也无回忆或时间跳跃设定支撑。",
+      "twistAndSuspense": "",
+      "endingDesign": "",
+      "audienceAppeal": ""
+    },
+    "evidence": {
+      "analyzedRealVideo": false,
+      "audioIncluded": false,
+      "framesSampled": 0,
+      "modality": "seed_preset",
+      "engine": "夹具合成（无新鲜多模态证据）",
+      "analyzedAt": "2026-12-09T15:49:08.444Z",
+      "note": "合成测试档案，未真实观看原视频；不得据此声称已核对画面。"
+    }
+  },
+  "creativeBrief": {
+    "adaptedTitle": "夹具C · 场景连续性（出租车→厨房→出租车）",
+    "corePremise": "CLIP_01 出租车内，CLIP_02 突然到厨房且无过渡，CLIP_03 回到出租车。",
+    "protagonistAndCast": "乘客（成年，日常外套）",
+    "settingBackground": "出租车内、家中厨房",
+    "coreConflict": "CLIP_01→02 场景硬切缺少过渡，也无回忆或时间跳跃设定支撑。",
+    "twistAndEnding": "平实叙事。",
+    "visualStyle": "平实叙事。",
+    "isOriginalAdaptation": true
+  }
+}

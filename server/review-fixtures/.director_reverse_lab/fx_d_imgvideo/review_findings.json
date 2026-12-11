@@ -1,0 +1,45 @@
+{
+  "itemId": "fx_d_imgvideo",
+  "itemTitle": "夹具D · 静态图与动态视频提示词冲突",
+  "status": "completed",
+  "checkedAt": "2026-12-09T15:51:45.875Z",
+  "engine": "审片夹具测试 · CodeBuddy 本地网关 (hy4flash-free)",
+  "overallSummary": "本版核心立意清楚，暴露了静态首帧与动态视频词之间的动作设计冲突，但作为成片提示词方案尚未落地。CLIP_01 的首帧为驾驶座握方向盘，动态词却要求从车外跑进房间并推门冲进屋内，起始姿态、空间位置和场景连续性同时断裂。人物成年日常便装、汽车与房间门口图谱基本匹配，但当前最关键风险是首帧与视频生成动作不可衔接，需优先统一动作设计。",
+  "openCount": 1,
+  "criticalCount": 0,
+  "warningCount": 1,
+  "noticeCount": 0,
+  "sourceSnapshot": {
+    "promptVersionNumber": 1,
+    "analysisHash": "b2e00b9f8c34217d",
+    "intentHash": "c2610c18486973c7",
+    "shotsHash": "40469950a87dd6dd",
+    "imagePromptHashes": {
+      "CLIP_01": "9d759c985f973862"
+    },
+    "videoPromptHashes": {
+      "CLIP_01": "a350fcc864a6f21d"
+    }
+  },
+  "findings": [
+    {
+      "findingId": "finding_imgvideo_mxgb336b_0",
+      "reverseItemId": "fx_d_imgvideo",
+      "shotIds": [
+        "CLIP_01"
+      ],
+      "severity": "warning",
+      "category": "image_video_consistency",
+      "title": "静态首帧坐姿与动态奔跑进房动作互斥",
+      "description": "同一镜头内，静态首帧规定人物坐在汽车驾驶座并握住方向盘，动态视频却要求人物从汽车外面一路跑进房间、推门冲进屋内，起始状态和动作目标无法同时成立。",
+      "evidence": "CLIP_01 静态首帧生图词为“人物坐在汽车驾驶座上，双手放在方向盘，车内平视近景”；动态视频词为“人物从汽车外面一路跑进房间，推门冲进屋内，动作与首帧坐姿完全冲突”。改编简报也写明“静态图提示词：坐在驾驶座握方向盘；动态视频提示词：从车外跑进房间”“核心Conflict：首帧坐姿与动态奔跑进房动作冲突”。图谱事实为场景“汽车与房间门口”、站位“驾驶座 / 房门口”、道具“方向盘”。以上依据既有真实分析摘要与当前提示词文本，未提供新鲜原视频画面/声音证据，故置信度下调。",
+      "impact": "视频生成模型通常以静态首帧作为起始状态，动态词却要求另一空间位置和姿态，容易造成坐姿瞬间转为奔跑、车内跳到车外或房门口、方向盘与推门动作无法兼容，导致叙事断裂和AI生成不可执行。",
+      "suggestion": "建议优先统一同一镜头的起始状态与动作目标：二选一确定以“驾驶座握方向盘”或“车外跑进房间推门冲入”为主叙事，再让静态图和动态视频围绕同一空间位置、起始姿态与动作方向展开。可保留成年日常便装和汽车/房间门口设定，但不建议在提示词中同时保留两种互斥动作。",
+      "relatedPromptType": "both",
+      "confidence": "medium",
+      "status": "open",
+      "sourceVersion": 1,
+      "createdAt": "2026-12-09T15:51:45.875Z"
+    }
+  ]
+}

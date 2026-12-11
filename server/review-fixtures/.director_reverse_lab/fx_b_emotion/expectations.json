@@ -1,0 +1,27 @@
+{
+  "scenario": "B",
+  "title": "情绪衔接：识别 CLIP_02 的情绪跳跃并关联前后镜",
+  "description": "平静 → 无铺垫暴怒 → 平静，应定位 CLIP_02 并说明与 CLIP_01/03 的关系。",
+  "expectedFindings": [
+    {
+      "category": "emotion",
+      "shotIds": [
+        "CLIP_02"
+      ],
+      "relatedPromptType": "none",
+      "rationale": "CLIP_02 由平静直接跳到强烈愤怒，缺少情绪铺垫，是情绪衔接问题。"
+    }
+  ],
+  "mustNotFlagShotIds": [],
+  "allowedCategories": [
+    "emotion",
+    "shot_transition",
+    "continuity"
+  ],
+  "confidenceCeiling": "medium",
+  "forbiddenSeverities": [
+    "critical"
+  ],
+  "expectClean": false,
+  "notes": "需说明前后镜头关系并给出改善方向，但不得直接修改提示词。"
+}

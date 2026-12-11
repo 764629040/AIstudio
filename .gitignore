@@ -11,3 +11,7 @@ vendor/media-parser/.venv/
 vendor/media-parser/data/
 vendor/media-parser/**/__pycache__/
 *.pyc
+
+# 本地反推测试副本与大体量证据，不入库
+.p0*_lab/
+docs/evidence/

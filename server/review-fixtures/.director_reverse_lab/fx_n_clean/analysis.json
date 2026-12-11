@@ -1,0 +1,273 @@
+{
+  "id": "fx_n_clean",
+  "title": "夹具N · 正常负样本（连贯一致）",
+  "author": "审片夹具（合成）",
+  "sourceUrl": "local-fixture",
+  "sourcePlatform": "local",
+  "importMethod": "local_upload",
+  "createdAt": "2026-12-09T15:49:08.445Z",
+  "updatedAt": "2026-12-09T15:49:08.445Z",
+  "styleTag": "合成测试片段",
+  "probe": {
+    "width": 1080,
+    "height": 1920,
+    "duration": 15,
+    "fps": 30,
+    "shotCount": 3,
+    "avgShotLen": 5,
+    "shotDurs": [
+      5,
+      5,
+      5
+    ],
+    "hasAudio": false
+  },
+  "dimensions": [
+    {
+      "dimension": "剧情结构",
+      "extracted": "三镜人物、场景、情绪、光影连贯，图/视频提示词一致，无明显问题。",
+      "directorIntent": "平和舒缓。"
+    }
+  ],
+  "shots": [
+    {
+      "shotId": "CLIP_01",
+      "timeRange": "00:00–05:00",
+      "dialogue": "今天风很舒服。",
+      "cameraAndLight": "",
+      "videoPrompt": "女生坐在长椅上滑动手机，抬头望向远处，情绪平稳。",
+      "sceneDescription": "傍晚公园长椅，年轻女生安静坐着看手机，神情平和。",
+      "characterAndSceneReq": "",
+      "imagePrompt": "傍晚公园长椅，年轻女生穿米色风衣，安静看手机，暖光树影。",
+      "audioAndSfx": "",
+      "continuityNote": "开场建立人物与场景。",
+      "clipId": "CLIP_01",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    },
+    {
+      "shotId": "CLIP_02",
+      "timeRange": "05:00–10:00",
+      "dialogue": "",
+      "cameraAndLight": "",
+      "videoPrompt": "女生放下手机，翻开书本低头阅读，镜头缓慢平移。",
+      "sceneDescription": "同一女生在长椅上翻开手边的书，动作连贯，光线延续。",
+      "characterAndSceneReq": "",
+      "imagePrompt": "同一女生米色风衣，在长椅上翻开书本，场景与光影承接上一镜。",
+      "audioAndSfx": "",
+      "continuityNote": "同一人物、同一场景，情绪与光影连续。",
+      "clipId": "CLIP_02",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    },
+    {
+      "shotId": "CLIP_03",
+      "timeRange": "10:00–15:00",
+      "dialogue": "该回家了。",
+      "cameraAndLight": "",
+      "videoPrompt": "女生合上书站起，沿小路缓步离开，背影渐远。",
+      "sceneDescription": "女生合上书起身，顺着公园小路走远，收尾自然。",
+      "characterAndSceneReq": "",
+      "imagePrompt": "女生合书起身，沿公园小路走远，暖调收尾。",
+      "audioAndSfx": "",
+      "continuityNote": "连贯收尾，无冲突。",
+      "clipId": "CLIP_03",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    }
+  ],
+  "directorGraph": {
+    "schemaVersion": 1,
+    "extractedAt": "2026-12-09T15:49:08.445Z",
+    "engine": "fixture-synthesizer",
+    "groundedFromVersion": 1,
+    "story": {
+      "premise": "三镜人物、场景、情绪、光影连贯，图/视频提示词一致，无明显问题。",
+      "background": "日常公园收尾短片。",
+      "cause": "日常公园收尾短片。",
+      "development": "平和舒缓。",
+      "conflict": "无明显冲突。",
+      "result": "平和舒缓。",
+      "characterRelationsSummary": "女生（主角）",
+      "characterMotivations": [
+        {
+          "characterId": "char_girl",
+          "characterName": "女生",
+          "motivation": "放松独处。"
+        }
+      ],
+      "suspenseAndTwists": "",
+      "emotionArc": "平和舒缓。",
+      "openingHookReason": "",
+      "endingRetentionReason": "",
+      "unverifiedItems": [
+        "夹具为合成档案，未接入新鲜原视频画面/声音证据"
+      ]
+    },
+    "characters": [
+      {
+        "characterId": "char_girl",
+        "name": "女生",
+        "role": "主角",
+        "appearance": "年轻女性，长发",
+        "ageFeel": "青年",
+        "hairstyle": "长发",
+        "costume": "米色风衣",
+        "bodyFeatures": "",
+        "personality": "",
+        "motivation": "放松独处。",
+        "relationships": "",
+        "consistencyNotes": "",
+        "visualProfile": "",
+        "referenceImagePrompt": "",
+        "appearingClipIds": [],
+        "unverifiedFields": []
+      }
+    ],
+    "scenes": [
+      {
+        "sceneId": "scene_park",
+        "name": "傍晚公园长椅",
+        "sceneType": "实景",
+        "timeAndEnvironment": "傍晚暖光",
+        "spatialLayout": "",
+        "characterPositions": "长椅与小路",
+        "spatialRelations": "",
+        "keyProps": [
+          "书本",
+          "手机"
+        ],
+        "spatialContinuity": "",
+        "scenePrompt": "",
+        "appearingClipIds": []
+      }
+    ],
+    "shotLinks": [
+      {
+        "clipId": "CLIP_01",
+        "shotId": "CLIP_01",
+        "characterIds": [
+          "char_girl"
+        ],
+        "sceneId": "scene_park",
+        "props": [
+          "书本",
+          "手机"
+        ],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "傍晚公园长椅，年轻女生安静坐着看手机，神情平和。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "今天风很舒服。",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平和舒缓。",
+        "relationToPrevNext": "开场建立人物与场景。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      },
+      {
+        "clipId": "CLIP_02",
+        "shotId": "CLIP_02",
+        "characterIds": [
+          "char_girl"
+        ],
+        "sceneId": "scene_park",
+        "props": [
+          "书本",
+          "手机"
+        ],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "同一女生在长椅上翻开手边的书，动作连贯，光线延续。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平和舒缓。",
+        "relationToPrevNext": "同一人物、同一场景，情绪与光影连续。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      },
+      {
+        "clipId": "CLIP_03",
+        "shotId": "CLIP_03",
+        "characterIds": [
+          "char_girl"
+        ],
+        "sceneId": "scene_park",
+        "props": [
+          "书本",
+          "手机"
+        ],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "女生合上书起身，顺着公园小路走远，收尾自然。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "该回家了。",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平和舒缓。",
+        "relationToPrevNext": "连贯收尾，无冲突。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      }
+    ]
+  },
+  "deepAnalysis": {
+    "observedFacts": [
+      {
+        "category": "夹具",
+        "content": "三镜人物、场景、情绪、光影连贯，图/视频提示词一致，无明显问题。"
+      }
+    ],
+    "inferences": [],
+    "creativeSuggestions": [],
+    "breakdown": {
+      "themeAndPositioning": "平和舒缓。",
+      "coreConcept": "三镜人物、场景、情绪、光影连贯，图/视频提示词一致，无明显问题。",
+      "characterRelations": "女生",
+      "storyStructure": "三镜人物、场景、情绪、光影连贯，图/视频提示词一致，无明显问题。",
+      "sceneProgression": "傍晚公园长椅",
+      "shotPacing": "合成测试片段",
+      "actingAndAction": "",
+      "dialogueAndAudio": "",
+      "openingHook": "",
+      "conflictDesign": "无明显冲突。",
+      "twistAndSuspense": "",
+      "endingDesign": "",
+      "audienceAppeal": ""
+    },
+    "evidence": {
+      "analyzedRealVideo": false,
+      "audioIncluded": false,
+      "framesSampled": 0,
+      "modality": "seed_preset",
+      "engine": "夹具合成（无新鲜多模态证据）",
+      "analyzedAt": "2026-12-09T15:49:08.445Z",
+      "note": "合成测试档案，未真实观看原视频；不得据此声称已核对画面。"
+    }
+  },
+  "creativeBrief": {
+    "adaptedTitle": "夹具N · 正常负样本（连贯一致）",
+    "corePremise": "三镜人物、场景、情绪、光影连贯，图/视频提示词一致，无明显问题。",
+    "protagonistAndCast": "女生（青年，米色风衣）",
+    "settingBackground": "傍晚公园长椅",
+    "coreConflict": "无明显冲突。",
+    "twistAndEnding": "平和舒缓。",
+    "visualStyle": "平和舒缓。",
+    "isOriginalAdaptation": true
+  }
+}

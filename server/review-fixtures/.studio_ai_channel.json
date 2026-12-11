@@ -1,0 +1,10 @@
+{
+  "enabled": true,
+  "provider": "openai-compatible",
+  "label": "审片夹具测试 · CodeBuddy 本地网关",
+  "baseUrl": "http://127.0.0.1:18766",
+  "apiKey": "",
+  "textModel": "hy4flash-free",
+  "imageModel": "codebuddy-image-gen",
+  "updatedAt": "2026-12-09T00:00:00.000Z"
+}

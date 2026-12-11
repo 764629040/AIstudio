@@ -1,0 +1,81 @@
+{
+  "analysisId": "L2_yn_fd3_mxgetw0l_l6c2",
+  "sourceVideoId": "yn_fd3",
+  "l1Fingerprint": "2667ac28789ad028b84d5e5a2c354e2cc0c7678ccb362587ba223fddd3cdc60e",
+  "l1SnapshotVersion": "1.0",
+  "segments": [
+    {
+      "segmentId": "S1",
+      "sourceVideoId": "yn_fd3",
+      "title": "全片未判定段落",
+      "summary": "缺少画面证据，无法识别明确剧情变化。",
+      "startTime": 0,
+      "endTime": 10.125,
+      "duration": 10.125,
+      "relatedShotIds": [
+        "L1_yn_fd3_001",
+        "L1_yn_fd3_002",
+        "L1_yn_fd3_003",
+        "L1_yn_fd3_004",
+        "L1_yn_fd3_005"
+      ],
+      "mainCharacters": [
+        "未知"
+      ],
+      "locations": [
+        "未知"
+      ],
+      "keyActions": [
+        "未知"
+      ],
+      "dialogueSummary": "",
+      "emotionalState": "未知",
+      "dramaticFunction": "无法判定；仅作为证据不足下的整体占位段落",
+      "entryCondition": "视频起始，无前置叙事证据",
+      "exitCondition": "视频结束，无后续结果证据",
+      "transitionToNext": "无后续段落",
+      "evidence": {
+        "shotIds": [
+          "L1_yn_fd3_001",
+          "L1_yn_fd3_002",
+          "L1_yn_fd3_003",
+          "L1_yn_fd3_004",
+          "L1_yn_fd3_005"
+        ],
+        "timeRanges": [
+          {
+            "start": 0,
+            "end": 10.125
+          }
+        ],
+        "notes": [
+          "L1_yn_fd3_001：仅提供0.00–3.58s与dissolve，无画面证据。",
+          "L1_yn_fd3_002–005：仅提供区间与转场类型，无画面或对白证据。",
+          "L1硬切仅属剪辑结构，不能证明剧情阶段变化。"
+        ]
+      },
+      "confidence": 0.2,
+      "reviewStatus": "pending_review",
+      "version": 1,
+      "createdAt": "2026-12-09T17:36:35.156Z",
+      "updatedAt": "2026-12-09T17:36:35.156Z"
+    }
+  ],
+  "relations": [],
+  "overallStorySummary": "仅据L1时间结构可确认全片约10.13秒含5个镜头；无画面或对白证据，主要人物、关系、矛盾、变化、结果及首尾叙事作用均无法判定。",
+  "unresolvedQuestions": [
+    "主要人物是谁？",
+    "场景在哪里？",
+    "核心矛盾是什么？",
+    "视频结果是什么？"
+  ],
+  "warnings": [
+    "缺少既有镜头分析与画面/对白证据；未依据hard_cut强行拆分剧情。"
+  ],
+  "modelInfo": {
+    "engine": "WorkBuddy / CodeBuddy 多模态本地网关（主力） (hy4flash-free)"
+  },
+  "createdAt": "2026-12-09T17:36:35.156Z",
+  "version": 1,
+  "stale": false
+}

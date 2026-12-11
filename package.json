@@ -11,7 +11,15 @@
     "build": "vite build",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:director": "npx tsx tools/director/run_tests.ts",
+    "test:local-director": "npx tsx tools/director/run_local_director_tests.ts",
+    "test:boundary": "npx tsx tools/director/run_boundary_tests.ts",
+    "test:local-concurrency": "npx tsx tools/director/run_local_director_concurrency_tests.ts",
+    "test:local-recovery": "npx tsx tools/director/run_local_director_recovery_tests.ts",
+    "test:e1a": "npx tsx tools/director/run_e1a_tests.ts",
+    "test:e1b": "npx tsx tools/director/run_e1b.ts",
+    "test:kernel": "npx tsx tools/director/run_kernel_tests.ts"
   },
   "dependencies": {
     "@google/genai": "^3.7.0",

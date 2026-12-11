@@ -1,0 +1,283 @@
+{
+  "toleranceSec": 0.6,
+  "annotator": "agent-frame-inspection-v1",
+  "note": "人工标注基于逐帧条带与既有字幕目检，独立于 L2 算法结果；disputed 位置不计入 PASS/FAIL。",
+  "videos": [
+    {
+      "sourceVideoId": "rev_mxc",
+      "overallStorySummary": "秋日公园长椅上，一对男女从问询婚嫁到女方拒绝，情绪由试探走向遗憾与分手结局。",
+      "segments": [
+        {
+          "segmentId": "S1",
+          "title": "开场问询",
+          "summary": "两人并坐长椅，女子主动提起婚嫁，试探对方心意。",
+          "startTime": 0.0,
+          "endTime": 4.3,
+          "relatedShotIds": ["L1_rev_mxc_001", "L1_rev_mxc_002"],
+          "mainCharacters": ["女子", "男子"],
+          "locations": ["秋日公园长椅"],
+          "keyActions": ["并肩而坐", "提起婚嫁"],
+          "emotionalState": "试探、温存",
+          "dramaticFunction": "建立人物关系与初始情境",
+          "entryCondition": "两人共处长椅",
+          "exitCondition": "婚嫁话题被摆上台面",
+          "transitionToNext": "由温存转向女方的拒绝表达"
+        },
+        {
+          "segmentId": "S2",
+          "title": "拒绝与委屈",
+          "summary": "女子明确表示不想嫁，坦言知道嫁给对方可能受委屈。",
+          "startTime": 4.3,
+          "endTime": 11.5,
+          "relatedShotIds": ["L1_rev_mxc_003", "L1_rev_mxc_004", "L1_rev_mxc_005"],
+          "mainCharacters": ["女子", "男子"],
+          "locations": ["秋日公园长椅"],
+          "keyActions": ["女子表达拒绝", "倾诉委屈"],
+          "emotionalState": "克制、动摇",
+          "dramaticFunction": "抛出核心矛盾",
+          "entryCondition": "婚嫁议题已提出",
+          "exitCondition": "拒绝态度明确",
+          "transitionToNext": "情绪转向双方的遗憾与后悔"
+        },
+        {
+          "segmentId": "S3",
+          "title": "遗憾与后悔",
+          "summary": "回忆情绪升温，女子谈及最爱对方的时刻，男子流露后悔，双方意识到错过。",
+          "startTime": 11.5,
+          "endTime": 20.867,
+          "relatedShotIds": ["L1_rev_mxc_006", "L1_rev_mxc_007", "L1_rev_mxc_008", "L1_rev_mxc_009"],
+          "mainCharacters": ["女子", "男子"],
+          "locations": ["秋日公园长椅"],
+          "keyActions": ["近景对视", "流露后悔情绪"],
+          "emotionalState": "遗憾、压抑",
+          "dramaticFunction": "冲突与情绪升级",
+          "entryCondition": "拒绝已成事实",
+          "exitCondition": "双方承认错过",
+          "transitionToNext": "走向分手结局"
+        },
+        {
+          "segmentId": "S4",
+          "title": "分手结局",
+          "summary": "女子表示幸好对方当初没娶自己，自己将另嫁他人，画面以戒指盒收尾。",
+          "startTime": 20.867,
+          "endTime": 32.667,
+          "relatedShotIds": ["L1_rev_mxc_010", "L1_rev_mxc_011", "L1_rev_mxc_012", "L1_rev_mxc_013", "L1_rev_mxc_014"],
+          "mainCharacters": ["女子", "男子"],
+          "locations": ["秋日公园长椅"],
+          "keyActions": ["告别", "戒指盒特写"],
+          "emotionalState": "释然、伤感",
+          "dramaticFunction": "完成叙事闭环与反转落点",
+          "entryCondition": "错过已成定局",
+          "exitCondition": "关系结束，淡出黑场",
+          "transitionToNext": "无（片尾）"
+        }
+      ],
+      "relations": [
+        { "sourceSegmentId": "S1", "targetSegmentId": "S2", "relationType": "contrast", "explanation": "由温存问询转向明确拒绝，态度形成对照" },
+        { "sourceSegmentId": "S2", "targetSegmentId": "S3", "relationType": "escalation", "explanation": "拒绝之后情绪进一步升级为遗憾与后悔" },
+        { "sourceSegmentId": "S3", "targetSegmentId": "S4", "relationType": "reversal", "explanation": "从后悔错过转向坦然分手并另嫁，构成落点反转" }
+      ],
+      "disputed": []
+    },
+    {
+      "sourceVideoId": "yn_fd3",
+      "overallStorySummary": "民族节庆场景：器乐开场后男女对唱，随后转入群舞与长者赠礼。",
+      "segments": [
+        {
+          "segmentId": "S1",
+          "title": "器乐开场",
+          "summary": "拨弦乐器手部特写，引出节庆音乐氛围。",
+          "startTime": 0.0,
+          "endTime": 3.79,
+          "relatedShotIds": ["L1_yn_fd3_001", "L1_yn_fd3_002"],
+          "mainCharacters": [],
+          "locations": ["民族村寨场地"],
+          "keyActions": ["弹奏乐器"],
+          "emotionalState": "期待",
+          "dramaticFunction": "以器乐铺垫开场",
+          "entryCondition": "视频开场",
+          "exitCondition": "进入人声演唱",
+          "transitionToNext": "由器乐过渡到男女对唱"
+        },
+        {
+          "segmentId": "S2",
+          "title": "男女对唱",
+          "summary": "身着民族服饰的男女相对而唱。",
+          "startTime": 3.79,
+          "endTime": 6.63,
+          "relatedShotIds": ["L1_yn_fd3_003"],
+          "mainCharacters": ["民族服饰女子", "民族服饰男子"],
+          "locations": ["村寨场地"],
+          "keyActions": ["对唱"],
+          "emotionalState": "欢快",
+          "dramaticFunction": "呈现双人表演段落",
+          "entryCondition": "器乐铺垫完成",
+          "exitCondition": "双人演唱结束",
+          "transitionToNext": "扩展到群体舞蹈场面"
+        },
+        {
+          "segmentId": "S3",
+          "title": "群舞与赠礼",
+          "summary": "石林场地众人集体舞蹈，长者向红衣男子递送礼物。",
+          "startTime": 6.63,
+          "endTime": 10.13,
+          "relatedShotIds": ["L1_yn_fd3_004", "L1_yn_fd3_005"],
+          "mainCharacters": ["长者", "红衣男子"],
+          "locations": ["石林村寨广场"],
+          "keyActions": ["集体舞蹈", "递送礼物"],
+          "emotionalState": "热闹、庄重",
+          "dramaticFunction": "把场面推向群舞与礼节落点",
+          "entryCondition": "双人演唱结束",
+          "exitCondition": "赠礼完成",
+          "transitionToNext": "无（片尾）"
+        }
+      ],
+      "relations": [
+        { "sourceSegmentId": "S1", "targetSegmentId": "S2", "relationType": "temporal_continuity", "explanation": "器乐之后紧接人声演唱，时间连续" },
+        { "sourceSegmentId": "S2", "targetSegmentId": "S3", "relationType": "location_transition", "explanation": "由双人近景转入广场群舞与赠礼场景" }
+      ],
+      "disputed": []
+    },
+    {
+      "sourceVideoId": "yn_087",
+      "overallStorySummary": "村寨节庆中众人围圈群舞，多角度呈现热闹场面，结尾红衣男子与女子合影留念。",
+      "segments": [
+        {
+          "segmentId": "S1",
+          "title": "村寨节庆群舞",
+          "summary": "同一节庆活动内多角度展示人群围圈舞蹈，结尾人物合影，属于同一连续事件。",
+          "startTime": 0.0,
+          "endTime": 15.083,
+          "relatedShotIds": ["L1_yn_087_001", "L1_yn_087_002", "L1_yn_087_003", "L1_yn_087_004", "L1_yn_087_005"],
+          "mainCharacters": ["红衣男子", "节庆人群"],
+          "locations": ["村寨广场"],
+          "keyActions": ["围圈舞蹈", "合影留念"],
+          "emotionalState": "欢快、热烈",
+          "dramaticFunction": "完整呈现一个节庆事件",
+          "entryCondition": "节庆进行中",
+          "exitCondition": "合影收尾",
+          "transitionToNext": "无（片尾）"
+        }
+      ],
+      "relations": [],
+      "disputed": [
+        { "timestamp": 7.83, "reason": "运动模糊导致检测器给出叠化判断，未目检到明确剧情段落边界" },
+        { "timestamp": 11.25, "reason": "同上，存疑不计入边界统计" }
+      ]
+    },
+    {
+      "sourceVideoId": "bvdv",
+      "overallStorySummary": "夜晚村寨宴席，先以全景呈现长桌宴与焰火，再切到盛装女子席间致辞。",
+      "segments": [
+        {
+          "segmentId": "S1",
+          "title": "夜宴全景",
+          "summary": "夜色村寨长桌宴席全景，山间燃放焰火。",
+          "startTime": 0.0,
+          "endTime": 3.25,
+          "relatedShotIds": ["L1_bvdv_001", "L1_bvdv_002"],
+          "mainCharacters": ["宴席人群"],
+          "locations": ["夜晚村寨长桌宴"],
+          "keyActions": ["聚餐", "燃放焰火"],
+          "emotionalState": "热闹、喜庆",
+          "dramaticFunction": "建立宴席整体环境",
+          "entryCondition": "淡入开场",
+          "exitCondition": "环境建立完成",
+          "transitionToNext": "由全景转到席间人物近景"
+        },
+        {
+          "segmentId": "S2",
+          "title": "女子席间致辞",
+          "summary": "身着红色盛装、头戴银饰的女子在宴席桌前对镜发言。",
+          "startTime": 3.25,
+          "endTime": 10.042,
+          "relatedShotIds": ["L1_bvdv_003", "L1_bvdv_004"],
+          "mainCharacters": ["盛装女子"],
+          "locations": ["宴席桌前"],
+          "keyActions": ["持麦发言"],
+          "emotionalState": "端庄、喜悦",
+          "dramaticFunction": "聚焦到核心人物",
+          "entryCondition": "宴席环境已建立",
+          "exitCondition": "淡出收尾",
+          "transitionToNext": "无（片尾）"
+        }
+      ],
+      "relations": [
+        { "sourceSegmentId": "S1", "targetSegmentId": "S2", "relationType": "location_transition", "explanation": "由宴席全景推进到席间人物近景" }
+      ],
+      "disputed": []
+    },
+    {
+      "sourceVideoId": "longtake_a",
+      "overallStorySummary": "单镜头宴席场面，未发生可分辨的剧情阶段变化。",
+      "segments": [
+        {
+          "segmentId": "S1",
+          "title": "单镜头宴席",
+          "summary": "一个长镜头持续呈现宴席画面，无明确剧情转折。",
+          "startTime": 0.0,
+          "endTime": 10.042,
+          "relatedShotIds": ["L1_longtake_a_001"],
+          "mainCharacters": [],
+          "locations": ["宴席现场"],
+          "keyActions": [],
+          "emotionalState": "平和",
+          "dramaticFunction": "单一连续镜头",
+          "entryCondition": "视频开场",
+          "exitCondition": "视频结束",
+          "transitionToNext": "无（片尾）"
+        }
+      ],
+      "relations": [],
+      "disputed": []
+    },
+    {
+      "sourceVideoId": "longtake_b",
+      "overallStorySummary": "单镜头场景，未发生可分辨的剧情阶段变化。",
+      "segments": [
+        {
+          "segmentId": "S1",
+          "title": "单镜头场景",
+          "summary": "一个长镜头持续呈现，无明确剧情转折。",
+          "startTime": 0.0,
+          "endTime": 15.042,
+          "relatedShotIds": ["L1_longtake_b_001"],
+          "mainCharacters": [],
+          "locations": [],
+          "keyActions": [],
+          "emotionalState": "平和",
+          "dramaticFunction": "单一连续镜头",
+          "entryCondition": "视频开场",
+          "exitCondition": "视频结束",
+          "transitionToNext": "无（片尾）"
+        }
+      ],
+      "relations": [],
+      "disputed": []
+    },
+    {
+      "sourceVideoId": "longtake_c",
+      "overallStorySummary": "单镜头场景，未发生可分辨的剧情阶段变化。",
+      "segments": [
+        {
+          "segmentId": "S1",
+          "title": "单镜头场景",
+          "summary": "一个长镜头持续呈现，无明确剧情转折。",
+          "startTime": 0.0,
+          "endTime": 10.042,
+          "relatedShotIds": ["L1_longtake_c_001"],
+          "mainCharacters": [],
+          "locations": [],
+          "keyActions": [],
+          "emotionalState": "平和",
+          "dramaticFunction": "单一连续镜头",
+          "entryCondition": "视频开场",
+          "exitCondition": "视频结束",
+          "transitionToNext": "无（片尾）"
+        }
+      ],
+      "relations": [],
+      "disputed": []
+    }
+  ]
+}

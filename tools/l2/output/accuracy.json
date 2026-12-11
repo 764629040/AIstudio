@@ -1,0 +1,247 @@
+{
+  "generatedAt": "2026-12-09T17:39:48.464Z",
+  "mode": "offline-recompute",
+  "videoStatus": {
+    "rev_mxc": {
+      "status": "ok"
+    },
+    "yn_fd3": {
+      "status": "ok"
+    },
+    "yn_087": {
+      "status": "ok"
+    },
+    "bvdv": {
+      "status": "ok"
+    },
+    "longtake_a": {
+      "status": "ok"
+    },
+    "longtake_b": {
+      "status": "ok"
+    },
+    "longtake_c": {
+      "status": "ok"
+    }
+  },
+  "overall": {
+    "labeledBoundaries": 6,
+    "boundaryTp": 0,
+    "boundaryFn": 6,
+    "boundaryFp": 4,
+    "boundaryPrecision": 0,
+    "boundaryRecall": 0,
+    "boundaryF1": 0,
+    "meanBiasSec": null,
+    "maxBiasSec": null,
+    "meanAssociationF1": 0.8331,
+    "relationAccuracy": 0,
+    "hallucinatedSegments": 0,
+    "invalidShotRefs": 0
+  },
+  "byVideo": [
+    {
+      "sourceVideoId": "rev_mxc",
+      "boundary": {
+        "tp": 0,
+        "fn": 3,
+        "fp": 4,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "meanBiasSec": null,
+        "maxBiasSec": null,
+        "sampleCount": 0,
+        "biases": []
+      },
+      "association": {
+        "segmentCount": 4,
+        "meanShotRecall": 0.6917,
+        "meanShotPrecision": 0.7083,
+        "meanShotF1": 0.6732
+      },
+      "relation": {
+        "gtCount": 3,
+        "matched": 3,
+        "typeMatch": 0,
+        "accuracy": 0
+      },
+      "hallucinatedSegments": 0,
+      "invalidShotRefs": 0
+    },
+    {
+      "sourceVideoId": "yn_fd3",
+      "boundary": {
+        "tp": 0,
+        "fn": 2,
+        "fp": 0,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "meanBiasSec": null,
+        "maxBiasSec": null,
+        "sampleCount": 0,
+        "biases": []
+      },
+      "association": {
+        "segmentCount": 3,
+        "meanShotRecall": 1,
+        "meanShotPrecision": 0.3333,
+        "meanShotF1": 0.4921
+      },
+      "relation": {
+        "gtCount": 2,
+        "matched": 0,
+        "typeMatch": 0,
+        "accuracy": 0
+      },
+      "hallucinatedSegments": 0,
+      "invalidShotRefs": 0
+    },
+    {
+      "sourceVideoId": "yn_087",
+      "boundary": {
+        "tp": 0,
+        "fn": 0,
+        "fp": 0,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "meanBiasSec": null,
+        "maxBiasSec": null,
+        "sampleCount": 0,
+        "biases": []
+      },
+      "association": {
+        "segmentCount": 1,
+        "meanShotRecall": 1,
+        "meanShotPrecision": 1,
+        "meanShotF1": 1
+      },
+      "relation": {
+        "gtCount": 0,
+        "matched": 0,
+        "typeMatch": 0,
+        "accuracy": null
+      },
+      "hallucinatedSegments": 0,
+      "invalidShotRefs": 0
+    },
+    {
+      "sourceVideoId": "bvdv",
+      "boundary": {
+        "tp": 0,
+        "fn": 1,
+        "fp": 0,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "meanBiasSec": null,
+        "maxBiasSec": null,
+        "sampleCount": 0,
+        "biases": []
+      },
+      "association": {
+        "segmentCount": 2,
+        "meanShotRecall": 1,
+        "meanShotPrecision": 0.5,
+        "meanShotF1": 0.6667
+      },
+      "relation": {
+        "gtCount": 1,
+        "matched": 0,
+        "typeMatch": 0,
+        "accuracy": 0
+      },
+      "hallucinatedSegments": 0,
+      "invalidShotRefs": 0
+    },
+    {
+      "sourceVideoId": "longtake_a",
+      "boundary": {
+        "tp": 0,
+        "fn": 0,
+        "fp": 0,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "meanBiasSec": null,
+        "maxBiasSec": null,
+        "sampleCount": 0,
+        "biases": []
+      },
+      "association": {
+        "segmentCount": 1,
+        "meanShotRecall": 1,
+        "meanShotPrecision": 1,
+        "meanShotF1": 1
+      },
+      "relation": {
+        "gtCount": 0,
+        "matched": 0,
+        "typeMatch": 0,
+        "accuracy": null
+      },
+      "hallucinatedSegments": 0,
+      "invalidShotRefs": 0
+    },
+    {
+      "sourceVideoId": "longtake_b",
+      "boundary": {
+        "tp": 0,
+        "fn": 0,
+        "fp": 0,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "meanBiasSec": null,
+        "maxBiasSec": null,
+        "sampleCount": 0,
+        "biases": []
+      },
+      "association": {
+        "segmentCount": 1,
+        "meanShotRecall": 1,
+        "meanShotPrecision": 1,
+        "meanShotF1": 1
+      },
+      "relation": {
+        "gtCount": 0,
+        "matched": 0,
+        "typeMatch": 0,
+        "accuracy": null
+      },
+      "hallucinatedSegments": 0,
+      "invalidShotRefs": 0
+    },
+    {
+      "sourceVideoId": "longtake_c",
+      "boundary": {
+        "tp": 0,
+        "fn": 0,
+        "fp": 0,
+        "precision": 0,
+        "recall": 0,
+        "f1": 0,
+        "meanBiasSec": null,
+        "maxBiasSec": null,
+        "sampleCount": 0,
+        "biases": []
+      },
+      "association": {
+        "segmentCount": 1,
+        "meanShotRecall": 1,
+        "meanShotPrecision": 1,
+        "meanShotF1": 1
+      },
+      "relation": {
+        "gtCount": 0,
+        "matched": 0,
+        "typeMatch": 0,
+        "accuracy": null
+      },
+      "hallucinatedSegments": 0,
+      "invalidShotRefs": 0
+    }
+  ]
+}

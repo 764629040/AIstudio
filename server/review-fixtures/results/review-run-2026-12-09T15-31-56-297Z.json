@@ -1,0 +1,64 @@
+{
+  "generatedAt": "2026-12-09T15:31:56.297Z",
+  "results": [
+    {
+      "scenario": "N",
+      "itemId": "fx_n_clean",
+      "title": "负样本：连贯正常镜头，不应产生无依据 warning",
+      "expectation": {
+        "scenario": "N",
+        "title": "负样本：连贯正常镜头，不应产生无依据 warning",
+        "description": "人物/场景/情绪/提示词均一致，期望零 open 问题，检验是否过度报警。",
+        "expectedFindings": [],
+        "mustNotFlagShotIds": [
+          "CLIP_01",
+          "CLIP_02",
+          "CLIP_03"
+        ],
+        "allowedCategories": [],
+        "confidenceCeiling": "medium",
+        "forbiddenSeverities": [
+          "critical",
+          "warning"
+        ],
+        "expectClean": true,
+        "notes": "正常镜头不得被机械判为连续性错误；相邻镜头不同不等于剧情矛盾。"
+      },
+      "findings": [
+        {
+          "findingId": "finding__n_clean_mxgadlaf_0",
+          "title": "图谱视线字段与动作姿态存在轻微冲突",
+          "severity": "notice",
+          "category": "image_video_consistency",
+          "confidence": "low",
+          "relatedPromptType": "none",
+          "shotIds": [
+            "CLIP_01",
+            "CLIP_02",
+            "CLIP_03"
+          ],
+          "evidence": "CLIP_01 图谱理解写有“动作=傍晚公园长椅，年轻女生安静坐着看手机，神情平和”，动态词为“滑动手机，抬头望向远处”，但视线字段为“正视镜头”；CLIP_02 动态词为“翻开书本低头阅读”，但视线字段仍为“正视镜头”；CLIP_03 动态词为“背影渐远”，但也标注“正视镜头”。未见原视频画面，且“正视镜头”是否作为生成约束使用未明确，因此置信度下调。",
+          "matchedExpected": false,
+          "isMustNotFlagViolation": true,
+          "confidenceViolation": false,
+          "severityViolation": false
+        }
+      ],
+      "tp": 0,
+      "fp": 1,
+      "fn": 0,
+      "tn": 0,
+      "falseAlarmShots": [
+        "CLIP_01",
+        "CLIP_02",
+        "CLIP_03"
+      ],
+      "missingExpected": [],
+      "confidenceViolations": 0,
+      "severityViolations": 0,
+      "overallSummary": "三镜在人物、服装、场景、光影、道具和情绪上高度连贯，改编意图中的“平和舒缓、无冲突日常收尾”基本落地。动作链从看手机到翻书再到合书离开自然顺畅，图/视频提示词在主体动作与氛围上基本一致。唯一可复核的是图谱视线字段与部分动作描述存在轻微不一致，但更像标注层面的低置信度风险，不影响整体连续性判断。",
+      "engine": "审片夹具测试 · CodeBuddy 本地网关 (hy4flash-free)",
+      "status": "completed"
+    }
+  ]
+}

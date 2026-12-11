@@ -1,0 +1,266 @@
+{
+  "sourceVideoId": "yn_087",
+  "sourceVideoPath": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/01a23087-88fd-7476-9366-4db4463e5947.mp4",
+  "probe": {
+    "fps": 24.0,
+    "frameCount": 362,
+    "duration": 15.0833
+  },
+  "cuts": [
+    {
+      "cutId": "CUT_yn_087_001",
+      "sourceVideoId": "yn_087",
+      "timestamp": 7.0417,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 169,
+        "timestamp": 7.0417,
+        "histDiff": 0.1474,
+        "luma": 107.19,
+        "neighborLuma": [
+          103.8,
+          103.2,
+          102.2,
+          107.2,
+          107.8,
+          108.3,
+          109.0
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_yn_087_002",
+      "sourceVideoId": "yn_087",
+      "timestamp": 7.8333,
+      "cutType": "dissolve",
+      "transitionType": "dissolve",
+      "detectionMethod": "pyscenedetect:ContentDetector",
+      "detectionConfidence": 0.55,
+      "detectionEvidence": {
+        "frame": 188,
+        "timestamp": 7.8333,
+        "histDiff": 0.0278,
+        "luma": 117.72,
+        "neighborLuma": [
+          117.7,
+          118.1,
+          117.5,
+          117.7,
+          117.3,
+          117.3,
+          117.7
+        ],
+        "detectorAgreement": {
+          "adaptive": false,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_yn_087_003",
+      "sourceVideoId": "yn_087",
+      "timestamp": 10.5,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 252,
+        "timestamp": 10.5,
+        "histDiff": 0.173,
+        "luma": 97.3,
+        "neighborLuma": [
+          116.2,
+          115.8,
+          114.9,
+          97.3,
+          97.0,
+          97.1,
+          97.6
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_yn_087_004",
+      "sourceVideoId": "yn_087",
+      "timestamp": 11.25,
+      "cutType": "dissolve",
+      "transitionType": "dissolve",
+      "detectionMethod": "pyscenedetect:ContentDetector",
+      "detectionConfidence": 0.55,
+      "detectionEvidence": {
+        "frame": 270,
+        "timestamp": 11.25,
+        "histDiff": 0.0325,
+        "luma": 103.93,
+        "neighborLuma": [
+          101.6,
+          101.7,
+          103.4,
+          103.9,
+          105.2,
+          104.3,
+          103.5
+        ],
+        "detectorAgreement": {
+          "adaptive": false,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    }
+  ],
+  "shots": [
+    {
+      "shotId": "L1_yn_087_001",
+      "sourceVideoId": "yn_087",
+      "startTime": 0.0,
+      "endTime": 7.0417,
+      "duration": 7.0417,
+      "sourceStartFrame": 0,
+      "sourceEndFrame": 168,
+      "startCutId": null,
+      "endCutId": "CUT_yn_087_001",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/01a23087-88fd-7476-9366-4db4463e5947.mp4",
+        "startFrame": 0,
+        "endFrameExclusive": 169,
+        "endFrameInclusive": 168,
+        "boundingCutIds": [
+          "CUT_yn_087_001"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_yn_087_002",
+      "sourceVideoId": "yn_087",
+      "startTime": 7.0417,
+      "endTime": 7.8333,
+      "duration": 0.7916,
+      "sourceStartFrame": 169,
+      "sourceEndFrame": 187,
+      "startCutId": "CUT_yn_087_001",
+      "endCutId": "CUT_yn_087_002",
+      "cutType": "dissolve",
+      "transitionType": "dissolve",
+      "detectionMethod": "pyscenedetect:ContentDetector",
+      "detectionConfidence": 0.55,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/01a23087-88fd-7476-9366-4db4463e5947.mp4",
+        "startFrame": 169,
+        "endFrameExclusive": 188,
+        "endFrameInclusive": 187,
+        "boundingCutIds": [
+          "CUT_yn_087_001",
+          "CUT_yn_087_002"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_yn_087_003",
+      "sourceVideoId": "yn_087",
+      "startTime": 7.8333,
+      "endTime": 10.5,
+      "duration": 2.6667,
+      "sourceStartFrame": 188,
+      "sourceEndFrame": 251,
+      "startCutId": "CUT_yn_087_002",
+      "endCutId": "CUT_yn_087_003",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/01a23087-88fd-7476-9366-4db4463e5947.mp4",
+        "startFrame": 188,
+        "endFrameExclusive": 252,
+        "endFrameInclusive": 251,
+        "boundingCutIds": [
+          "CUT_yn_087_002",
+          "CUT_yn_087_003"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_yn_087_004",
+      "sourceVideoId": "yn_087",
+      "startTime": 10.5,
+      "endTime": 11.25,
+      "duration": 0.75,
+      "sourceStartFrame": 252,
+      "sourceEndFrame": 269,
+      "startCutId": "CUT_yn_087_003",
+      "endCutId": "CUT_yn_087_004",
+      "cutType": "dissolve",
+      "transitionType": "dissolve",
+      "detectionMethod": "pyscenedetect:ContentDetector",
+      "detectionConfidence": 0.55,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/01a23087-88fd-7476-9366-4db4463e5947.mp4",
+        "startFrame": 252,
+        "endFrameExclusive": 270,
+        "endFrameInclusive": 269,
+        "boundingCutIds": [
+          "CUT_yn_087_003",
+          "CUT_yn_087_004"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_yn_087_005",
+      "sourceVideoId": "yn_087",
+      "startTime": 11.25,
+      "endTime": 15.0833,
+      "duration": 3.8333,
+      "sourceStartFrame": 270,
+      "sourceEndFrame": 361,
+      "startCutId": "CUT_yn_087_004",
+      "endCutId": null,
+      "cutType": "dissolve",
+      "transitionType": "dissolve",
+      "detectionMethod": "pyscenedetect:ContentDetector",
+      "detectionConfidence": 0.55,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/01a23087-88fd-7476-9366-4db4463e5947.mp4",
+        "startFrame": 270,
+        "endFrameExclusive": 362,
+        "endFrameInclusive": 361,
+        "boundingCutIds": [
+          "CUT_yn_087_004"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    }
+  ],
+  "validationIssues": [],
+  "layer": "L1_raw_shots",
+  "schemaVersion": "1.0",
+  "linkedClipIds": []
+}

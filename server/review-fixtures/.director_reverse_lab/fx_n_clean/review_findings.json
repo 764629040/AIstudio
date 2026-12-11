@@ -1,0 +1,29 @@
+{
+  "itemId": "fx_n_clean",
+  "itemTitle": "夹具N · 正常负样本（连贯一致）",
+  "status": "completed",
+  "checkedAt": "2026-12-09T15:52:20.284Z",
+  "engine": "审片夹具测试 · CodeBuddy 本地网关 (hy4flash-free)",
+  "overallSummary": "基于提供的原视频多模态摘要与当前提示词，三镜整体连贯一致，人物身份、青年女生米色风衣、傍晚公园长椅/小路、书本与手机道具、暖光色温和平缓情绪均保持衔接。CLIP_01 看手机、CLIP_02 放下手机翻书、CLIP_03 合书离开形成自然日常收尾，图/视频提示词与“平和舒缓”的改编目标吻合。未发现明确的剧情逻辑、人物一致性、场景道具连续性或镜头衔接问题，核心风险点不明显。",
+  "openCount": 0,
+  "criticalCount": 0,
+  "warningCount": 0,
+  "noticeCount": 0,
+  "sourceSnapshot": {
+    "promptVersionNumber": 1,
+    "analysisHash": "aa6ca48619bf329e",
+    "intentHash": "b65afeb5f863bdb7",
+    "shotsHash": "6dd04a3b81ea7b26",
+    "imagePromptHashes": {
+      "CLIP_01": "da05d3c383decaa4",
+      "CLIP_02": "0e9d667b334f676e",
+      "CLIP_03": "3e87768cc4153762"
+    },
+    "videoPromptHashes": {
+      "CLIP_01": "71a1d8ff271b8354",
+      "CLIP_02": "2670591e1937bdfc",
+      "CLIP_03": "66d5e165153bd4b4"
+    }
+  },
+  "findings": []
+}

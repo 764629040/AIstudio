@@ -1,0 +1,43 @@
+{
+  "batch": "第三阶段第一批 · 局部 AI 导演",
+  "generatedAt": "2026-12-10",
+  "channelStatus": "BLOCKED",
+  "channelEvidence": "127.0.0.1:18766 connect ECONNREFUSED；无 GEMINI_API_KEY；未配置新模型/API Key",
+  "verification": {
+    "tsc": "PASS (npm run lint / tsc --noEmit, exit 0)",
+    "directorOfflineTests": "PASS (23/23, tools/director/run_tests.ts)",
+    "localDirectorOfflineCheck": "PASS (tools/director/run_local_director_check.ts, 2 个真实作品均 BLOCKED 且无伪造方案)",
+    "viteBuild": "PASS (npm run build)",
+    "gui": "PASS (内置浏览器实测动态/静态两个入口、面板、BLOCKED 展示)"
+  },
+  "acceptance": {
+    "A_基础交互": "PASS",
+    "B_修改准确性七场景": "BLOCKED",
+    "C_人工确认与版本恢复": "机制层 PASS；AI 方案端到端应用 BLOCKED",
+    "D_Skills 调度与审计": "调度/审计 PASS；AI 生成修订 BLOCKED",
+    "E_作品隔离": "PASS",
+    "F_GUI 实测": "PASS"
+  },
+  "invokedSkills": [
+    {
+      "skillId": "executable:shot-prompt-revision",
+      "status": "INSUFFICIENT_EVIDENCE",
+      "reason": "AI 通道当前不可用，无法生成真实修订方案：connect ECONNREFUSED 127.0.0.1:18766",
+      "countedAsExecuted": true
+    }
+  ],
+  "files": {
+    "added": [
+      "server/director/skills/shot-revision.skill.ts",
+      "server/director/local-shot-director.ts",
+      "src/components/LocalShotDirector.tsx",
+      "tools/director/run_local_director_check.ts"
+    ],
+    "modified": [
+      "server/director/register-builtin.ts",
+      "server.ts",
+      "src/api.ts",
+      "src/components/ReverseLabView.tsx"
+    ]
+  }
+}

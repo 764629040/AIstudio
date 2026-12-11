@@ -1,0 +1,80 @@
+{
+  "analysisId": "L2_bvdv_mxgeusvq_njiw",
+  "sourceVideoId": "bvdv",
+  "l1Fingerprint": "627c2a878bb63f161adcd9b6256484c2bac10a98846b6f0e58689279f557d3f2",
+  "l1SnapshotVersion": "1.0",
+  "segments": [
+    {
+      "segmentId": "seg_001",
+      "sourceVideoId": "bvdv",
+      "title": "未知剧情段落",
+      "summary": "视频整体内容，具体剧情未知",
+      "startTime": 0,
+      "endTime": 10.0417,
+      "duration": 10.0417,
+      "relatedShotIds": [
+        "L1_bvdv_001",
+        "L1_bvdv_002",
+        "L1_bvdv_003",
+        "L1_bvdv_004"
+      ],
+      "mainCharacters": [
+        "未知"
+      ],
+      "locations": [
+        "未知"
+      ],
+      "keyActions": [
+        "未知"
+      ],
+      "dialogueSummary": "",
+      "emotionalState": "未知",
+      "dramaticFunction": "未知",
+      "entryCondition": "视频开始",
+      "exitCondition": "视频结束",
+      "transitionToNext": "不适用（单一叙事段落）",
+      "evidence": {
+        "shotIds": [
+          "L1_bvdv_001",
+          "L1_bvdv_002",
+          "L1_bvdv_003",
+          "L1_bvdv_004"
+        ],
+        "timeRanges": [
+          {
+            "start": 0,
+            "end": 10.0417
+          }
+        ],
+        "notes": [
+          "基于L1时间结构：0.00-1.04s淡入，1.04-3.25s硬切，3.25-9.46s淡出，9.46-10.04s淡出",
+          "无既有镜头分析，无法判断剧情变化"
+        ]
+      },
+      "confidence": 0.3,
+      "reviewStatus": "pending_review",
+      "version": 1,
+      "createdAt": "2026-12-09T17:37:17.750Z",
+      "updatedAt": "2026-12-09T17:37:17.750Z"
+    }
+  ],
+  "relations": [],
+  "overallStorySummary": "基于提供的L1镜头时间结构，视频包含4个镜头段落，总时长10.04秒，但缺乏画面内容分析，无法确定具体剧情内容。",
+  "unresolvedQuestions": [
+    "视频主要内容是什么",
+    "主要人物及其关系",
+    "起始状态与核心矛盾",
+    "关键变化与最终结果"
+  ],
+  "warnings": [
+    "仅提供L1镜头时间结构，无画面内容分析",
+    "无法依据转场类型推断剧情变化",
+    "段落划分基于证据不足的默认处理"
+  ],
+  "modelInfo": {
+    "engine": "WorkBuddy / CodeBuddy 多模态本地网关（主力） (hy4flash-free)"
+  },
+  "createdAt": "2026-12-09T17:37:17.750Z",
+  "version": 1,
+  "stale": false
+}

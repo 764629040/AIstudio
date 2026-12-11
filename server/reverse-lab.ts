@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import crypto from 'node:crypto';
 import dns from 'node:dns/promises';
 import net from 'node:net';
 import http from 'node:http';
@@ -15,6 +16,7 @@ import {
   callStudioTextAI,
   callStudioVideoAI,
   diagnoseMediaGenerationChannels,
+  StudioAudioTranscriptUnavailableError,
   StudioMediaChannelError,
   type MediaChannelDiagnosticReport,
   type MediaChannelErrorCategory,
@@ -247,8 +249,20 @@ export interface ReverseSamplingStrategy {
 export interface ReverseAnalysisEvidence {
   analyzedRealVideo: boolean;
   audioIncluded: boolean;
+  audioIncludedReason?: string;
   audioTranscribed?: boolean;
   audioTranscriptEngine?: string;
+  audioUnderstanding?: {
+    status: 'transcribed' | 'native_video' | 'failed';
+    engine?: string;
+    timestampSource?: string;
+    segmentCount?: number;
+    audioSha256?: string;
+    audioBytes?: number;
+    audioTrackRel?: string;
+    failureReason?: string;
+    attempts?: { engine: string; ok: boolean; reason?: string }[];
+  };
   framesSampled: number;
   samplingStrategy?: ReverseSamplingStrategy;
   modality: 'video' | 'images' | 'seed_preset';
@@ -297,6 +311,7 @@ export interface ReverseTestGenerationShotResult {
   width?: number;
   height?: number;
   promptUsed: string;
+  imagePromptSnapshot?: string;
   videoPromptSnapshot: string;
   copyReadyPromptSnapshot: string;
   aspectRatio: string;
@@ -557,6 +572,44 @@ export interface ReverseVersionSnapshot {
   directorGraph?: ReverseDirectorGraph;
 }
 
+export interface ReverseSkillRunRef {
+  schemaVersion: 'p0c.reverse_skill_run_ref.v1';
+  runId: string;
+  taskId: string;
+  status: 'COMPLETED' | 'BLOCKED' | 'FAILED' | 'REVIEW_REQUIRED';
+  startedAt: string;
+  finishedAt: string;
+  outDir: string;
+  runManifestPath: string;
+  auditDir: string;
+  steps: Array<{
+    skillId: string;
+    name: string;
+    status: string;
+    reason: string;
+    confidence: number;
+    durationMs: number;
+    evidenceCount: number;
+  }>;
+  outputs: {
+    structurePath?: string;
+    scenesPath?: string;
+    dialoguePath?: string;
+    prosodyPath?: string;
+    storyPath?: string;
+    storyEventCount?: number;
+    storyBeatCount?: number;
+    characterPath?: string;
+    characterInstanceCount?: number;
+    characterIdentityCandidateCount?: number;
+    characterRelationCount?: number;
+    audioSha256?: string;
+    resultPath?: string;
+    finalPath?: string;
+  };
+  error?: string;
+}
+
 export interface ReverseLabItem {
   id: string;
   title: string;
@@ -586,6 +639,9 @@ export interface ReverseLabItem {
     shotCount: number;
     avgShotLen: number;
     shotDurs: number[];
+    veryShortShotCount?: number;
+    timelineCoveredSec?: number;
+    timelineGapSec?: number;
     hasAudio?: boolean;
   };
   contactSheetRel?: string;
@@ -598,6 +654,7 @@ export interface ReverseLabItem {
   creativeBrief?: ReverseCreativeBrief;
   consistencyAudit?: ReverseConsistencyAudit;
   testGenerationRuns?: ReverseTestGenerationRun[];
+  reverseSkillRun?: ReverseSkillRunRef;
   videoGenerationRuns?: ReverseVideoGenerationRun[];
   originalityReport?: ReverseOriginalityReport;
   dimensions: ReverseDimensionRow[];
@@ -2138,7 +2195,7 @@ export async function inspectReferenceLink(rawInput: string): Promise<LinkInspec
 
 // ==================== P0-3: 真视频探针 + 多模态代理提取 + 13 维深度反推 ====================
 
-async function probeAndPrepareVideoMedia(
+export async function probeAndPrepareVideoMedia(
   videoPath: string,
   outDir: string,
   itemId: string,
@@ -2214,12 +2271,15 @@ async function probeAndPrepareVideoMedia(
   }
 
   const boundaries = [0, ...hardCuts, duration];
-  const shotDurs = boundaries
-    .slice(1)
-    .map((end, idx) => Math.round((end - boundaries[idx]) * 100) / 100)
-    .filter((d) => d > 0.2);
+  // P0-B 修复：短镜头不再被 0.2s 过滤丢弃（丢弃会让 Σ镜头时长 < 视频时长、ASL 失真），
+  // 只统计并显式标记，保证时间轴完整覆盖。
+  const rawDurs = boundaries.slice(1).map((end, idx) => end - boundaries[idx]);
+  const shotDurs = rawDurs.map((d) => Math.round(d * 100) / 100);
   const shotCount = Math.max(1, shotDurs.length);
-  const avgShotLen = duration > 0 ? Math.round((duration / shotCount) * 100) / 100 : 0;
+  const veryShortShotCount = rawDurs.filter((d) => d < 0.2).length;
+  const timelineCoveredSec = Math.round(rawDurs.reduce((a, b) => a + b, 0) * 1000) / 1000;
+  const timelineGapSec = Math.round(Math.max(0, duration - timelineCoveredSec) * 1000) / 1000;
+  const avgShotLen = shotDurs.length ? Math.round((duration / shotDurs.length) * 100) / 100 : 0;
 
   // 3) 自适应关键帧采样时间轴：根据时长、场景切换（切前/切后）与动作变化动态组合
   const targetMaxFrames = duration <= 20 ? 20 : duration <= 45 ? 28 : duration <= 90 ? 36 : 44;
@@ -2465,6 +2525,9 @@ async function probeAndPrepareVideoMedia(
       shotCount,
       avgShotLen,
       shotDurs,
+      veryShortShotCount,
+      timelineCoveredSec,
+      timelineGapSec,
       hasAudio,
     },
     contactSheetPath,
@@ -3032,7 +3095,14 @@ export async function analyzeVideoIntoReverseLab(
 
     // 独立音频转写与时间戳校验（区分对白 / 旁白 / BGM / 环境音）
     let audioTranscript: StudioAudioTranscriptResult | undefined;
-    if (audioTrackPath && fs.existsSync(audioTrackPath) && fs.statSync(audioTrackPath).size <= 8 * 1024 * 1024) {
+    let audioFailure: { reason: string; attempts?: { engine: string; ok: boolean; reason?: string }[] } | undefined;
+    if (!audioTrackPath || !fs.existsSync(audioTrackPath)) {
+      audioFailure = { reason: '该视频未抽取到独立音轨（无音轨或抽轨失败）' };
+    } else if (fs.statSync(audioTrackPath).size > 8 * 1024 * 1024) {
+      audioFailure = { reason: '音轨大于 8MB，未进入转写（需先压缩音轨）' };
+    } else {
+      const audioBuffer = fs.readFileSync(audioTrackPath);
+      const audioSha256 = crypto.createHash('sha256').update(audioBuffer).digest('hex');
       emitProgress({
         status: 'analyzing',
         acquisitionStage: 'real_video',
@@ -3041,33 +3111,43 @@ export async function analyzeVideoIntoReverseLab(
         traceStep: {
           step: 'audio_transcribe_start',
           status: 'info',
-          detail: `开始独立转写提取音轨 audio_track.mp3（时长 ${probe.duration}s）`,
+          detail: `开始独立转写提取音轨 audio_track.mp3（时长 ${probe.duration}s，sha256 ${audioSha256.slice(0, 16)}…）`,
           ts: new Date().toISOString(),
         },
       });
       try {
         audioTranscript = await callStudioAudioTranscribeAI({
           activeRoot,
-          audioBase64: fs.readFileSync(audioTrackPath).toString('base64'),
+          audioBase64: audioBuffer.toString('base64'),
           mimeType: 'audio/mp3',
           durationSec: probe.duration,
+          audioLocalPath: audioTrackPath,
+          audioRelPath: `${id}/audio_track.mp3`,
+          audioSha256,
+          audioBytes: audioBuffer.length,
         });
         emitProgress({
           status: 'analyzing',
           traceStep: {
             step: 'audio_transcribe_done',
             status: 'ok',
-            detail: `独立音轨转写完成（${audioTranscript.engine}），校验到 ${audioTranscript.segments.length} 段声画时间轴记录`,
+            detail: `独立音轨转写完成（${audioTranscript.engine}，时间戳来源 ${audioTranscript.timestampSource}，音轨 sha256 ${audioTranscript.audioRef.sha256.slice(0, 16)}…），校验到 ${audioTranscript.segments.length} 段声画时间轴记录`,
             ts: new Date().toISOString(),
           },
         });
       } catch (audioErr) {
+        const attempts =
+          audioErr instanceof StudioAudioTranscriptUnavailableError ? audioErr.attempts : undefined;
+        audioFailure = {
+          reason: audioErr instanceof Error ? audioErr.message : '转写失败',
+          attempts,
+        };
         emitProgress({
           status: 'analyzing',
           traceStep: {
             step: 'audio_transcribe_warn',
             status: 'warn',
-            detail: `独立音频转写降级：${audioErr instanceof Error ? audioErr.message : '转写失败'}（将由多模态主模型直接聆听原视频音轨）`,
+            detail: `音频理解失败：${audioFailure.reason}。本次分析仅基于画面，音轨未被理解（audioIncluded=false），台词不得臆造`,
             ts: new Date().toISOString(),
           },
         });
@@ -3075,14 +3155,15 @@ export async function analyzeVideoIntoReverseLab(
     }
 
     const audioTranscriptBlock = audioTranscript
-      ? `\n【独立音频转写与时间戳校验结果（引擎：${audioTranscript.engine}，请与画面及视频原音逐一核对，切勿篡改原话）】\n汇总口播/对白：${audioTranscript.rawTranscript}\nBGM特征：${audioTranscript.audioSummary.bgmStyle}\n环境音特征：${audioTranscript.audioSummary.ambientFeatures}\n时间轴分段：\n${audioTranscript.segments
+      ? `\n【音频理解状态：已真实听音（引擎：${audioTranscript.engine}；时间戳来源：${audioTranscript.timestampSource}；音轨 sha256：${audioTranscript.audioRef.sha256}）】\n请与画面及视频原音逐一核对，切勿篡改原话。汇总口播/对白：${audioTranscript.rawTranscript}\nBGM特征：${audioTranscript.audioSummary.bgmStyle}\n环境音特征：${audioTranscript.audioSummary.ambientFeatures}\n时间轴分段：\n${audioTranscript.segments
           .slice(0, 30)
           .map(
             (s) =>
               `- [${s.timeRange}] (${s.type}${s.speaker ? `·${s.speaker}` : ''} / 置信度:${s.confidence}) ${s.text}${s.verificationNote ? ` 〔${s.verificationNote}〕` : ''}`,
           )
           .join('\n')}`
-      : '';
+      : `\n【音频理解状态：失败 —— 本次没有听到任何声音】原因：${audioFailure?.reason || '未提供可用音轨'}。
+铁律：本次分析只能基于画面。所有 dialogue/audioAndSfx 字段一律写「音轨未解析，无法确认台词与音色」，严禁编造对白、语气或情绪音色；任何对白相关内容只能标记为 inference 并注明未验证。`;
 
     const systemInstruction = `你是顶级短剧导演、拉片拆解专家与 AI 视频制片统筹。
 你会收到**真实视频文件、自适应抽帧总览、高清关键转折帧及独立音轨转写结果**。请严格基于你亲眼看到的画面和亲耳听到的声音，完成高精度短剧理解与可直接生产的六段式方案！
@@ -3306,18 +3387,44 @@ ${params.userNotes ? `【用户补充说明/改编方向】\n${params.userNotes}
       breakdown,
       evidence: {
         analyzedRealVideo: true,
-        audioIncluded: Boolean(probe.hasAudio && (aiRes.modality === 'video' || audioTranscript)),
+        audioIncluded: Boolean(probe.hasAudio && (audioTranscript || aiRes.modality === 'video')),
+        audioIncludedReason: audioTranscript
+          ? `音轨已由 ${audioTranscript.engine} 真实转写（${audioTranscript.segments.length} 段，时间戳来源 ${audioTranscript.timestampSource}）`
+          : aiRes.modality === 'video'
+            ? `多模态引擎 ${aiRes.engine} 原生接收完整视频（含音轨）`
+            : `音频理解失败：${audioFailure?.reason || '未提供可用音轨'}；本次仅基于画面分析`,
         audioTranscribed: Boolean(audioTranscript),
         audioTranscriptEngine: audioTranscript?.engine,
+        audioUnderstanding: audioTranscript
+          ? {
+              status: 'transcribed',
+              engine: audioTranscript.engine,
+              timestampSource: audioTranscript.timestampSource,
+              segmentCount: audioTranscript.segments.length,
+              audioSha256: audioTranscript.audioRef.sha256,
+              audioBytes: audioTranscript.audioRef.bytes,
+              audioTrackRel: audioTranscript.audioRef.relPath,
+              attempts: audioTranscript.attempts,
+            }
+          : aiRes.modality === 'video'
+            ? { status: 'native_video', engine: aiRes.engine }
+            : {
+                status: 'failed',
+                failureReason: audioFailure?.reason || '未提供可用音轨',
+                attempts: audioFailure?.attempts,
+              },
         framesSampled,
         samplingStrategy,
         modality: aiRes.modality,
         engine: aiRes.engine,
         analyzedAt: now,
-        note:
-          aiRes.modality === 'video'
-            ? `已由 ${aiRes.engine} 真实观看视频画面与 ${samplingStrategy.totalFrames} 帧自适应关键帧${audioTranscript ? `，并由 ${audioTranscript.engine} 完成独立音轨转写校验` : probe.hasAudio ? '并聆听原音轨' : ''}。`
-            : `已由 ${aiRes.engine} 真实观察 ${samplingStrategy.totalFrames} 帧自适应抽帧画面${audioTranscript ? `并结合 ${audioTranscript.engine} 独立音轨转写` : ''}完成拆解。`,
+        note: audioTranscript
+          ? aiRes.modality === 'video'
+            ? `已由 ${aiRes.engine} 真实观看视频画面与 ${samplingStrategy.totalFrames} 帧自适应关键帧，并由 ${audioTranscript.engine} 完成 ${audioTranscript.segments.length} 段时间戳级音轨转写（sha256 ${audioTranscript.audioRef.sha256.slice(0, 12)}…）。`
+            : `已由 ${aiRes.engine} 真实观察 ${samplingStrategy.totalFrames} 帧自适应抽帧画面，并结合 ${audioTranscript.engine} 的 ${audioTranscript.segments.length} 段时间戳级音轨转写完成拆解。`
+          : aiRes.modality === 'video'
+            ? `已由 ${aiRes.engine} 原生观看含音轨的完整视频与 ${samplingStrategy.totalFrames} 帧关键帧。`
+            : `已由 ${aiRes.engine} 真实观察 ${samplingStrategy.totalFrames} 帧自适应抽帧画面；音轨未被理解（${audioFailure?.reason || '未提供可用音轨'}），对白与音效未验证。`,
       },
     };
 
@@ -3361,7 +3468,69 @@ ${params.userNotes ? `【用户补充说明/改编方向】\n${params.userNotes}
       },
     };
 
-    const saved = saveItemRecord(activeRoot, rawItem);
+    let saved = saveItemRecord(activeRoot, rawItem);
+
+    // P0-C：反推入口自动执行官方内置技能链（镜头结构 → 场景 → 汇总 → 总控）。
+    // 动态导入避免 server/director 的静态依赖反向拖入反推主模块；技能失败只记录，不删除已落盘作品。
+    try {
+      const { runReverseSkillPipeline } = await import('./director/reverse-skill-pipeline.ts');
+      const run = await runReverseSkillPipeline(activeRoot, {
+        itemId: saved.id,
+        videoPath,
+        videoRel: `${saved.id}/${path.basename(videoPath)}`,
+        analysisGoal: 'full_film_structure',
+      });
+      saved = saveItemRecord(activeRoot, {
+        ...saved,
+        reverseSkillRun: {
+          schemaVersion: 'p0c.reverse_skill_run_ref.v1',
+          runId: run.summary.runId,
+          taskId: run.summary.taskId,
+          status: run.summary.status,
+          startedAt: run.summary.startedAt,
+          finishedAt: run.summary.finishedAt,
+          outDir: run.summary.outDir,
+          runManifestPath: run.summary.runManifestPath,
+          auditDir: run.summary.auditDir,
+          steps: run.summary.steps.map((s) => ({
+            skillId: s.skillId,
+            name: s.name,
+            status: s.status,
+            reason: s.reason,
+            confidence: s.confidence,
+            durationMs: s.durationMs,
+            evidenceCount: s.evidenceCount,
+          })),
+          outputs: run.summary.outputs,
+          error: run.summary.error,
+        },
+        updatedAt: new Date().toISOString(),
+      });
+    } catch (err) {
+      // 技能链异常不阻断反推作品落盘；必须在条目上留下失败证据。
+      try {
+        saved = saveItemRecord(activeRoot, {
+          ...saved,
+          reverseSkillRun: {
+            schemaVersion: 'p0c.reverse_skill_run_ref.v1',
+            runId: '',
+            taskId: '',
+            status: 'FAILED',
+            startedAt: new Date().toISOString(),
+            finishedAt: new Date().toISOString(),
+            outDir: '',
+            runManifestPath: '',
+            auditDir: '',
+            steps: [],
+            outputs: {},
+            error: `技能链启动失败：${err instanceof Error ? err.message : String(err)}`,
+          },
+          updatedAt: new Date().toISOString(),
+        });
+      } catch {
+        // ignore
+      }
+    }
 
     // 后台自动启动全局技能学习任务（非阻塞前台创作，绝不修改默认技能）
     try {
@@ -4432,6 +4601,7 @@ export async function testGenerateReverseShots(
         shotId: shot.shotId,
         status: 'blocked',
         promptUsed,
+        imagePromptSnapshot: shot.imagePrompt || '',
         videoPromptSnapshot: shot.videoPrompt,
         copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
         aspectRatio,
@@ -4494,6 +4664,7 @@ export async function testGenerateReverseShots(
         width,
         height,
         promptUsed,
+        imagePromptSnapshot: shot.imagePrompt || '',
         videoPromptSnapshot: shot.videoPrompt,
         copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
         aspectRatio,
@@ -4524,6 +4695,7 @@ export async function testGenerateReverseShots(
         shotId: shot.shotId,
         status: isHardBlock ? 'blocked' : 'failed',
         promptUsed,
+        imagePromptSnapshot: shot.imagePrompt || '',
         videoPromptSnapshot: shot.videoPrompt,
         copyReadyPromptSnapshot: shot.copyReadyPrompt || shot.videoPrompt,
         aspectRatio,
@@ -5758,11 +5930,22 @@ export function getDirectorWorkspaceForReverseItem(
   pendingProposals: ReverseAdaptationProposal[];
   recentProposals: ReverseAdaptationProposal[];
   workspaceContext: DirectorWorkspaceContextFile;
+  reverseSkillRun: ReverseSkillRunRef | null;
+  reverseResult: unknown | null;
 } {
   const item = getReverseItem(activeRoot, itemId);
   if (!item) throw new Error('未找到对应的爆款反推档案');
   const allProposals = listDirectorProposalsForItem(activeRoot, item.id);
   const workspaceContext = loadDirectorWorkspaceContext(activeRoot, item.id);
+  let reverseResult: unknown | null = null;
+  const resultPath = item.reverseSkillRun?.outputs?.resultPath;
+  if (resultPath && fs.existsSync(resultPath)) {
+    try {
+      reverseResult = JSON.parse(fs.readFileSync(resultPath, 'utf8'));
+    } catch {
+      reverseResult = null;
+    }
+  }
   return {
     itemId: item.id,
     itemTitle: item.title,
@@ -5771,6 +5954,8 @@ export function getDirectorWorkspaceForReverseItem(
     pendingProposals: allProposals.filter((p) => p.status === 'pending'),
     recentProposals: allProposals.slice(0, 20),
     workspaceContext,
+    reverseSkillRun: item.reverseSkillRun || null,
+    reverseResult,
   };
 }
 

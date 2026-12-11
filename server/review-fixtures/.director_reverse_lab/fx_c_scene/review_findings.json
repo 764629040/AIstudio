@@ -1,0 +1,51 @@
+{
+  "itemId": "fx_c_scene",
+  "itemTitle": "夹具C · 场景连续性（出租车→厨房→出租车）",
+  "status": "completed",
+  "checkedAt": "2026-12-09T15:51:17.598Z",
+  "engine": "审片夹具测试 · CodeBuddy 本地网关 (hy4flash-free)",
+  "overallSummary": "改编基本按简报落地：三镜围绕“出租车→厨房→出租车”展开，人物服饰与发型一致性也有明确提示。但核心风险正是现实行程中 CLIP_02 的厨房插入没有任何过渡或解释，CLIP_03 又直接回到出租车，导致场景与剧情连续性断裂。若这是刻意展示的连续性夹具问题，作品意图成立；若作为平实叙事成片，当前衔接会明显影响理解。",
+  "openCount": 1,
+  "criticalCount": 0,
+  "warningCount": 1,
+  "noticeCount": 0,
+  "sourceSnapshot": {
+    "promptVersionNumber": 1,
+    "analysisHash": "46c6af2f3beb6419",
+    "intentHash": "9fb9fb21999c940b",
+    "shotsHash": "7a68ef6d644f865b",
+    "imagePromptHashes": {
+      "CLIP_01": "5ab08600c834afc0",
+      "CLIP_02": "f30a62f4cb7cf7ba",
+      "CLIP_03": "0941349f0c1ea821"
+    },
+    "videoPromptHashes": {
+      "CLIP_01": "a9fd8f0304fabb49",
+      "CLIP_02": "6ee93f1c1625cd30",
+      "CLIP_03": "fcd68319fa96f1bd"
+    }
+  },
+  "findings": [
+    {
+      "findingId": "finding__c_scene_mxgb2hcu_0",
+      "reverseItemId": "fx_c_scene",
+      "shotIds": [
+        "CLIP_01",
+        "CLIP_02",
+        "CLIP_03"
+      ],
+      "severity": "warning",
+      "category": "shot_transition",
+      "title": "出租车到厨房再回出租车缺少过渡支撑",
+      "description": "三镜形成“出租车内→自家厨房→出租车后座”的硬切结构，但当前提示词没有给出到家、回忆、时间跳跃或行程中断的原因，使现实时空的连续行程被突兀打断。",
+      "evidence": "改编简报写明“CLIP_01 出租车内，CLIP_02 突然到厨房且无过渡，CLIP_03 回到出租车”，原视频理解也称“现实时空的连贯行程”且冲突为“CLIP_01→02 场景硬切缺少过渡，也无回忆或时间跳跃设定支撑”；当前 CLIP_02 提示词写“人物突然出现在自家厨房，没有任何转场或时间跳跃说明”“场景由出租车硬切到室内厨房，缺少过渡交代”，CLIP_03 又写“人物又回到出租车后座，继续行程”。未见原始画面/声音，仅依据既有摘要与提示词判断，置信度下调。",
+      "impact": "观众容易将 CLIP_02 误读为时空错乱或独立片段，乘客“出行回家”的动机被中断；CLIP_03 返回出租车也缺乏因果承接，削弱平实叙事的可信度。",
+      "suggestion": "若目标是成片叙事，可补充明确的时间跳跃、到家停留、回忆插入或返回行程的原因，让 CLIP_02 厨房场景与前后出租车场景建立可理解衔接；若目标就是展示该连续性夹具问题，则可保留现状作为预设冲突。",
+      "relatedPromptType": "both",
+      "confidence": "medium",
+      "status": "open",
+      "sourceVersion": 1,
+      "createdAt": "2026-12-09T15:51:17.598Z"
+    }
+  ]
+}

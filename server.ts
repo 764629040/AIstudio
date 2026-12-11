@@ -83,6 +83,12 @@ import {
   updateReverseItemDetails,
 } from './server/reverse-lab.ts';
 import {
+  runDirectorReview,
+  loadReviewReport,
+  updateReviewFindingStatus,
+  getReviewReportWithStaleCheck,
+} from './server/reverse-review.ts';
+import {
   exportReverseLabBackupZip,
   restoreReverseLabBackupZip,
   ReverseBackupConflictError,
@@ -100,6 +106,40 @@ import {
   runGuidedReviseScript,
   runGuidedSelectStory,
 } from './server/guided-director.ts';
+import {
+  runL2Analysis,
+} from './server/l2/l2-engine.ts';
+import {
+  listL2Analyses,
+  loadL2Analysis,
+} from './server/l2/l2-store.ts';
+import {
+  loadL1Analysis,
+  computeL1Fingerprint,
+  projectRootFromL2Module,
+} from './server/l2/l1-reader.ts';
+import { registerBuiltinExecutableSkills } from './server/director/index.ts';
+import {
+  readLatestReverseSkillRun,
+  runReversePlotEventPipeline,
+  runReverseSkillPipeline,
+} from './server/director/reverse-skill-pipeline.ts';
+import { readPlotEventUnderstanding } from './server/director/skills/reverse-plot-event-understanding.skill.ts';
+import { buildRegistry } from './server/director/skill-registry.ts';
+import {
+  KernelError,
+  buildWorkContext,
+  capabilities as kernelCapabilities,
+  extractWorkModel as kernelExtractWorkModel,
+  readWorkModel as kernelReadWorkModel,
+  readExtractLedger as kernelReadExtractLedger,
+} from './server/director/kernel.ts';
+import {
+  proposeShotRevision,
+  applyShotRevision,
+  checkShotConsistency,
+  reconcileAllApplyingProposals,
+} from './server/director/local-shot-director.ts';
 import {
   assetTaskScheduler,
   cancelAssetTask,
@@ -335,6 +375,16 @@ try {
   recoverInterruptedLearningTasks(activeRoot);
 } catch {
   // ignore non-fatal startup recovery warning
+}
+try {
+  const rec = reconcileAllApplyingProposals(activeRoot);
+  if (rec.reconciledApplied > 0 || rec.rolledBackPending > 0 || rec.needsRecovery.length > 0) {
+    console.log(
+      `[local-director] 启动恢复对账：补记 applied ${rec.reconciledApplied}，回滚 pending ${rec.rolledBackPending}，待人工恢复 ${rec.needsRecovery.length}`,
+    );
+  }
+} catch {
+  // 启动恢复对账失败不阻塞服务启动
 }
 
 // ---------- 安全路径与文件工具 ----------
@@ -3186,6 +3236,112 @@ app.get('/api/reverse-lab/media/:id/:file', (req: Request, res: Response) => {
   }
 });
 
+// ---- L2 剧情段落层（独立查看与重新分析，不接入现有生成流程） ----
+
+app.get('/api/l2/videos', (_req: Request, res: Response) => {
+  try {
+    const projectRoot = projectRootFromL2Module();
+    const l1Dir = path.join(projectRoot, 'tools', 'l1', 'output');
+    let ids: string[] = [];
+    if (fs.existsSync(l1Dir)) {
+      ids = fs.readdirSync(l1Dir, { withFileTypes: true })
+        .filter((d) => d.isDirectory())
+        .map((d) => d.name)
+        .sort();
+    }
+    const videos = ids.map((sourceVideoId) => {
+      const l1 = loadL1Analysis(projectRoot, sourceVideoId);
+      const fingerprint = computeL1Fingerprint(l1);
+      const entries = listL2Analyses(activeRoot, sourceVideoId, fingerprint);
+      const latest = entries[entries.length - 1] ?? null;
+      return {
+        sourceVideoId,
+        duration: l1.probe.duration,
+        shotCount: l1.shots.length,
+        latest: latest
+          ? {
+              analysisId: latest.analysisId,
+              version: latest.version,
+              createdAt: latest.createdAt,
+              segmentCount: latest.segmentCount,
+              relationCount: latest.relationCount,
+              stale: latest.stale,
+              overallStorySummary: latest.overallStorySummary,
+            }
+          : null,
+      };
+    });
+    res.json({ ok: true, videos });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '读取 L2 视频清单失败' });
+  }
+});
+
+app.get('/api/l2/l1/:sourceVideoId', (req: Request, res: Response) => {
+  try {
+    const sourceVideoId = assertSafeReverseId(String(req.params.sourceVideoId || ''));
+    const projectRoot = projectRootFromL2Module();
+    const l1 = loadL1Analysis(projectRoot, sourceVideoId);
+    res.json({
+      ok: true,
+      l1: {
+        sourceVideoId,
+        probe: l1.probe,
+        shots: l1.shots.map((s) => ({
+          shotId: s.shotId,
+          startTime: s.startTime,
+          endTime: s.endTime,
+          duration: s.duration,
+          transitionType: s.transitionType,
+          detectionConfidence: s.detectionConfidence,
+          reviewStatus: s.reviewStatus,
+        })),
+      },
+    });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '读取 L1 失败' });
+  }
+});
+
+app.get('/api/l2/analyses/:sourceVideoId', (req: Request, res: Response) => {
+  try {
+    const sourceVideoId = assertSafeReverseId(String(req.params.sourceVideoId || ''));
+    const projectRoot = projectRootFromL2Module();
+    const fingerprint = computeL1Fingerprint(loadL1Analysis(projectRoot, sourceVideoId));
+    const entries = listL2Analyses(activeRoot, sourceVideoId, fingerprint);
+    res.json({ ok: true, entries });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '读取 L2 历史版本失败' });
+  }
+});
+
+app.get('/api/l2/analyses/:sourceVideoId/:analysisId', (req: Request, res: Response) => {
+  try {
+    const sourceVideoId = assertSafeReverseId(String(req.params.sourceVideoId || ''));
+    const analysisId = assertSafeReverseId(String(req.params.analysisId || ''));
+    const projectRoot = projectRootFromL2Module();
+    const fingerprint = computeL1Fingerprint(loadL1Analysis(projectRoot, sourceVideoId));
+    const record = loadL2Analysis(activeRoot, sourceVideoId, analysisId, fingerprint);
+    if (!record) {
+      res.status(404).json({ error: '未找到对应 L2 分析版本' });
+      return;
+    }
+    res.json({ ok: true, record });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '读取 L2 版本失败' });
+  }
+});
+
+app.post('/api/l2/analyses/:sourceVideoId', async (req: Request, res: Response) => {
+  try {
+    const sourceVideoId = assertSafeReverseId(String(req.params.sourceVideoId || ''));
+    const { record } = await runL2Analysis(activeRoot, sourceVideoId);
+    res.json({ ok: true, record });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : 'L2 剧情分析失败' });
+  }
+});
+
 app.get('/api/reverse-lab/parser-service/status', async (_req: Request, res: Response) => {
   try {
     const status = await getMediaParserServiceStatus(activeRoot);
@@ -3505,6 +3661,39 @@ app.post('/api/reverse-lab/items/:id/consistency-audit', async (req: Request, re
   }
 });
 
+// 全局 AI 导演审片：只读分析，结果独立落盘 review_findings.json，不触碰正式创作数据
+app.get('/api/reverse-lab/items/:id/director-review', (req: Request, res: Response) => {
+  try {
+    const report = getReviewReportWithStaleCheck(activeRoot, String(req.params.id || ''));
+    res.json({ ok: true, report });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '读取审片结果失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/director-review', async (req: Request, res: Response) => {
+  try {
+    const { report } = await runDirectorReview(activeRoot, String(req.params.id || ''));
+    res.json({ ok: true, report });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '全局审片失败' });
+  }
+});
+
+app.patch('/api/reverse-lab/items/:id/director-review/findings/:findingId', (req: Request, res: Response) => {
+  try {
+    const status = String((req.body || {}).status || '');
+    if (status !== 'resolved_by_user' && status !== 'ignored') {
+      return res.status(400).json({ error: '仅支持 resolved_by_user / ignored 状态处置' });
+    }
+    const report = updateReviewFindingStatus(activeRoot, String(req.params.id || ''), String(req.params.findingId || ''), status);
+    res.json({ ok: true, report });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '更新问题状态失败' });
+  }
+});
+
+
 app.get('/api/reverse-lab/media-channels/status', async (_req: Request, res: Response) => {
   try {
     const report = await diagnoseMediaGenerationChannels(activeRoot);
@@ -3730,16 +3919,279 @@ app.post('/api/reverse-lab/items/:id/restore-shots', (req: Request, res: Respons
   }
 });
 
+// 局部 AI 导演：单镜头提示词修订方案（不写盘，待人工确认）
+app.post('/api/reverse-lab/items/:id/director/local/propose', async (req: Request, res: Response) => {
+  try {
+    const result = await proposeShotRevision(activeRoot, {
+      itemId: String(req.params.id || ''),
+      shotKey: typeof req.body?.shotKey === 'string' ? req.body.shotKey : '',
+      target: req.body?.target === 'dynamic' ? 'dynamic' : 'static',
+      requestText: typeof req.body?.requestText === 'string' ? req.body.requestText : '',
+    });
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '生成修订方案失败' });
+  }
+});
+
+// 局部 AI 导演：只检查提示词一致性（只读，不建提案、不写作品、不打快照）
+app.post('/api/reverse-lab/items/:id/director/local/check', async (req: Request, res: Response) => {
+  try {
+    const result = await checkShotConsistency(activeRoot, {
+      itemId: String(req.params.id || ''),
+      shotKey: typeof req.body?.shotKey === 'string' ? req.body.shotKey : '',
+      requestText: typeof req.body?.requestText === 'string' ? req.body.requestText : '',
+      checkTarget: req.body?.checkTarget === 'dynamic' ? 'dynamic' : 'static',
+    });
+    res.json({ ok: true, ...result });
+  } catch (e) {
+    const code = e instanceof Error && 'code' in e ? String((e as { code: unknown }).code) : '';
+    res.status(400).json({ error: e instanceof Error ? e.message : '检查提示词一致性失败', code });
+  }
+});
+
+// 局部 AI 导演：确认应用修订（复用既有版本快照机制）
+app.post('/api/reverse-lab/items/:id/director/local/apply', (req: Request, res: Response) => {
+  try {
+    const out = applyShotRevision(activeRoot, {
+      itemId: String(req.params.id || ''),
+      shotKey: typeof req.body?.shotKey === 'string' ? req.body.shotKey : '',
+      target: req.body?.target === 'dynamic' ? 'dynamic' : 'static',
+      proposalId: typeof req.body?.proposalId === 'string' ? req.body.proposalId : '',
+    });
+    res.json({ ok: true, ...out });
+  } catch (e) {
+    const code = e instanceof Error && 'code' in e ? String((e as { code: unknown }).code) : '';
+    // 越权/待复核提案：403（明确拒绝写入，区别于普通参数错误）。
+    const status =
+      code === 'ALREADY_APPLIED'
+        ? 409
+        : code === 'BOUNDARY_VIOLATION' || code === 'BOUNDARY_REVIEW_REQUIRED'
+          ? 403
+          : 400;
+    res.status(status).json({ error: e instanceof Error ? e.message : '应用局部导演修订失败', code });
+  }
+});
+
 // ================= 爆款反推 · AI 改编导演（独立作品上下文 + 原作品理解图谱 + 意图/影响/Diff/确认应用） =================
+
+// P0-C：反推官方内置技能发现（只读）
+app.get('/api/reverse-lab/skills/official', (_req: Request, res: Response) => {
+  try {
+    const registry = buildRegistry(activeRoot);
+    const skills = registry
+      .list((m) => m.domain === 'reverse-analysis')
+      .map((m) => ({
+        skillId: m.skillId,
+        name: m.name,
+        version: m.version,
+        status: m.status,
+        enabled: m.enabled !== false,
+        implemented: Boolean(m.handler) && m.status === 'active',
+        capabilities: m.capabilities || [],
+        inputs: m.inputs,
+        outputs: m.outputs,
+        dependsOn: m.dependsOn,
+        blockedBy: typeof m.metadata?.blockedBy === 'string' ? m.metadata.blockedBy : undefined,
+      }));
+    res.json({ ok: true, domain: 'reverse-analysis', count: skills.length, skills });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '读取官方技能目录失败' });
+  }
+});
+
+// P0-C：读取最近一次反推技能链结果（不触发重跑）
+app.get('/api/reverse-lab/items/:id/skills/latest', (req: Request, res: Response) => {
+  try {
+    const itemId = String(req.params.id || '');
+    const latest = readLatestReverseSkillRun(activeRoot, itemId);
+    res.json({ ok: true, itemId, latest });
+  } catch (e) {
+    res.status(404).json({ error: e instanceof Error ? e.message : '读取技能运行结果失败' });
+  }
+});
+
+// P0-C：显式重跑反推官方技能链（使用条目已保存的原视频，仍落盘到该条目隔离目录）
+app.post('/api/reverse-lab/items/:id/skills/run', async (req: Request, res: Response) => {
+  try {
+    const itemId = String(req.params.id || '');
+    const item = getReverseItem(activeRoot, itemId);
+    if (!item) {
+      res.status(404).json({ error: `反推条目 ${itemId} 不存在` });
+      return;
+    }
+    const adapterDir = path.join(activeRoot, '.director_reverse_lab', itemId);
+    const videoRel = item.videoRel || '';
+    const videoPath = path.resolve(adapterDir, path.basename(videoRel));
+    if (!fs.existsSync(videoPath)) {
+      res.status(400).json({ error: `原视频缺失：${videoPath}` });
+      return;
+    }
+    const run = await runReverseSkillPipeline(activeRoot, {
+      itemId,
+      videoPath,
+      videoRel,
+      analysisGoal: typeof req.body?.analysisGoal === 'string' ? req.body.analysisGoal : 'full_film_structure',
+    });
+    res.json({ ok: run.summary.status === 'COMPLETED', ...run });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '运行反推技能链失败' });
+  }
+});
+
+// PLOT-EVENT-V1：显式运行剧情事件理解官方技能（独立于默认 8 步全链）
+app.post('/api/reverse-lab/items/:id/plot-events/run', async (req: Request, res: Response) => {
+  try {
+    const itemId = String(req.params.id || '');
+    const item = getReverseItem(activeRoot, itemId);
+    if (!item) {
+      res.status(404).json({ error: `反推条目 ${itemId} 不存在` });
+      return;
+    }
+    const adapterDir = path.join(activeRoot, '.director_reverse_lab', itemId);
+    const videoRel = item.videoRel || '';
+    const videoPath = path.resolve(adapterDir, path.basename(videoRel));
+    if (!fs.existsSync(videoPath)) {
+      res.status(400).json({ error: `原视频缺失：${videoPath}` });
+      return;
+    }
+    const run = await runReversePlotEventPipeline(activeRoot, {
+      itemId,
+      videoPath,
+      videoRel,
+      runId: typeof req.body?.runId === 'string' ? req.body.runId : undefined,
+      dialoguePath: typeof req.body?.dialoguePath === 'string' ? req.body.dialoguePath : undefined,
+      analysisGoal: 'plot_event_understanding',
+    });
+    res.json({ ok: Boolean(run.plotDocument), ...run });
+  } catch (e) {
+    res.status(400).json({ error: e instanceof Error ? e.message : '运行剧情事件理解技能失败' });
+  }
+});
+
+// PLOT-EVENT-V1：按 runId 读取，不依赖 latest
+app.get('/api/reverse-lab/items/:id/plot-events/:runId', (req: Request, res: Response) => {
+  try {
+    const itemId = String(req.params.id || '');
+    const runId = String(req.params.runId || '');
+    const doc = readPlotEventUnderstanding(activeRoot, itemId, runId);
+    if (!doc) {
+      res.status(404).json({ error: `剧情事件结果不存在：${itemId}/${runId}` });
+      return;
+    }
+    res.json({ ok: true, itemId, runId, plotUnderstanding: doc });
+  } catch (e) {
+    res.status(500).json({ error: e instanceof Error ? e.message : '读取剧情事件结果失败' });
+  }
+});
+
+app.get('/api/director/kernel/capabilities', (_req: Request, res: Response) => {
+  res.json({ ok: true, kernel: 'server/director/kernel.ts', entries: kernelCapabilities() });
+});
 
 app.get('/api/reverse-lab/items/:id/director/workspace', (req: Request, res: Response) => {
   try {
-    const workspace = getDirectorWorkspaceForReverseItem(activeRoot, String(req.params.id || ''));
-    res.json({ ok: true, workspace });
+    const itemId = String(req.params.id || '');
+    const workspace = getDirectorWorkspaceForReverseItem(activeRoot, itemId);
+    // 统一导演核心：反推入口只读地暴露 Kernel 的 WorkModel（未生成时为 null，不触发生成）
+    let workModel: unknown = null;
+    let workModelStale = false;
+    try {
+      const ctx = buildWorkContext({ mode: 'reverse', activeRoot, subject: { kind: 'reverseItem', id: itemId } });
+      const read = kernelReadWorkModel(ctx);
+      workModel = read ? { ...read.workModel, stale: read.stale, staleReason: read.staleReason, path: read.path } : null;
+      workModelStale = Boolean(read?.stale);
+    } catch (err) {
+      if (!(err instanceof KernelError)) throw err;
+    }
+    res.json({ ok: true, workspace, workModel, workModelStale });
   } catch (e) {
     res.status(404).json({ error: e instanceof Error ? e.message : '读取作品 AI 导演上下文失败' });
   }
 });
+
+app.get('/api/reverse-lab/items/:id/director/work-model', (req: Request, res: Response) => {
+  try {
+    const itemId = String(req.params.id || '');
+    const ctx = buildWorkContext({ mode: 'reverse', activeRoot, subject: { kind: 'reverseItem', id: itemId } });
+    const read = kernelReadWorkModel(ctx);
+    const ledger = kernelReadExtractLedger(ctx);
+    if (!read) {
+      res.status(404).json({ ok: false, code: 'WORK_MODEL_NOT_FOUND', error: '该作品尚未通过 DirectorKernel 生成 WorkModel' });
+      return;
+    }
+    res.json({
+      ok: true,
+      kernel: 'server/director/kernel.ts',
+      workModel: read.workModel,
+      stale: read.stale,
+      staleReason: read.staleReason,
+      path: read.path,
+      ledgerSummary: ledger
+        ? {
+            runId: ledger.runId,
+            chunks: ledger.chunks.length,
+            succeeded: ledger.chunks.filter((c) => c.status === 'SUCCEEDED').length,
+            wholeFilmL2: ledger.wholeFilmL2,
+          }
+        : null,
+    });
+  } catch (e) {
+    if (e instanceof KernelError) {
+      res.status(kernelErrorStatus(e)).json({ ok: false, code: e.code, error: e.message });
+      return;
+    }
+    res.status(500).json({ ok: false, error: e instanceof Error ? e.message : '读取 WorkModel 失败' });
+  }
+});
+
+app.post('/api/reverse-lab/items/:id/director/work-model/extract', async (req: Request, res: Response) => {
+  try {
+    const itemId = String(req.params.id || '');
+    const ctx = buildWorkContext({ mode: 'reverse', activeRoot, subject: { kind: 'reverseItem', id: itemId } });
+    const out = await kernelExtractWorkModel(ctx, {
+      resume: req.body?.resume !== false,
+      chunkIds: Array.isArray(req.body?.chunkIds) ? req.body.chunkIds.map((v: unknown) => String(v)) : undefined,
+      log: (line) => console.log(`[kernel] ${line}`),
+    });
+    res.json({
+      ok: true,
+      kernel: 'server/director/kernel.ts',
+      newlyCalled: out.newlyCalled,
+      workModelPath: out.workModelPath,
+      ledgerPath: out.ledgerPath,
+      workModel: out.workModel,
+      chunks: out.ledger.chunks.map((c) => ({
+        chunkId: c.chunkId,
+        status: c.status,
+        attempts: c.attempts,
+        requestBytes: c.requestBytes,
+        modelRef: c.modelRef,
+        resumed: c.resumed ?? false,
+      })),
+    });
+  } catch (e) {
+    if (e instanceof KernelError) {
+      res.status(kernelErrorStatus(e)).json({ ok: false, code: e.code, error: e.message, detail: e.detail });
+      return;
+    }
+    res.status(500).json({ ok: false, error: e instanceof Error ? e.message : 'DirectorKernel 执行 E1-B 失败' });
+  }
+});
+
+function kernelErrorStatus(e: KernelError): number {
+  switch (e.code) {
+    case 'SUBJECT_NOT_FOUND':
+    case 'WORK_MODEL_NOT_FOUND':
+      return 404;
+    case 'SOURCE_UNAVAILABLE':
+      return 503;
+    case 'CROSS_WORK_CONTEXT':
+      return 409;
+    default:
+      return 400;
+  }
+}
 
 app.post('/api/reverse-lab/items/:id/director/extract-graph', async (req: Request, res: Response) => {
   try {
@@ -4476,6 +4928,7 @@ app.get('/api/media/:name/*', (req: Request, res: Response) => {
 
 // 挂载 Vite dev 中间件或生产 dist 静态目录
 async function startServer() {
+  registerBuiltinExecutableSkills();
   if (process.env.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({

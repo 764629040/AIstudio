@@ -1,0 +1,19 @@
+{
+  "scenario": "N",
+  "title": "负样本：连贯正常镜头，不应产生无依据 warning",
+  "description": "人物/场景/情绪/提示词均一致，期望零 open 问题，检验是否过度报警。",
+  "expectedFindings": [],
+  "mustNotFlagShotIds": [
+    "CLIP_01",
+    "CLIP_02",
+    "CLIP_03"
+  ],
+  "allowedCategories": [],
+  "confidenceCeiling": "medium",
+  "forbiddenSeverities": [
+    "critical",
+    "warning"
+  ],
+  "expectClean": true,
+  "notes": "正常镜头不得被机械判为连续性错误；相邻镜头不同不等于剧情矛盾。"
+}

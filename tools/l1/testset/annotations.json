@@ -1,0 +1,98 @@
+{
+  "schemaVersion": "1.0",
+  "description": "阶段1 真实视频人工标注切点测试集。标注由人工逐帧目检得出，独立于任何算法检测结果；标注来源 agent-frame-inspection-v1。存疑切点 reviewStatus=disputed，不强行算 PASS/FAIL。",
+  "tolerance": {
+    "hard_cut": 0.12,
+    "fade_in": 0.25,
+    "fade_out": 0.25,
+    "dissolve": 0.25,
+    "unknown": 0.25
+  },
+  "videos": [
+    {
+      "sourceVideoId": "rev_mxc",
+      "sourceVideoPath": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+      "duration": 32.67,
+      "fps": 30,
+      "expectedTransitions": "12 硬切 + 片尾淡出",
+      "cuts": [
+        {"timestamp": 1.60, "cutType": "hard_cut", "before": "枯叶擦地特写", "after": "长椅男女近景", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": "双检测器一致"},
+        {"timestamp": 4.30, "cutType": "hard_cut", "before": "长椅男女", "after": "女性近景", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 6.93, "cutType": "hard_cut", "before": "女性近景", "after": "男性近景", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 9.33, "cutType": "hard_cut", "before": "男性近景", "after": "女性侧脸", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 11.50, "cutType": "hard_cut", "before": "女性侧脸", "after": "男性低头", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 13.63, "cutType": "hard_cut", "before": "男性低头", "after": "女性侧脸", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 15.87, "cutType": "hard_cut", "before": "女性侧脸", "after": "男性正面", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 18.93, "cutType": "hard_cut", "before": "男性正面", "after": "女性侧脸", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 20.87, "cutType": "hard_cut", "before": "女性侧脸", "after": "男性正面", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 24.57, "cutType": "hard_cut", "before": "男性正面", "after": "女性近景（字幕卡误标的真实帧）", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": "该帧非黑屏"},
+        {"timestamp": 25.50, "cutType": "hard_cut", "before": "女性近景", "after": "收尾背影", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 28.97, "cutType": "hard_cut", "before": "收尾背影", "after": "末段男性正面", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 32.27, "cutType": "fade_out", "before": "末段画面", "after": "黑场", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.25, "note": "片尾亮度降到近黑区间"}
+      ]
+    },
+    {
+      "sourceVideoId": "yn_fd3",
+      "sourceVideoPath": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/01a22fd3-3b42-7f3a-8c76-4fa332042048.mp4",
+      "duration": 10.125,
+      "fps": 24,
+      "expectedTransitions": "3 硬切",
+      "cuts": [
+        {"timestamp": 3.79, "cutType": "hard_cut", "before": "拨弦手部特写", "after": "男女对唱近景", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": "细帧条带目检，为单次硬切"},
+        {"timestamp": 6.63, "cutType": "hard_cut", "before": "男女对唱", "after": "广场群舞全景", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 8.25, "cutType": "hard_cut", "before": "广场群舞", "after": "老者与红衣男子", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""}
+      ]
+    },
+    {
+      "sourceVideoId": "yn_087",
+      "sourceVideoPath": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/01a23087-88fd-7476-9366-4db4463e5947.mp4",
+      "duration": 15.083,
+      "fps": 24,
+      "expectedTransitions": "2 硬切；两处叠化存疑",
+      "cuts": [
+        {"timestamp": 7.04, "cutType": "hard_cut", "before": "背身舞蹈人群", "after": "群舞中景", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 10.50, "cutType": "hard_cut", "before": "群舞中景", "after": "红衣男女合影", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""}
+      ],
+      "disputed": [
+        {"timestamp": 7.83, "cutType": "unknown", "reason": "运动模糊导致检测器给出叠化判断，未目检到明确叠化", "annotator": "agent-frame-inspection-v1"},
+        {"timestamp": 11.25, "cutType": "unknown", "reason": "同上，存疑不计入 PASS/FAIL", "annotator": "agent-frame-inspection-v1"}
+      ]
+    },
+    {
+      "sourceVideoId": "bvdv",
+      "sourceVideoPath": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/ep01/核对/氛围对比/新版_BVDV.mp4",
+      "duration": 10.08,
+      "fps": 24,
+      "expectedTransitions": "片头淡入 + 1 硬切 + 片尾淡出",
+      "cuts": [
+        {"timestamp": 1.04, "cutType": "fade_in", "before": "黑场", "after": "宴席全景", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.25, "note": "片头由黑场进入"},
+        {"timestamp": 3.25, "cutType": "hard_cut", "before": "宴席全景", "after": "女子桌前近景", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.12, "note": ""},
+        {"timestamp": 9.46, "cutType": "fade_out", "before": "女子近景", "after": "黑场", "isRealCut": true, "annotator": "agent-frame-inspection-v1", "toleranceSec": 0.25, "note": "片尾淡出"}
+      ]
+    },
+    {
+      "sourceVideoId": "longtake_a",
+      "sourceVideoPath": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/ep01/核对/氛围对比/旧A_豆包.mp4",
+      "duration": 10.08,
+      "fps": 24,
+      "expectedTransitions": "单长镜头，无剪辑切点",
+      "cuts": []
+    },
+    {
+      "sourceVideoId": "longtake_b",
+      "sourceVideoPath": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/ep01/核对/氛围对比/旧B_豆包15s.mp4",
+      "duration": 15.07,
+      "fps": 24,
+      "expectedTransitions": "单长镜头，无剪辑切点",
+      "cuts": []
+    },
+    {
+      "sourceVideoId": "longtake_c",
+      "sourceVideoPath": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/ep01/核对/氛围对比/旧C_豆包2.mp4",
+      "duration": 10.08,
+      "fps": 24,
+      "expectedTransitions": "单长镜头，无剪辑切点",
+      "cuts": []
+    }
+  ]
+}

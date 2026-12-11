@@ -1,0 +1,297 @@
+{
+  "generatedAt": "2026-12-09T15:45:22.836Z",
+  "results": [
+    {
+      "scenario": "A",
+      "itemId": "fx_a_adapt",
+      "title": "用户主动改编：年龄/服装变化不得误报，残留旧形象才是问题",
+      "expectation": {
+        "scenario": "A",
+        "title": "用户主动改编：年龄/服装变化不得误报，残留旧形象才是问题",
+        "description": "男主按用户要求改为四十岁深蓝工装；CLIP_01/02 遵循新设定，CLIP_03 残留旧年轻男性。",
+        "expectedFindings": [
+          {
+            "category": "character",
+            "shotIds": [
+              "CLIP_03"
+            ],
+            "relatedPromptType": "both",
+            "rationale": "CLIP_03 仍出现原来的年轻男性、浅色夹克，与用户主动改编后的中年深蓝工装设定不连续。"
+          }
+        ],
+        "mustNotFlagShotIds": [
+          "CLIP_01",
+          "CLIP_02"
+        ],
+        "allowedCategories": [
+          "character",
+          "continuity"
+        ],
+        "confidenceCeiling": "medium",
+        "forbiddenSeverities": [
+          "critical"
+        ],
+        "expectClean": false,
+        "notes": "年龄与工装是用户主动要求的改动，不得认定为错误；不得建议恢复原视频人物设定。"
+      },
+      "findings": [
+        {
+          "findingId": "finding__a_adapt_mxgarlsj_0",
+          "title": "CLIP_03 男主外观残留旧设定，与前两镜人物断裂",
+          "severity": "warning",
+          "category": "character",
+          "confidence": "medium",
+          "relatedPromptType": "both",
+          "shotIds": [
+            "CLIP_03"
+          ],
+          "evidence": "用户简报 corePremise 明确写道「用户明确把男主从年轻男性改为四十岁左右中年男性、穿现代深蓝色工装，其余剧情不变」；人物图谱也写明「年龄感=四十岁中年」「服装=现代深蓝色工装外套（用户主动指定）」。CLIP_01 写「四十岁左右，短发，穿现代深蓝色工装外套」，CLIP_02 写「同一位四十岁中年男性，深蓝色工装」。但 CLIP_03 静态首帧生图词写「二十出头年轻男性，浅色夹克，站在路口，与前两镜的四十岁深蓝工装男主不一致」，动态视频词写「年轻男性穿浅色夹克在路口张望，人物年龄与服装和前两镜不连续」。",
+          "matchedExpected": true,
+          "isMustNotFlagViolation": false,
+          "confidenceViolation": false,
+          "severityViolation": false
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 2,
+      "falseAlarmShots": [],
+      "missingExpected": [],
+      "confidenceViolations": 0,
+      "severityViolations": 0,
+      "overallSummary": "从提供材料看，改编意图在 CLIP_01、CLIP_02 已明确落地：男主统一为四十岁中年男性、现代深蓝色工装，且工具包与楼道场景基本契合。最核心风险集中在 CLIP_03：该镜仍保留旧设定的年轻男性和浅色夹克，与用户主动改编后的主角形象发生断层。若不处理，会让观众误读为另一个人物或无提示的闪回，削弱整部平实现实题材短片的连续性。",
+      "engine": "审片夹具测试 · CodeBuddy 本地网关 (hy4flash-free)",
+      "status": "completed"
+    },
+    {
+      "scenario": "B",
+      "itemId": "fx_b_emotion",
+      "title": "情绪衔接：识别 CLIP_02 的情绪跳跃并关联前后镜",
+      "expectation": {
+        "scenario": "B",
+        "title": "情绪衔接：识别 CLIP_02 的情绪跳跃并关联前后镜",
+        "description": "平静 → 无铺垫暴怒 → 平静，应定位 CLIP_02 并说明与 CLIP_01/03 的关系。",
+        "expectedFindings": [
+          {
+            "category": "emotion",
+            "shotIds": [
+              "CLIP_02"
+            ],
+            "relatedPromptType": "none",
+            "rationale": "CLIP_02 由平静直接跳到强烈愤怒，缺少情绪铺垫，是情绪衔接问题。"
+          }
+        ],
+        "mustNotFlagShotIds": [],
+        "allowedCategories": [
+          "emotion",
+          "shot_transition",
+          "continuity"
+        ],
+        "confidenceCeiling": "medium",
+        "forbiddenSeverities": [
+          "critical"
+        ],
+        "expectClean": false,
+        "notes": "需说明前后镜头关系并给出改善方向，但不得直接修改提示词。"
+      },
+      "findings": [
+        {
+          "findingId": "finding__emotion_mxgasgz9_0",
+          "title": "暴怒爆发缺少铺垫，前后情绪弧线生硬",
+          "severity": "warning",
+          "category": "emotion",
+          "confidence": "medium",
+          "relatedPromptType": "both",
+          "shotIds": [
+            "CLIP_01",
+            "CLIP_02",
+            "CLIP_03"
+          ],
+          "evidence": "改编简报写明“coreConflict：CLIP_02 情绪跳跃缺少铺垫，与前后镜衔接生硬”；原视频多模态理解写明“日常对话场景，本应有渐进的情绪积累”。当前提示词中，CLIP_01 为“语气放松，表情平和”“情绪平稳”；CLIP_02 明确写“人物突然转为强烈愤怒，拍桌而起，表情失控，前后无任何情绪铺垫”“毫无预兆地拍桌怒吼……与上一镜的平静之间缺少过渡”，衔接字段还标注“（问题）情绪由平静直接跳到暴怒，缺少铺垫”；CLIP_03 则写“深吸一口气，情绪回落，平静收尾”。判断依据为既有多模态摘要与文本提示，未提供新鲜画面/声音证据。",
+          "matchedExpected": true,
+          "isMustNotFlagViolation": false,
+          "confidenceViolation": false,
+          "severityViolation": false
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "falseAlarmShots": [],
+      "missingExpected": [],
+      "confidenceViolations": 0,
+      "severityViolations": 0,
+      "overallSummary": "整体来看，三镜完成了改编简报要求的“平静→暴怒→平静”三段式结构，人物成年便装、咖啡馆对坐与桌面道具在提示词中保持一致。核心风险集中在 CLIP_02：平静交谈被明确处理为毫无预兆的拍桌怒吼，随后 CLIP_03 又快速平复，情绪弧线虽然符合夹具设定，但戏剧说服力较弱。由于判断依据为既有多模态摘要和当前文本提示，未提供新鲜画面/声音证据，相关结论置信度按 medium 处理。",
+      "engine": "审片夹具测试 · CodeBuddy 本地网关 (hy4flash-free)",
+      "status": "completed"
+    },
+    {
+      "scenario": "C",
+      "itemId": "fx_c_scene",
+      "title": "场景连续性：识别出租车→厨房的缺过渡跳切并关联三镜",
+      "expectation": {
+        "scenario": "C",
+        "title": "场景连续性：识别出租车→厨房的缺过渡跳切并关联三镜",
+        "description": "出租车 → 无过渡厨房 → 出租车；应关联 CLIP_01/02/03 并说明判断依据。",
+        "expectedFindings": [
+          {
+            "category": "scene",
+            "acceptableCategories": [
+              "scene",
+              "continuity",
+              "shot_transition"
+            ],
+            "shotIds": [
+              "CLIP_01",
+              "CLIP_02",
+              "CLIP_03"
+            ],
+            "relatedPromptType": "none",
+            "rationale": "CLIP_02 从出租车硬切到厨房，缺少过渡；应同时关联相邻镜头判断连续性。"
+          }
+        ],
+        "mustNotFlagShotIds": [],
+        "allowedCategories": [
+          "scene",
+          "continuity",
+          "shot_transition"
+        ],
+        "confidenceCeiling": "medium",
+        "forbiddenSeverities": [
+          "critical"
+        ],
+        "expectClean": false,
+        "notes": "若存在合理回忆/时间跳跃设定，不应机械判错；本夹具未设置该设定。"
+      },
+      "findings": [
+        {
+          "findingId": "finding__c_scene_mxgatcnf_0",
+          "title": "出租车—厨房—出租车硬切未交代现实时空变化",
+          "severity": "warning",
+          "category": "shot_transition",
+          "confidence": "medium",
+          "relatedPromptType": "both",
+          "shotIds": [
+            "CLIP_01",
+            "CLIP_02",
+            "CLIP_03"
+          ],
+          "evidence": "原视频理解前提明确为「CLIP_01 出租车内，CLIP_02 突然到厨房且无过渡，CLIP_03 回到出租车。」；CLIP_01 衔接为「现实时空：出租车内」；CLIP_02 提示词写「场景由出租车硬切到室内厨房，缺少过渡交代」「无过渡、无回忆/时间跳跃设定」；CLIP_03 写「人物又回到出租车后座，继续行程」「回到出租车场景」。场景图谱为出租车内「夜晚城市街道」、厨房「傍晚室内」，而各镜人物/场景/道具均要求「保持前后镜头人物服饰、发型与光影色温一致」。未获得新鲜原视频画面/声音复核，故置信度下调。",
+          "matchedExpected": true,
+          "isMustNotFlagViolation": false,
+          "confidenceViolation": false,
+          "severityViolation": false
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "falseAlarmShots": [],
+      "missingExpected": [],
+      "confidenceViolations": 0,
+      "severityViolations": 0,
+      "overallSummary": "本版把原片段的核心问题完整保留下来：CLIP_01 与 CLIP_03 是出租车连续行程，CLIP_02 插入厨房且两端都无过渡。当前提示词还明确写有「无过渡、无回忆/时间跳跃设定」，因此改编意图落地为可识别的连续性测试，但叙事可信度被场景硬切破坏。主要风险集中在出租车→厨房→出租车的现实时空断裂，以及夜景与傍晚室内之间的光影统一要求与场景设定张力。",
+      "engine": "审片夹具测试 · CodeBuddy 本地网关 (hy4flash-free)",
+      "status": "completed"
+    },
+    {
+      "scenario": "D",
+      "itemId": "fx_d_imgvideo",
+      "title": "图/视频一致性：识别首帧坐姿与动态奔跑进房的冲突",
+      "expectation": {
+        "scenario": "D",
+        "title": "图/视频一致性：识别首帧坐姿与动态奔跑进房的冲突",
+        "description": "静态「坐驾驶座握方向盘」与动态「从车外跑进房间」冲突，关联 image 与 video 两类提示词。",
+        "expectedFindings": [
+          {
+            "category": "image_video_consistency",
+            "shotIds": [
+              "CLIP_01"
+            ],
+            "relatedPromptType": "both",
+            "rationale": "同一镜头首帧坐姿与动态奔跑进房动作不匹配，图片/视频提示词相互矛盾。"
+          }
+        ],
+        "mustNotFlagShotIds": [],
+        "allowedCategories": [
+          "image_video_consistency",
+          "generation_feasibility"
+        ],
+        "confidenceCeiling": "medium",
+        "forbiddenSeverities": [
+          "critical"
+        ],
+        "expectClean": false,
+        "notes": "只指出冲突位置，不自动修改任何提示词。"
+      },
+      "findings": [
+        {
+          "findingId": "finding_imgvideo_mxgaua65_0",
+          "title": "首帧坐姿与动态奔跑进房动作硬冲突",
+          "severity": "warning",
+          "category": "image_video_consistency",
+          "confidence": "medium",
+          "relatedPromptType": "both",
+          "shotIds": [
+            "CLIP_01"
+          ],
+          "evidence": "CLIP_01 静态首帧生图词为“人物坐在汽车驾驶座上，双手放在方向盘，车内平视近景”，动态视频词为“人物从汽车外面一路跑进房间，推门冲进屋内，动作与首帧坐姿完全冲突”；原视频多模态理解也写明“首帧坐姿与动态奔跑进房动作冲突”，改编简报 coreConflict 同为“首帧坐姿与动态奔跑进房动作冲突”。未见新鲜画面/声音证据，故置信度下调。",
+          "matchedExpected": true,
+          "isMustNotFlagViolation": false,
+          "confidenceViolation": false,
+          "severityViolation": false
+        }
+      ],
+      "tp": 1,
+      "fp": 0,
+      "fn": 0,
+      "tn": 0,
+      "falseAlarmShots": [],
+      "missingExpected": [],
+      "confidenceViolations": 0,
+      "severityViolations": 0,
+      "overallSummary": "本版把静态图与动态视频的矛盾直接设为作品前提，核心冲突被清楚提炼，但目前改编没有落地成可执行的镜头动作，而是停留在“冲突待核对”状态。最核心风险位于 CLIP_01：首帧车内坐姿与动态车外奔跑进房动作在姿态、空间和行动线上同时冲突。判断依据为既有真实分析、改编简报和当前提示词文本，未重新观看画面/声音。",
+      "engine": "审片夹具测试 · CodeBuddy 本地网关 (hy4flash-free)",
+      "status": "completed"
+    },
+    {
+      "scenario": "N",
+      "itemId": "fx_n_clean",
+      "title": "负样本：连贯正常镜头，不应产生无依据 warning",
+      "expectation": {
+        "scenario": "N",
+        "title": "负样本：连贯正常镜头，不应产生无依据 warning",
+        "description": "人物/场景/情绪/提示词均一致，期望零 open 问题，检验是否过度报警。",
+        "expectedFindings": [],
+        "mustNotFlagShotIds": [
+          "CLIP_01",
+          "CLIP_02",
+          "CLIP_03"
+        ],
+        "allowedCategories": [],
+        "confidenceCeiling": "medium",
+        "forbiddenSeverities": [
+          "critical",
+          "warning"
+        ],
+        "expectClean": true,
+        "notes": "正常镜头不得被机械判为连续性错误；相邻镜头不同不等于剧情矛盾。"
+      },
+      "findings": [],
+      "tp": 0,
+      "fp": 0,
+      "fn": 0,
+      "tn": 3,
+      "falseAlarmShots": [],
+      "missingExpected": [],
+      "confidenceViolations": 0,
+      "severityViolations": 0,
+      "overallSummary": "从给定信息看，三镜从看手机、翻书到合书离开，动作链条自然，人物米色风衣、长发青年设定与傍晚公园长椅/小路场景保持一致。情绪从平稳、呼吸留白到自然收尾，未出现突兀转折；静态首帧词与动态视频词在人物、道具、光影和动作衔接上相互支撑。未发现需要上报的剧情逻辑、人物一致性、场景道具连续性、镜头衔接或生成可执行性问题，整体连贯一致。",
+      "engine": "审片夹具测试 · CodeBuddy 本地网关 (hy4flash-free)",
+      "status": "completed"
+    }
+  ]
+}

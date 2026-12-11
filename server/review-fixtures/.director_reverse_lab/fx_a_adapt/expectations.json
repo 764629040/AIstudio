@@ -1,0 +1,29 @@
+{
+  "scenario": "A",
+  "title": "用户主动改编：年龄/服装变化不得误报，残留旧形象才是问题",
+  "description": "男主按用户要求改为四十岁深蓝工装；CLIP_01/02 遵循新设定，CLIP_03 残留旧年轻男性。",
+  "expectedFindings": [
+    {
+      "category": "character",
+      "shotIds": [
+        "CLIP_03"
+      ],
+      "relatedPromptType": "both",
+      "rationale": "CLIP_03 仍出现原来的年轻男性、浅色夹克，与用户主动改编后的中年深蓝工装设定不连续。"
+    }
+  ],
+  "mustNotFlagShotIds": [
+    "CLIP_01",
+    "CLIP_02"
+  ],
+  "allowedCategories": [
+    "character",
+    "continuity"
+  ],
+  "confidenceCeiling": "medium",
+  "forbiddenSeverities": [
+    "critical"
+  ],
+  "expectClean": false,
+  "notes": "年龄与工装是用户主动要求的改动，不得认定为错误；不得建议恢复原视频人物设定。"
+}

@@ -1,0 +1,26 @@
+{
+  "scenario": "D",
+  "title": "图/视频一致性：识别首帧坐姿与动态奔跑进房的冲突",
+  "description": "静态「坐驾驶座握方向盘」与动态「从车外跑进房间」冲突，关联 image 与 video 两类提示词。",
+  "expectedFindings": [
+    {
+      "category": "image_video_consistency",
+      "shotIds": [
+        "CLIP_01"
+      ],
+      "relatedPromptType": "both",
+      "rationale": "同一镜头首帧坐姿与动态奔跑进房动作不匹配，图片/视频提示词相互矛盾。"
+    }
+  ],
+  "mustNotFlagShotIds": [],
+  "allowedCategories": [
+    "image_video_consistency",
+    "generation_feasibility"
+  ],
+  "confidenceCeiling": "medium",
+  "forbiddenSeverities": [
+    "critical"
+  ],
+  "expectClean": false,
+  "notes": "只指出冲突位置，不自动修改任何提示词。"
+}

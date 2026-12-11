@@ -1,0 +1,775 @@
+{
+  "sourceVideoId": "rev_mxc",
+  "sourceVideoPath": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+  "probe": {
+    "fps": 30.0,
+    "frameCount": 980,
+    "duration": 32.6667
+  },
+  "cuts": [
+    {
+      "cutId": "CUT_rev_mxc_001",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 1.6,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 48,
+        "timestamp": 1.6,
+        "histDiff": 0.3274,
+        "luma": 134.74,
+        "neighborLuma": [
+          80.1,
+          80.1,
+          80.0,
+          134.7,
+          134.7,
+          135.2,
+          135.6
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_002",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 4.3,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 129,
+        "timestamp": 4.3,
+        "histDiff": 0.2102,
+        "luma": 126.91,
+        "neighborLuma": [
+          136.7,
+          136.5,
+          136.5,
+          126.9,
+          126.9,
+          126.9,
+          127.4
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_003",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 6.9333,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 208,
+        "timestamp": 6.9333,
+        "histDiff": 0.3619,
+        "luma": 71.41,
+        "neighborLuma": [
+          119.4,
+          118.1,
+          117.9,
+          71.4,
+          71.7,
+          71.7,
+          71.9
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_004",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 9.3333,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 280,
+        "timestamp": 9.3333,
+        "histDiff": 0.3766,
+        "luma": 121.28,
+        "neighborLuma": [
+          71.0,
+          71.0,
+          70.9,
+          121.3,
+          122.0,
+          122.0,
+          121.6
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_005",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 11.5,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 345,
+        "timestamp": 11.5,
+        "histDiff": 0.3344,
+        "luma": 90.02,
+        "neighborLuma": [
+          114.8,
+          114.3,
+          114.3,
+          90.0,
+          90.0,
+          90.4,
+          90.4
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_006",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 13.6333,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 409,
+        "timestamp": 13.6333,
+        "histDiff": 0.3491,
+        "luma": 119.55,
+        "neighborLuma": [
+          87.4,
+          87.4,
+          87.5,
+          119.5,
+          119.8,
+          119.9,
+          120.0
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_007",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 15.8667,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 476,
+        "timestamp": 15.8667,
+        "histDiff": 0.3455,
+        "luma": 76.53,
+        "neighborLuma": [
+          118.3,
+          118.3,
+          118.4,
+          76.5,
+          76.8,
+          77.2,
+          77.4
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_008",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 18.9333,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 568,
+        "timestamp": 18.9333,
+        "histDiff": 0.174,
+        "luma": 59.17,
+        "neighborLuma": [
+          77.2,
+          77.2,
+          77.0,
+          59.2,
+          59.5,
+          59.5,
+          59.3
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_009",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 20.8667,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 626,
+        "timestamp": 20.8667,
+        "histDiff": 0.2052,
+        "luma": 78.8,
+        "neighborLuma": [
+          59.0,
+          59.0,
+          58.9,
+          78.8,
+          79.8,
+          79.8,
+          80.6
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_010",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 24.5667,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 737,
+        "timestamp": 24.5667,
+        "histDiff": 0.2297,
+        "luma": 63.74,
+        "neighborLuma": [
+          79.1,
+          79.1,
+          79.0,
+          63.7,
+          63.7,
+          63.6,
+          63.5
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_011",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 25.5,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 765,
+        "timestamp": 25.5,
+        "histDiff": 0.3936,
+        "luma": 121.56,
+        "neighborLuma": [
+          64.0,
+          64.0,
+          63.9,
+          121.6,
+          123.0,
+          123.0,
+          123.1
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_012",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 28.9667,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 869,
+        "timestamp": 28.9667,
+        "histDiff": 0.2075,
+        "luma": 105.49,
+        "neighborLuma": [
+          123.4,
+          123.2,
+          123.3,
+          105.5,
+          106.3,
+          106.5,
+          106.9
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_rev_mxc_013",
+      "sourceVideoId": "rev_mxc",
+      "timestamp": 32.2667,
+      "cutType": "fade_out",
+      "transitionType": "fade_out",
+      "detectionMethod": "opencv:black-run",
+      "detectionConfidence": 0.7,
+      "detectionEvidence": {
+        "frame": 968,
+        "timestamp": 32.2667,
+        "histDiff": 0.2841,
+        "luma": 18.94,
+        "neighborLuma": [
+          40.7,
+          33.6,
+          26.6,
+          18.9,
+          12.0,
+          4.1,
+          0.0
+        ],
+        "detectorAgreement": {
+          "adaptive": false,
+          "content": false
+        },
+        "blackRunFrames": 11,
+        "blackRun": [
+          969,
+          979
+        ]
+      },
+      "reviewStatus": "auto"
+    }
+  ],
+  "shots": [
+    {
+      "shotId": "L1_rev_mxc_001",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 0.0,
+      "endTime": 1.6,
+      "duration": 1.6,
+      "sourceStartFrame": 0,
+      "sourceEndFrame": 47,
+      "startCutId": null,
+      "endCutId": "CUT_rev_mxc_001",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 0,
+        "endFrameExclusive": 48,
+        "endFrameInclusive": 47,
+        "boundingCutIds": [
+          "CUT_rev_mxc_001"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_002",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 1.6,
+      "endTime": 4.3,
+      "duration": 2.7,
+      "sourceStartFrame": 48,
+      "sourceEndFrame": 128,
+      "startCutId": "CUT_rev_mxc_001",
+      "endCutId": "CUT_rev_mxc_002",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 48,
+        "endFrameExclusive": 129,
+        "endFrameInclusive": 128,
+        "boundingCutIds": [
+          "CUT_rev_mxc_001",
+          "CUT_rev_mxc_002"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_003",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 4.3,
+      "endTime": 6.9333,
+      "duration": 2.6333,
+      "sourceStartFrame": 129,
+      "sourceEndFrame": 207,
+      "startCutId": "CUT_rev_mxc_002",
+      "endCutId": "CUT_rev_mxc_003",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 129,
+        "endFrameExclusive": 208,
+        "endFrameInclusive": 207,
+        "boundingCutIds": [
+          "CUT_rev_mxc_002",
+          "CUT_rev_mxc_003"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_004",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 6.9333,
+      "endTime": 9.3333,
+      "duration": 2.4,
+      "sourceStartFrame": 208,
+      "sourceEndFrame": 279,
+      "startCutId": "CUT_rev_mxc_003",
+      "endCutId": "CUT_rev_mxc_004",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 208,
+        "endFrameExclusive": 280,
+        "endFrameInclusive": 279,
+        "boundingCutIds": [
+          "CUT_rev_mxc_003",
+          "CUT_rev_mxc_004"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_005",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 9.3333,
+      "endTime": 11.5,
+      "duration": 2.1667,
+      "sourceStartFrame": 280,
+      "sourceEndFrame": 344,
+      "startCutId": "CUT_rev_mxc_004",
+      "endCutId": "CUT_rev_mxc_005",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 280,
+        "endFrameExclusive": 345,
+        "endFrameInclusive": 344,
+        "boundingCutIds": [
+          "CUT_rev_mxc_004",
+          "CUT_rev_mxc_005"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_006",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 11.5,
+      "endTime": 13.6333,
+      "duration": 2.1333,
+      "sourceStartFrame": 345,
+      "sourceEndFrame": 408,
+      "startCutId": "CUT_rev_mxc_005",
+      "endCutId": "CUT_rev_mxc_006",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 345,
+        "endFrameExclusive": 409,
+        "endFrameInclusive": 408,
+        "boundingCutIds": [
+          "CUT_rev_mxc_005",
+          "CUT_rev_mxc_006"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_007",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 13.6333,
+      "endTime": 15.8667,
+      "duration": 2.2334,
+      "sourceStartFrame": 409,
+      "sourceEndFrame": 475,
+      "startCutId": "CUT_rev_mxc_006",
+      "endCutId": "CUT_rev_mxc_007",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 409,
+        "endFrameExclusive": 476,
+        "endFrameInclusive": 475,
+        "boundingCutIds": [
+          "CUT_rev_mxc_006",
+          "CUT_rev_mxc_007"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_008",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 15.8667,
+      "endTime": 18.9333,
+      "duration": 3.0666,
+      "sourceStartFrame": 476,
+      "sourceEndFrame": 567,
+      "startCutId": "CUT_rev_mxc_007",
+      "endCutId": "CUT_rev_mxc_008",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 476,
+        "endFrameExclusive": 568,
+        "endFrameInclusive": 567,
+        "boundingCutIds": [
+          "CUT_rev_mxc_007",
+          "CUT_rev_mxc_008"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_009",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 18.9333,
+      "endTime": 20.8667,
+      "duration": 1.9334,
+      "sourceStartFrame": 568,
+      "sourceEndFrame": 625,
+      "startCutId": "CUT_rev_mxc_008",
+      "endCutId": "CUT_rev_mxc_009",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 568,
+        "endFrameExclusive": 626,
+        "endFrameInclusive": 625,
+        "boundingCutIds": [
+          "CUT_rev_mxc_008",
+          "CUT_rev_mxc_009"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_010",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 20.8667,
+      "endTime": 24.5667,
+      "duration": 3.7,
+      "sourceStartFrame": 626,
+      "sourceEndFrame": 736,
+      "startCutId": "CUT_rev_mxc_009",
+      "endCutId": "CUT_rev_mxc_010",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 626,
+        "endFrameExclusive": 737,
+        "endFrameInclusive": 736,
+        "boundingCutIds": [
+          "CUT_rev_mxc_009",
+          "CUT_rev_mxc_010"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_011",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 24.5667,
+      "endTime": 25.5,
+      "duration": 0.9333,
+      "sourceStartFrame": 737,
+      "sourceEndFrame": 764,
+      "startCutId": "CUT_rev_mxc_010",
+      "endCutId": "CUT_rev_mxc_011",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 737,
+        "endFrameExclusive": 765,
+        "endFrameInclusive": 764,
+        "boundingCutIds": [
+          "CUT_rev_mxc_010",
+          "CUT_rev_mxc_011"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_012",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 25.5,
+      "endTime": 28.9667,
+      "duration": 3.4667,
+      "sourceStartFrame": 765,
+      "sourceEndFrame": 868,
+      "startCutId": "CUT_rev_mxc_011",
+      "endCutId": "CUT_rev_mxc_012",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 765,
+        "endFrameExclusive": 869,
+        "endFrameInclusive": 868,
+        "boundingCutIds": [
+          "CUT_rev_mxc_011",
+          "CUT_rev_mxc_012"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_013",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 28.9667,
+      "endTime": 32.2667,
+      "duration": 3.3,
+      "sourceStartFrame": 869,
+      "sourceEndFrame": 967,
+      "startCutId": "CUT_rev_mxc_012",
+      "endCutId": "CUT_rev_mxc_013",
+      "cutType": "fade_out",
+      "transitionType": "fade_out",
+      "detectionMethod": "opencv:black-run",
+      "detectionConfidence": 0.7,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 869,
+        "endFrameExclusive": 968,
+        "endFrameInclusive": 967,
+        "boundingCutIds": [
+          "CUT_rev_mxc_012",
+          "CUT_rev_mxc_013"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_rev_mxc_014",
+      "sourceVideoId": "rev_mxc",
+      "startTime": 32.2667,
+      "endTime": 32.6667,
+      "duration": 0.4,
+      "sourceStartFrame": 968,
+      "sourceEndFrame": 979,
+      "startCutId": "CUT_rev_mxc_013",
+      "endCutId": null,
+      "cutType": "fade_out",
+      "transitionType": "fade_out",
+      "detectionMethod": "opencv:black-run",
+      "detectionConfidence": 0.7,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/.director_reverse_lab/rev_mxc6w832_tche/2026-11-25_ATing微电影_当时的我意气风发听不见劝阻， 命运真是待我不薄，错过也是命运_7712040941637859688.mp4",
+        "startFrame": 968,
+        "endFrameExclusive": 980,
+        "endFrameInclusive": 979,
+        "boundingCutIds": [
+          "CUT_rev_mxc_013"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    }
+  ],
+  "validationIssues": [],
+  "layer": "L1_raw_shots",
+  "schemaVersion": "1.0",
+  "linkedClipIds": []
+}

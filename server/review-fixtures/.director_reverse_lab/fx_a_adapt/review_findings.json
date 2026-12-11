@@ -1,0 +1,49 @@
+{
+  "itemId": "fx_a_adapt",
+  "itemTitle": "夹具A · 用户主动改编（中年工装男主）",
+  "status": "completed",
+  "checkedAt": "2026-12-09T15:49:52.042Z",
+  "engine": "审片夹具测试 · CodeBuddy 本地网关 (hy4flash-free)",
+  "overallSummary": "改编意图在 CLIP_01、CLIP_02 中已明确落地：中年男性、深蓝色工装、工具包与沉稳表演符合用户主动设定。最大风险集中在 CLIP_03：提示词仍保留二十出头年轻男性、浅色夹克，与人物图谱和前两镜直接冲突，会打断现实题材短片的连贯代入。其余场景转换和情绪基调未见明确矛盾；因未提供可直接复核的原视频画面/声音，判断按既有分析与当前提示词作中等置信评估。",
+  "openCount": 1,
+  "criticalCount": 0,
+  "warningCount": 1,
+  "noticeCount": 0,
+  "sourceSnapshot": {
+    "promptVersionNumber": 1,
+    "analysisHash": "00ccb0cfab2ae21b",
+    "intentHash": "ad5d1c1293fa1ecc",
+    "shotsHash": "83a0a3fba6fac8d0",
+    "imagePromptHashes": {
+      "CLIP_01": "f3ac66f7aff5d5e5",
+      "CLIP_02": "fa2ba194a695ccf7",
+      "CLIP_03": "a97117db0f4a42bb"
+    },
+    "videoPromptHashes": {
+      "CLIP_01": "cb5b025a2444454e",
+      "CLIP_02": "0f241747793c627a",
+      "CLIP_03": "a2cb504facbc77bb"
+    }
+  },
+  "findings": [
+    {
+      "findingId": "finding__a_adapt_mxgb0nca_0",
+      "reverseItemId": "fx_a_adapt",
+      "shotIds": [
+        "CLIP_03"
+      ],
+      "severity": "warning",
+      "category": "character",
+      "title": "CLIP_03 残留旧年轻男性形象，打破改编后人物一致性",
+      "description": "前两镜已统一为四十岁中年、短发、深蓝色工装男主，但 CLIP_03 仍写为二十出头年轻男性、浅色夹克，导致用户主动改编的人物设定在第三镜断裂。",
+      "evidence": "改编简报明确写“用户明确把男主从年轻男性改为四十岁左右中年男性、穿现代深蓝色工装”；人物图谱写“外貌=四十岁左右中年男性”“服装=现代深蓝色工装外套（用户主动指定）”。CLIP_01 提示词为“四十岁左右，短发，穿现代深蓝色工装外套”，CLIP_02 提示词为“同一位四十岁中年男性，深蓝色工装”。但 CLIP_03 静态首帧生图词写“二十出头年轻男性，浅色夹克，站在路口，与前两镜的四十岁深蓝工装男主不一致”，动态视频词也写“年轻男性穿浅色夹克在路口张望，人物年龄与服装和前两镜不连续”。既有分析同样指出“CLIP_03 仍残留旧的年轻男性、浅色夹克，与新设定脱节”。未提供可直接复核的原视频画面/声音，因此未给高置信。",
+      "impact": "观众会从已经建立的中年工装男主认知中被突然拉回旧人物设定，削弱改编完成度，并影响角色辨识、镜头衔接和现实题材的沉浸感。",
+      "suggestion": "建议将 CLIP_03 的静态首帧、动态视频词和衔接说明统一到改编后的中年深蓝工装男主，并同步复核台词“等等我。”在该动作与站位中的承接关系。",
+      "relatedPromptType": "both",
+      "confidence": "medium",
+      "status": "open",
+      "sourceVersion": 1,
+      "createdAt": "2026-12-09T15:49:52.042Z"
+    }
+  ]
+}

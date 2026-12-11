@@ -1,0 +1,220 @@
+{
+  "sourceVideoId": "bvdv",
+  "sourceVideoPath": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/ep01/核对/氛围对比/新版_BVDV.mp4",
+  "probe": {
+    "fps": 24.0,
+    "frameCount": 241,
+    "duration": 10.0417
+  },
+  "cuts": [
+    {
+      "cutId": "CUT_bvdv_001",
+      "sourceVideoId": "bvdv",
+      "timestamp": 1.0417,
+      "cutType": "fade_in",
+      "transitionType": "fade_in",
+      "detectionMethod": "pyscenedetect+black-run",
+      "detectionConfidence": 0.7,
+      "detectionEvidence": {
+        "frame": 25,
+        "timestamp": 1.0417,
+        "histDiff": 0.8525,
+        "luma": 42.48,
+        "neighborLuma": [
+          0.0,
+          0.0,
+          0.0,
+          42.5,
+          44.3,
+          44.8,
+          45.0
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": false
+        },
+        "blackRunFrames": 25,
+        "blackRun": [
+          0,
+          24
+        ]
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_bvdv_002",
+      "sourceVideoId": "bvdv",
+      "timestamp": 3.25,
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "frame": 78,
+        "timestamp": 3.25,
+        "histDiff": 0.2611,
+        "luma": 42.17,
+        "neighborLuma": [
+          47.6,
+          47.7,
+          48.4,
+          42.2,
+          42.4,
+          42.5,
+          43.2
+        ],
+        "detectorAgreement": {
+          "adaptive": true,
+          "content": true
+        }
+      },
+      "reviewStatus": "auto"
+    },
+    {
+      "cutId": "CUT_bvdv_003",
+      "sourceVideoId": "bvdv",
+      "timestamp": 9.4583,
+      "cutType": "fade_out",
+      "transitionType": "fade_out",
+      "detectionMethod": "opencv:black-run",
+      "detectionConfidence": 0.7,
+      "detectionEvidence": {
+        "frame": 227,
+        "timestamp": 9.4583,
+        "histDiff": 0.0653,
+        "luma": 43.37,
+        "neighborLuma": [
+          47.3,
+          46.9,
+          45.9,
+          43.4,
+          1.8,
+          0.0,
+          0.0
+        ],
+        "detectorAgreement": {
+          "adaptive": false,
+          "content": false
+        },
+        "blackRunFrames": 13,
+        "blackRun": [
+          228,
+          240
+        ]
+      },
+      "reviewStatus": "auto"
+    }
+  ],
+  "shots": [
+    {
+      "shotId": "L1_bvdv_001",
+      "sourceVideoId": "bvdv",
+      "startTime": 0.0,
+      "endTime": 1.0417,
+      "duration": 1.0417,
+      "sourceStartFrame": 0,
+      "sourceEndFrame": 24,
+      "startCutId": null,
+      "endCutId": "CUT_bvdv_001",
+      "cutType": "fade_in",
+      "transitionType": "fade_in",
+      "detectionMethod": "pyscenedetect+black-run",
+      "detectionConfidence": 0.7,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/ep01/核对/氛围对比/新版_BVDV.mp4",
+        "startFrame": 0,
+        "endFrameExclusive": 25,
+        "endFrameInclusive": 24,
+        "boundingCutIds": [
+          "CUT_bvdv_001"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_bvdv_002",
+      "sourceVideoId": "bvdv",
+      "startTime": 1.0417,
+      "endTime": 3.25,
+      "duration": 2.2083,
+      "sourceStartFrame": 25,
+      "sourceEndFrame": 77,
+      "startCutId": "CUT_bvdv_001",
+      "endCutId": "CUT_bvdv_002",
+      "cutType": "hard_cut",
+      "transitionType": "hard_cut",
+      "detectionMethod": "pyscenedetect:AdaptiveDetector+ContentDetector",
+      "detectionConfidence": 0.9,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/ep01/核对/氛围对比/新版_BVDV.mp4",
+        "startFrame": 25,
+        "endFrameExclusive": 78,
+        "endFrameInclusive": 77,
+        "boundingCutIds": [
+          "CUT_bvdv_001",
+          "CUT_bvdv_002"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_bvdv_003",
+      "sourceVideoId": "bvdv",
+      "startTime": 3.25,
+      "endTime": 9.4583,
+      "duration": 6.2083,
+      "sourceStartFrame": 78,
+      "sourceEndFrame": 226,
+      "startCutId": "CUT_bvdv_002",
+      "endCutId": "CUT_bvdv_003",
+      "cutType": "fade_out",
+      "transitionType": "fade_out",
+      "detectionMethod": "opencv:black-run",
+      "detectionConfidence": 0.7,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/ep01/核对/氛围对比/新版_BVDV.mp4",
+        "startFrame": 78,
+        "endFrameExclusive": 227,
+        "endFrameInclusive": 226,
+        "boundingCutIds": [
+          "CUT_bvdv_002",
+          "CUT_bvdv_003"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    },
+    {
+      "shotId": "L1_bvdv_004",
+      "sourceVideoId": "bvdv",
+      "startTime": 9.4583,
+      "endTime": 10.0417,
+      "duration": 0.5834,
+      "sourceStartFrame": 227,
+      "sourceEndFrame": 240,
+      "startCutId": "CUT_bvdv_003",
+      "endCutId": null,
+      "cutType": "fade_out",
+      "transitionType": "fade_out",
+      "detectionMethod": "opencv:black-run",
+      "detectionConfidence": 0.7,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/ep01/核对/氛围对比/新版_BVDV.mp4",
+        "startFrame": 227,
+        "endFrameExclusive": 241,
+        "endFrameInclusive": 240,
+        "boundingCutIds": [
+          "CUT_bvdv_003"
+        ]
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    }
+  ],
+  "validationIssues": [],
+  "layer": "L1_raw_shots",
+  "schemaVersion": "1.0",
+  "linkedClipIds": []
+}

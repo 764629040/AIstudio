@@ -1,0 +1,317 @@
+{
+  "analysisId": "L2_rev_mxc_mxges7ik_q6km",
+  "sourceVideoId": "rev_mxc",
+  "l1Fingerprint": "f956cbce16dd3fd6f2f4a8114fa0286b19013a5a11ca827cf87c94f934e4a675",
+  "l1SnapshotVersion": "1.0",
+  "segments": [
+    {
+      "segmentId": "S1",
+      "sourceVideoId": "rev_mxc",
+      "title": "意气风发",
+      "summary": "独白交代曾经自信且听不进劝阻。",
+      "startTime": 0,
+      "endTime": 6.93,
+      "duration": 6.93,
+      "relatedShotIds": [
+        "L1_rev_mxc_001",
+        "L1_rev_mxc_002",
+        "L1_rev_mxc_003"
+      ],
+      "mainCharacters": [
+        "我（独白中的叙述者）"
+      ],
+      "locations": [
+        "街道"
+      ],
+      "keyActions": [
+        "微距特写切近景呈现旧日状态",
+        "独白交代不听劝阻"
+      ],
+      "dialogueSummary": "屏幕字幕/低沉男声独白：当时的我，意气风发，听不见任何劝阻。",
+      "emotionalState": "意气风发、拒斥劝告",
+      "dramaticFunction": "开场铺垫并建立人物旧日状态",
+      "entryCondition": "视频开始",
+      "exitCondition": "低沉男声独白结束，画面信息转为暖金逆光",
+      "transitionToNext": "从言语交代转入无声情绪铺陈",
+      "evidence": {
+        "shotIds": [
+          "L1_rev_mxc_001",
+          "L1_rev_mxc_002",
+          "L1_rev_mxc_003"
+        ],
+        "timeRanges": [
+          {
+            "start": 0,
+            "end": 6.93
+          }
+        ],
+        "notes": [
+          "L1_rev_mxc_001-003对应CLIP_01：远处街道暖黄车灯、微距特写切近景，配低沉男声独白。"
+        ]
+      },
+      "confidence": 0.9,
+      "reviewStatus": "auto",
+      "version": 1,
+      "createdAt": "2026-12-09T17:35:16.745Z",
+      "updatedAt": "2026-12-09T17:35:16.745Z"
+    },
+    {
+      "segmentId": "S2",
+      "sourceVideoId": "rev_mxc",
+      "title": "逆光铺陈",
+      "summary": "无台词段以暖金逆光和手持晃动延展情绪。",
+      "startTime": 6.93,
+      "endTime": 15.87,
+      "duration": 8.94,
+      "relatedShotIds": [
+        "L1_rev_mxc_004",
+        "L1_rev_mxc_005",
+        "L1_rev_mxc_006",
+        "L1_rev_mxc_007"
+      ],
+      "mainCharacters": [],
+      "locations": [
+        "未知"
+      ],
+      "keyActions": [
+        "保留风声与渐强弦乐",
+        "以暖金逆光和浮尘营造时间感"
+      ],
+      "dialogueSummary": "",
+      "emotionalState": "怀旧、张力渐强",
+      "dramaticFunction": "命运转折前的情绪铺垫",
+      "entryCondition": "前段独白结束",
+      "exitCondition": "无声弦乐段结束，独白再次出现",
+      "transitionToNext": "由无声铺陈切入命运反讽独白",
+      "evidence": {
+        "shotIds": [
+          "L1_rev_mxc_004",
+          "L1_rev_mxc_005",
+          "L1_rev_mxc_006",
+          "L1_rev_mxc_007"
+        ],
+        "timeRanges": [
+          {
+            "start": 6.93,
+            "end": 15.87
+          }
+        ],
+        "notes": [
+          "L1_rev_mxc_004-007对应CLIP_02：50mm转85mm、暖金逆光、浮尘、手持微幅晃动，无同期台词。"
+        ]
+      },
+      "confidence": 0.82,
+      "reviewStatus": "auto",
+      "version": 1,
+      "createdAt": "2026-12-09T17:35:16.745Z",
+      "updatedAt": "2026-12-09T17:35:16.745Z"
+    },
+    {
+      "segmentId": "S3",
+      "sourceVideoId": "rev_mxc",
+      "title": "命运反讽",
+      "summary": "冷调站台配独白，把错过指向命运安排。",
+      "startTime": 15.87,
+      "endTime": 24.57,
+      "duration": 8.700000000000001,
+      "relatedShotIds": [
+        "L1_rev_mxc_008",
+        "L1_rev_mxc_009",
+        "L1_rev_mxc_010"
+      ],
+      "mainCharacters": [
+        "我（独白中的叙述者）"
+      ],
+      "locations": [
+        "站台"
+      ],
+      "keyActions": [
+        "缓慢横移跟拍转固定镜头",
+        "独白称命运待我不薄"
+      ],
+      "dialogueSummary": "屏幕字幕/独白：命运真是待我不薄——",
+      "emotionalState": "反讽、怅惘",
+      "dramaticFunction": "揭示命运主题并推进情绪转折",
+      "entryCondition": "暖金无声段结束",
+      "exitCondition": "站台独白以破折号结束并切至黑底闪卡",
+      "transitionToNext": "由带破折号的独白转入文字警句",
+      "evidence": {
+        "shotIds": [
+          "L1_rev_mxc_008",
+          "L1_rev_mxc_009",
+          "L1_rev_mxc_010"
+        ],
+        "timeRanges": [
+          {
+            "start": 15.87,
+            "end": 24.57
+          }
+        ],
+        "notes": [
+          "L1_rev_mxc_008-010对应CLIP_03：黄昏蓝调、站台冷白灯管、缓慢横移跟拍转固定镜头。"
+        ]
+      },
+      "confidence": 0.9,
+      "reviewStatus": "auto",
+      "version": 1,
+      "createdAt": "2026-12-09T17:35:16.745Z",
+      "updatedAt": "2026-12-09T17:35:16.745Z"
+    },
+    {
+      "segmentId": "S4",
+      "sourceVideoId": "rev_mxc",
+      "title": "错过闪卡",
+      "summary": "黑底白字直接点明错过也是命运宽宥。",
+      "startTime": 24.57,
+      "endTime": 25.5,
+      "duration": 0.9299999999999997,
+      "relatedShotIds": [
+        "L1_rev_mxc_011"
+      ],
+      "mainCharacters": [],
+      "locations": [
+        "未知"
+      ],
+      "keyActions": [
+        "居中白字闪卡淡入"
+      ],
+      "dialogueSummary": "居中白字闪卡：错过，也是命运的高抬贵手。",
+      "emotionalState": "反讽式释然",
+      "dramaticFunction": "关键信息揭示并强化主题",
+      "entryCondition": "站台独白结束",
+      "exitCondition": "闪卡结束，画面回到深秋傍晚外景",
+      "transitionToNext": "以文字结论转入无声余韵",
+      "evidence": {
+        "shotIds": [
+          "L1_rev_mxc_011"
+        ],
+        "timeRanges": [
+          {
+            "start": 24.57,
+            "end": 25.5
+          }
+        ],
+        "notes": [
+          "L1_rev_mxc_011对应CLIP_04：纯黑底、居中白色小字，前4帧淡入。"
+        ]
+      },
+      "confidence": 0.95,
+      "reviewStatus": "auto",
+      "version": 1,
+      "createdAt": "2026-12-09T17:35:16.745Z",
+      "updatedAt": "2026-12-09T17:35:16.745Z"
+    },
+    {
+      "segmentId": "S5",
+      "sourceVideoId": "rev_mxc",
+      "title": "秋风余韵",
+      "summary": "秋风与尾音淡出，完成情绪收束。",
+      "startTime": 25.5,
+      "endTime": 32.6667,
+      "duration": 7.166699999999999,
+      "relatedShotIds": [
+        "L1_rev_mxc_012",
+        "L1_rev_mxc_013",
+        "L1_rev_mxc_014"
+      ],
+      "mainCharacters": [],
+      "locations": [
+        "深秋傍晚外景"
+      ],
+      "keyActions": [
+        "固定机位缓慢拉远",
+        "秋风吹拂树叶与大提琴尾音淡出"
+      ],
+      "dialogueSummary": "",
+      "emotionalState": "余韵、淡然",
+      "dramaticFunction": "结尾落点与情绪余波",
+      "entryCondition": "闪卡结束",
+      "exitCondition": "画面fade_out至视频结束",
+      "transitionToNext": "无后续段落",
+      "evidence": {
+        "shotIds": [
+          "L1_rev_mxc_012",
+          "L1_rev_mxc_013",
+          "L1_rev_mxc_014"
+        ],
+        "timeRanges": [
+          {
+            "start": 25.5,
+            "end": 32.6667
+          }
+        ],
+        "notes": [
+          "L1_rev_mxc_012-014对应CLIP_05：冷青天光与暖橘路灯、固定机位缓慢拉远；末两段为fade_out。"
+        ]
+      },
+      "confidence": 0.88,
+      "reviewStatus": "auto",
+      "version": 1,
+      "createdAt": "2026-12-09T17:35:16.745Z",
+      "updatedAt": "2026-12-09T17:35:16.745Z"
+    }
+  ],
+  "relations": [
+    {
+      "relationId": "R1",
+      "sourceSegmentId": "S1",
+      "targetSegmentId": "S2",
+      "relationType": "temporal_continuity",
+      "explanation": "独白铺垫后紧接无台词情绪铺陈。",
+      "evidence": [
+        "CLIP_01接CLIP_02，时间从6.93秒连续衔接。"
+      ],
+      "confidence": 0.85
+    },
+    {
+      "relationId": "R2",
+      "sourceSegmentId": "S2",
+      "targetSegmentId": "S3",
+      "relationType": "contrast",
+      "explanation": "暖金逆光无声段转为冷灰站台和命运独白。",
+      "evidence": [
+        "CLIP_02为暖金逆光、浮尘；CLIP_03为黄昏蓝调与站台冷白灯管。"
+      ],
+      "confidence": 0.8
+    },
+    {
+      "relationId": "R3",
+      "sourceSegmentId": "S3",
+      "targetSegmentId": "S4",
+      "relationType": "emotional_continuity",
+      "explanation": "命运反讽独白延续为错过主题的文字警句。",
+      "evidence": [
+        "CLIP_03称命运待我不薄，CLIP_04续写错过也是高抬贵手。"
+      ],
+      "confidence": 0.86
+    },
+    {
+      "relationId": "R4",
+      "sourceSegmentId": "S4",
+      "targetSegmentId": "S5",
+      "relationType": "temporal_continuity",
+      "explanation": "闪卡后回到外景并以声音和画面淡出收束。",
+      "evidence": [
+        "CLIP_04后接CLIP_05，秋风声与大提琴尾音自然淡出。"
+      ],
+      "confidence": 0.88
+    }
+  ],
+  "overallStorySummary": "整体看，独白中的“我”回忆自己曾意气风发、听不进劝阻，随后在冷调站台反讽地谈命运，并由闪卡点出“错过也是高抬贵手”，最终在秋风与尾音淡出中收束。核心矛盾是个人意气与命运/错过的张力，人物关系与具体错过对象未知。",
+  "unresolvedQuestions": [
+    "“我”的具体身份与经历未知。",
+    "被错过的对象或事件未知。",
+    "第二段是否出现具体人物未知。",
+    "人物关系与冲突双方未知。"
+  ],
+  "warnings": [
+    "L1硬切仅作时间结构参考，未据此强行拆分剧情。",
+    "无明确人物、地点或关系处按未知处理。"
+  ],
+  "modelInfo": {
+    "engine": "WorkBuddy / CodeBuddy 多模态本地网关（主力） (hy4flash-free)"
+  },
+  "createdAt": "2026-12-09T17:35:16.745Z",
+  "version": 1,
+  "stale": false
+}

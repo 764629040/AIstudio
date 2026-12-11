@@ -1,0 +1,67 @@
+{
+  "analysisId": "L2_longtake_b_mxgevjz9_bj8m",
+  "sourceVideoId": "longtake_b",
+  "l1Fingerprint": "954f6b94cacab78a8a3344e3c5a2550ab70f94c8005d16d7ea74f8d26a4cb16e",
+  "l1SnapshotVersion": "1.0",
+  "segments": [
+    {
+      "segmentId": "seg_001",
+      "sourceVideoId": "longtake_b",
+      "title": "内容未知段落",
+      "summary": "仅确认一段长镜头，剧情无法判断。",
+      "startTime": 0,
+      "endTime": 15.0417,
+      "duration": 15.0417,
+      "relatedShotIds": [
+        "L1_longtake_b_001"
+      ],
+      "mainCharacters": [],
+      "locations": [],
+      "keyActions": [],
+      "dialogueSummary": "",
+      "emotionalState": "未知",
+      "dramaticFunction": "未知，无法判断开场或结尾叙事作用。",
+      "entryCondition": "视频起始",
+      "exitCondition": "视频结束",
+      "transitionToNext": "无后续段落",
+      "evidence": {
+        "shotIds": [
+          "L1_longtake_b_001"
+        ],
+        "timeRanges": [
+          {
+            "start": 0,
+            "end": 15.0417
+          }
+        ],
+        "notes": [
+          "L1_longtake_b_001：仅提供0.00–15.04s长镜头时间区间，未提供具体画面描述。",
+          "既有镜头分析：无对白、人物、场景或动作证据。"
+        ]
+      },
+      "confidence": 0.2,
+      "reviewStatus": "pending_review",
+      "version": 1,
+      "createdAt": "2026-12-09T17:37:52.869Z",
+      "updatedAt": "2026-12-09T17:37:52.869Z"
+    }
+  ],
+  "relations": [],
+  "overallStorySummary": "无画面或对白证据，无法判断主要人物、关系、起始状态、矛盾、变化、结果及开头结尾作用；仅确认视频由一段15.04秒长镜头构成。",
+  "unresolvedQuestions": [
+    "画面中有哪些人物？",
+    "是否存在对白或字幕？",
+    "具体场景和动作是什么？",
+    "视频内部是否存在剧情变化？"
+  ],
+  "warnings": [
+    "未提供既有镜头分析，不能依据时长强行拆分剧情。",
+    "L1检测置信度较低，仅作时间结构参考。"
+  ],
+  "modelInfo": {
+    "engine": "WorkBuddy / CodeBuddy 多模态本地网关（主力） (hy4flash-free)"
+  },
+  "createdAt": "2026-12-09T17:37:52.869Z",
+  "version": 1,
+  "stale": false
+}

@@ -1,8 +1,15 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import http from 'node:http';
 import https from 'node:https';
+import crypto from 'node:crypto';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
 import { GoogleGenAI } from '@google/genai';
+
+const execFileAsync = promisify(execFile);
+const FFMPEG_BIN = process.env.FFMPEG_PATH?.trim() || 'ffmpeg';
 import { extractPitchFieldsFromText } from './importer.ts';
 import {
   pickLatestLogicalUnitFiles,
@@ -334,6 +341,123 @@ async function generateGeminiContentWithResilience(params: {
   throw lastErr instanceof Error ? lastErr : new Error(`Gemini 模型调用失败：${errSummary.join(' | ')}`);
 }
 
+/**
+ * 统一请求构造函数（唯一来源）。
+ *
+ * 预算判断必须复用本函数生成的**实际 HTTP body**：
+ * 调用方不得另外拼一份「近似 body」做字节估算，否则预检与发送会分叉。
+ *
+ * body 组成（openai-compatible 分支）：
+ *   { model, stream:false, messages:[{role:'system',content},{role:'user',content}] }
+ * 不含 HTTP 头、URL、TLS 开销。
+ */
+export interface PreparedStudioTextRequest {
+  channel: 'openai-compatible' | 'gemini';
+  /** 可测量时为实际发送的完整 body；Gemini SDK 通道无法给出，为 null。 */
+  body: string | null;
+  bodyBytes: number;
+  breakdown: { system: number; user: number; model: number; framing: number; total: number };
+  model: string;
+  jsonMode: boolean;
+  endpoint?: string;
+  headers?: Record<string, string>;
+  engineLabel: string;
+}
+
+export function utf8Bytes(text: string): number {
+  return Buffer.byteLength(text, 'utf8');
+}
+
+export function prepareStudioTextRequest(params: {
+  activeRoot: string;
+  systemInstruction: string;
+  prompt: string;
+  jsonMode?: boolean;
+}): PreparedStudioTextRequest {
+  const cfg = loadAiChannelConfig(params.activeRoot);
+  const jsonMode = Boolean(params.jsonMode);
+
+  if (cfg.enabled && cfg.provider === 'openai-compatible' && cfg.baseUrl) {
+    const model = cfg.textModel || DEFAULT_LOCAL_DEBUG_CHANNEL.textModel;
+    const sysText = jsonMode
+      ? `${params.systemInstruction}\n\n严格输出纯 JSON 对象，不要包含 markdown 代码围栏或前后说明。`
+      : params.systemInstruction;
+    const body = JSON.stringify({
+      model,
+      stream: false,
+      messages: [
+        { role: 'system', content: sysText },
+        { role: 'user', content: params.prompt },
+      ],
+    });
+    const total = utf8Bytes(body);
+    const system = utf8Bytes(sysText);
+    const user = utf8Bytes(params.prompt);
+    const modelBytes = utf8Bytes(model);
+    return {
+      channel: 'openai-compatible',
+      body,
+      bodyBytes: total,
+      breakdown: {
+        system,
+        user,
+        model: modelBytes,
+        framing: total - system - user - modelBytes,
+        total,
+      },
+      model,
+      jsonMode,
+      endpoint: buildGatewayEndpoint(cfg.baseUrl, '/v1/chat/completions'),
+      headers: cfg.apiKey ? { 'Content-Type': 'application/json', Authorization: `Bearer ${cfg.apiKey}` } : { 'Content-Type': 'application/json' },
+      engineLabel: `${cfg.label} (${model})`,
+    };
+  }
+
+  return {
+    channel: 'gemini',
+    body: null,
+    bodyBytes: 0,
+    breakdown: { system: 0, user: 0, model: 0, framing: 0, total: 0 },
+    model: resolveGeminiTextModel(cfg),
+    jsonMode,
+    engineLabel: `Gemini (${resolveGeminiTextModel(cfg)})`,
+  };
+}
+
+/**
+ * 发送已测量的请求（唯一发送路径）。
+ * 传进来的必须就是 `prepareStudioTextRequest` 返回的那个对象：
+ * 预算预检与真实发送共享同一份 body，不允许调用方另拼。
+ */
+export async function sendPreparedStudioTextRequest(
+  prepared: PreparedStudioTextRequest,
+): Promise<{ text: string; engine: string }> {
+  if (prepared.channel !== 'openai-compatible' || !prepared.body || !prepared.endpoint) {
+    throw new Error('BUDGET_UNMEASURABLE_CHANNEL: 当前通道无法测量实际请求体，禁止发请求');
+  }
+  const res = await directHttpRequest(prepared.endpoint, {
+    method: 'POST',
+    headers: prepared.headers,
+    body: prepared.body,
+    timeoutMs: 185000,
+  });
+  const bodyStr = res.buffer.toString('utf8');
+  if (res.status < 200 || res.status >= 300) {
+    let errMsg = `调试网关 HTTP ${res.status}`;
+    try {
+      const j = JSON.parse(bodyStr) as { error?: { message?: string } | string };
+      errMsg = typeof j.error === 'string' ? j.error : j.error?.message || errMsg;
+    } catch {
+      errMsg = `${errMsg}: ${bodyStr.slice(0, 240)}`;
+    }
+    throw new Error(errMsg);
+  }
+  const parsed = JSON.parse(bodyStr) as { choices?: { message?: { content?: string } }[] };
+  const text = parsed.choices?.[0]?.message?.content?.trim() || '';
+  if (!text) throw new Error('调试网关返回空响应');
+  return { text, engine: prepared.engineLabel };
+}
+
 export async function callStudioTextAI(params: {
   activeRoot: string;
   systemInstruction: string;
@@ -347,48 +471,16 @@ export async function callStudioTextAI(params: {
   // 1) 启用了 OpenAI 兼容调试通道
   if (cfg.enabled && cfg.provider === 'openai-compatible' && cfg.baseUrl) {
     try {
-      const endpoint = buildGatewayEndpoint(cfg.baseUrl, '/v1/chat/completions');
-      const headers: Record<string, string> = {
-        'Content-Type': 'application/json',
-      };
-      if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
-      const sysText = params.jsonMode
-        ? `${params.systemInstruction}\n\n严格输出纯 JSON 对象，不要包含 markdown 代码围栏或前后说明。`
-        : params.systemInstruction;
-
-      const payload = JSON.stringify({
-        model: cfg.textModel || DEFAULT_LOCAL_DEBUG_CHANNEL.textModel,
-        stream: false,
-        messages: [
-          { role: 'system', content: sysText },
-          { role: 'user', content: params.prompt },
-        ],
+      const prepared = prepareStudioTextRequest({
+        activeRoot: params.activeRoot,
+        systemInstruction: params.systemInstruction,
+        prompt: params.prompt,
+        jsonMode: params.jsonMode,
       });
-      const res = await directHttpRequest(endpoint, {
-        method: 'POST',
-        headers,
-        body: payload,
-        timeoutMs: 185000,
-      });
-      const bodyStr = res.buffer.toString('utf8');
-      if (res.status < 200 || res.status >= 300) {
-        let errMsg = `调试网关 HTTP ${res.status}`;
-        try {
-          const j = JSON.parse(bodyStr) as { error?: { message?: string } | string };
-          errMsg = typeof j.error === 'string' ? j.error : j.error?.message || errMsg;
-        } catch {
-          errMsg = `${errMsg}: ${bodyStr.slice(0, 240)}`;
-        }
-        throw new Error(errMsg);
-      }
-      const parsed = JSON.parse(bodyStr) as {
-        choices?: { message?: { content?: string } }[];
-      };
-      const text = parsed.choices?.[0]?.message?.content?.trim() || '';
-      if (!text) throw new Error('调试网关返回空响应');
+      const sent = await sendPreparedStudioTextRequest(prepared);
       return {
-        text: params.jsonMode ? cleanModelJsonOutput(text) : text,
-        engine: `${cfg.label} (${cfg.textModel})`,
+        text: params.jsonMode ? cleanModelJsonOutput(sent.text) : sent.text,
+        engine: sent.engine,
       };
     } catch (gatewayErr) {
       // 本地调试网关未启动但环境存在 Gemini Key 时，自动切换到真实 Gemini 通道（绝不伪造结果）
@@ -502,7 +594,7 @@ export async function callStudioMultimodalAI(params: {
             { role: 'user', content: userContent },
           ],
         }),
-        timeoutMs: 210000,
+        timeoutMs: Number(process.env.STUDIO_MULTIMODAL_TIMEOUT_MS || 210000),
       });
       const bodyStr = res.buffer.toString('utf8');
       if (res.status < 200 || res.status >= 300) {
@@ -573,19 +665,497 @@ export interface StudioAudioTranscriptResult {
   };
   engine: string;
   verifiedAt: string;
+  /** 时间戳来源：vad-window=由真实音频切片边界推导；model-estimate=大模型自报；none=无时间戳 */
+  timestampSource: StudioAudioTimestampSource;
+  /** 被转写音轨的可追溯标识（入参未提供时由本模块补齐 sha256） */
+  audioRef: StudioAudioRef;
+  /** 依次尝试过的引擎与结果，供 fail-closed 记录 */
+  attempts: StudioAudioAttempt[];
+}
+
+export type StudioAudioTimestampSource = 'vad-window' | 'model-estimate' | 'none';
+
+export interface StudioAudioRef {
+  relPath?: string;
+  sha256: string;
+  bytes: number;
+  durationSec: number;
+}
+
+export interface StudioAudioAttempt {
+  engine: string;
+  ok: boolean;
+  reason?: string;
+  segments?: number;
+  elapsedMs?: number;
+}
+
+/** 本地 ASR 与 Gemini 备用全部失败时抛出：调用方必须记录「音频未被理解」，不得以画面分析冒充音频理解 */
+export class StudioAudioTranscriptUnavailableError extends Error {
+  attempts: StudioAudioAttempt[];
+  constructor(message: string, attempts: StudioAudioAttempt[]) {
+    super(message);
+    this.name = 'StudioAudioTranscriptUnavailableError';
+    this.attempts = attempts;
+  }
+}
+
+const STUDIO_ASR_MODEL = process.env.STUDIO_ASR_MODEL?.trim() || 'sensevoice';
+const STUDIO_ASR_LANGUAGE = process.env.STUDIO_ASR_LANGUAGE?.trim() || 'zh';
+const STUDIO_ASR_WINDOW_SEC = Number(process.env.STUDIO_ASR_WINDOW_SEC || 8);
+const STUDIO_ASR_MAX_WINDOW_SEC = Number(process.env.STUDIO_ASR_MAX_WINDOW_SEC || 15);
+const STUDIO_ASR_MAX_WINDOWS = Number(process.env.STUDIO_ASR_MAX_WINDOWS || 24);
+
+/** 清掉 SenseVoice 输出中的情感/事件标记与 emoji，只保留真实字面 */
+export function stripAsrNoiseText(raw: string): string {
+  return String(raw || '')
+    .replace(/\[(?:音乐|掌声|笑声|音乐声|MUSIC|APPLAUSE|LAUGHTER|NOISE|BLANK_AUDIO|BGM)\]/gi, ' ')
+    .replace(/[\u{1F000}-\u{1FAFF}\u{1F900}-\u{1F9FF}\u{2600}-\u{27BF}\u{FE00}-\u{FE0F}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** 解析 ffmpeg silencedetect 输出为静音区间 */
+export function parseSilenceIntervals(log: string): { start: number; end: number }[] {
+  const out: { start: number; end: number }[] = [];
+  let pending: number | null = null;
+  for (const line of String(log || '').split(/\r?\n/)) {
+    const s = line.match(/silence_start:\s*(-?[\d.]+)/);
+    if (s) {
+      pending = Math.max(0, Number(s[1]));
+      continue;
+    }
+    const e = line.match(/silence_end:\s*(-?[\d.]+)/);
+    if (e && pending !== null) {
+      out.push({ start: pending, end: Number(e[1]) });
+      pending = null;
+    }
+  }
+  return out.filter((s) => Number.isFinite(s.start) && Number.isFinite(s.end) && s.end > s.start);
 }
 
 /**
- * 独立音频转写与时间戳校验：优先使用 Gemini 专用转写模型（gemini-3.5-transcribe），
- * 明确区分人物对白（dialogue）、旁白（narration）、背景音乐（bgm）与环境音（ambient_sfx）。
- * 严禁编造未听到的台词。
+ * 把一条音轨切成带绝对时间戳的转写窗口。
+ * 优先使用静音边界（更贴近真实说话段落），静音不可用时退化为等长窗口。
+ */
+export function planAudioWindows(opts: {
+  durationSec: number;
+  silences: { start: number; end: number }[];
+  targetWindowSec?: number;
+  maxWindowSec?: number;
+  maxWindows?: number;
+}): { windows: { startSec: number; endSec: number }[]; mode: 'silence' | 'fixed' } {
+  const duration = Math.max(0.2, Number(opts.durationSec) || 0);
+  const target = Math.max(2, opts.targetWindowSec ?? STUDIO_ASR_WINDOW_SEC);
+  const maxWindow = Math.max(target, opts.maxWindowSec ?? STUDIO_ASR_MAX_WINDOW_SEC);
+  const maxWindows = Math.max(1, opts.maxWindows ?? STUDIO_ASR_MAX_WINDOWS);
+  const clampSec = (v: number) => Math.max(0, Math.min(duration, v));
+  const round2 = (v: number) => Math.round(v * 100) / 100;
+
+  const silences = [...opts.silences]
+    .map((s) => ({ start: clampSec(s.start), end: clampSec(s.end) }))
+    .sort((a, b) => a.start - b.start);
+
+  const intervals: { startSec: number; endSec: number }[] = [];
+  let cursor = 0;
+  for (const s of silences) {
+    if (s.start > cursor) intervals.push({ startSec: cursor, endSec: s.start });
+    cursor = Math.max(cursor, s.end);
+  }
+  if (duration > cursor) intervals.push({ startSec: cursor, endSec: duration });
+
+  const merged: { startSec: number; endSec: number }[] = [];
+  for (const iv of intervals) {
+    const last = merged[merged.length - 1];
+    if (last && iv.startSec - last.endSec < 0.3) last.endSec = iv.endSec;
+    else merged.push({ ...iv });
+  }
+
+  const usable = merged
+    .filter((iv) => iv.endSec - iv.startSec >= 0.6)
+    .map((iv) => ({ startSec: round2(iv.startSec), endSec: round2(iv.endSec) }));
+
+  // 单段过长时强制再切（避免出现 40 秒级"一段"导致时间戳失去意义）
+  const splitLong = (list: { startSec: number; endSec: number }[]) =>
+    list.flatMap((iv) => {
+      const len = iv.endSec - iv.startSec;
+      if (len <= maxWindow) return [iv];
+      const parts = Math.ceil(len / maxWindow);
+      const step = len / parts;
+      return Array.from({ length: parts }, (_, i) => ({
+        startSec: round2(iv.startSec + i * step),
+        endSec: round2(i === parts - 1 ? iv.endSec : iv.startSec + (i + 1) * step),
+      }));
+    });
+
+  const silenceWindows = splitLong(usable);
+  if (usable.length >= 2 && silenceWindows.length <= maxWindows) {
+    return { windows: silenceWindows, mode: 'silence' };
+  }
+
+  const count = Math.min(maxWindows, Math.max(1, Math.ceil(duration / target)));
+  const step = duration / count;
+  const windows: { startSec: number; endSec: number }[] = [];
+  for (let i = 0; i < count; i += 1) {
+    windows.push({ startSec: round2(i * step), endSec: round2(Math.min(duration, (i + 1) * step)) });
+  }
+  // 尾窗口过短则并入前一段，避免切在半句上
+  if (windows.length >= 2) {
+    const tail = windows[windows.length - 1];
+    if (tail.endSec - tail.startSec < 2) {
+      windows.pop();
+      windows[windows.length - 1].endSec = round2(duration);
+    }
+  }
+  return { windows, mode: 'fixed' };
+}
+
+function formatAudioTime(sec: number): string {
+  const clamped = Math.max(0, Number.isFinite(sec) ? sec : 0);
+  const m = Math.floor(clamped / 60);
+  const s = (clamped % 60).toFixed(1).padStart(4, '0');
+  return `${String(m).padStart(2, '0')}:${s}`;
+}
+
+function resolveAudioLocalPath(params: {
+  audioBase64: string;
+  mimeType: string;
+  audioLocalPath?: string;
+}): { localPath: string; tempPath?: string } {
+  if (params.audioLocalPath && fs.existsSync(params.audioLocalPath)) {
+    return { localPath: params.audioLocalPath };
+  }
+  const ext = /wav/i.test(params.mimeType) ? '.wav' : /mp4|m4a/i.test(params.mimeType) ? '.m4a' : '.mp3';
+  const tempPath = path.join(os.tmpdir(), `studio-asr-${crypto.randomBytes(6).toString('hex')}${ext}`);
+  fs.writeFileSync(tempPath, Buffer.from(params.audioBase64, 'base64'));
+  return { localPath: tempPath, tempPath };
+}
+
+async function detectSilenceCandidates(
+  localPath: string,
+): Promise<{ threshold: number; silences: { start: number; end: number }[] }[]> {
+  const out: { threshold: number; silences: { start: number; end: number }[] }[] = [];
+  for (const threshold of [-30, -26, -22, -18]) {
+    try {
+      const { stderr } = await execFileAsync(
+        FFMPEG_BIN,
+        ['-hide_banner', '-i', localPath, '-af', `silencedetect=noise=${threshold}dB:d=0.45`, '-f', 'null', '-'],
+        { timeout: 90000, maxBuffer: 8 * 1024 * 1024 },
+      );
+      const parsed = parseSilenceIntervals(stderr || '');
+      if (parsed.length > 0) out.push({ threshold, silences: parsed });
+    } catch (err) {
+      const stderr = (err as { stderr?: string })?.stderr || '';
+      const parsed = parseSilenceIntervals(stderr);
+      if (parsed.length > 0) out.push({ threshold, silences: parsed });
+    }
+  }
+  return out;
+}
+
+function pickBestAudioPlan(opts: {
+  durationSec: number;
+  candidates: { threshold: number; silences: { start: number; end: number }[] }[];
+}): { windows: { startSec: number; endSec: number }[]; mode: 'silence' | 'fixed'; threshold?: number } {
+  const plans = [
+    ...opts.candidates.map((c) => ({
+      ...planAudioWindows({ durationSec: opts.durationSec, silences: c.silences }),
+      threshold: c.threshold,
+    })),
+    { ...planAudioWindows({ durationSec: opts.durationSec, silences: [] }), threshold: undefined as number | undefined },
+  ];
+  const score = (p: (typeof plans)[number]) => {
+    const maxLen = p.windows.reduce((m, w) => Math.max(m, w.endSec - w.startSec), 0);
+    // 先保证没有过长窗口，再优先静音边界，最后比窗口数量
+    return [Math.round(maxLen * 10), p.mode === 'silence' ? 0 : 1, p.windows.length] as const;
+  };
+  plans.sort((a, b) => {
+    const sa = score(a);
+    const sb = score(b);
+    for (let i = 0; i < sa.length; i += 1) if (sa[i] !== sb[i]) return sa[i] - sb[i];
+    return 0;
+  });
+  return plans[0];
+}
+
+async function cutAudioWindow(
+  localPath: string,
+  window: { startSec: number; endSec: number },
+  outPath: string,
+): Promise<void> {
+  await execFileAsync(
+    FFMPEG_BIN,
+    [
+      '-hide_banner', '-y',
+      '-ss', window.startSec.toFixed(3),
+      '-to', window.endSec.toFixed(3),
+      '-i', localPath,
+      '-vn', '-ac', '1', '-ar', '16000', '-c:a', 'pcm_s16le',
+      outPath,
+    ],
+    { timeout: 60000, maxBuffer: 4 * 1024 * 1024 },
+  );
+}
+
+async function requestLocalAsrWindow(params: {
+  cfg: AiChannelConfig;
+  audioBuffer: Buffer;
+  fileName: string;
+  model: string;
+  timeoutMs?: number;
+}): Promise<{ text: string; model?: string }> {
+  const endpoint = buildGatewayEndpoint(params.cfg.baseUrl, '/v1/audio/transcriptions');
+  const form = new FormData();
+  const bytes = new Uint8Array(params.audioBuffer.byteLength);
+  bytes.set(params.audioBuffer);
+  form.append('file', new Blob([bytes], { type: 'audio/wav' }), params.fileName);
+  form.append('model', params.model);
+  form.append('language', STUDIO_ASR_LANGUAGE);
+  const headers: Record<string, string> = {};
+  if (params.cfg.apiKey) headers.Authorization = `Bearer ${params.cfg.apiKey}`;
+
+  const res = await fetch(endpoint, {
+    method: 'POST',
+    headers,
+    body: form,
+    signal: AbortSignal.timeout(params.timeoutMs ?? 120000),
+  });
+  const bodyText = await res.text();
+  if (!res.ok) {
+    throw new Error(`本地 ASR HTTP ${res.status}: ${bodyText.slice(0, 200)}`);
+  }
+  let parsed: { text?: string; model?: string } = {};
+  try {
+    parsed = JSON.parse(bodyText) as { text?: string; model?: string };
+  } catch {
+    throw new Error(`本地 ASR 返回非 JSON：${bodyText.slice(0, 200)}`);
+  }
+  return { text: String(parsed.text || ''), model: parsed.model };
+}
+
+/**
+ * 本地 OpenAI 兼容 ASR（SenseVoice）：静音/等长窗口切片 + 逐窗转写，得到带绝对时间戳的对白。
+ * 网关 /v1/audio/transcriptions 只返回整段文本，没有词级时间戳，因此时间戳由真实音频切片边界推导。
+ */
+async function transcribeAudioWithLocalAsr(params: {
+  cfg: AiChannelConfig;
+  localPath: string;
+  durationSec: number;
+  audioRef: StudioAudioRef;
+}): Promise<StudioAudioTranscriptResult> {
+  const t0 = Date.now();
+  const candidates = await detectSilenceCandidates(params.localPath);
+  const plan = pickBestAudioPlan({ durationSec: params.durationSec, candidates });
+
+  const segments: StudioAudioSegment[] = [];
+  const failures: string[] = [];
+  const tmpDir = path.join(os.tmpdir(), `studio-asr-win-${crypto.randomBytes(5).toString('hex')}`);
+  fs.mkdirSync(tmpDir, { recursive: true });
+
+  try {
+    for (let i = 0; i < plan.windows.length; i += 1) {
+      const w = plan.windows[i];
+      const cutPath = path.join(tmpDir, `w${i}.wav`);
+      try {
+        await cutAudioWindow(params.localPath, w, cutPath);
+        const buf = fs.readFileSync(cutPath);
+        if (buf.length < 1024) continue;
+        let asrText = '';
+        let lastErr: unknown;
+        for (let attempt = 0; attempt < 2 && !asrText; attempt += 1) {
+          try {
+            const res = await requestLocalAsrWindow({
+              cfg: params.cfg,
+              audioBuffer: buf,
+              fileName: `w${i}.wav`,
+              model: STUDIO_ASR_MODEL,
+            });
+            asrText = stripAsrNoiseText(res.text);
+          } catch (err) {
+            lastErr = err;
+          }
+        }
+        if (!asrText) {
+          if (lastErr) failures.push(`窗口${i + 1}: ${lastErr instanceof Error ? lastErr.message : String(lastErr)}`);
+          continue;
+        }
+        const dur = w.endSec - w.startSec;
+        segments.push({
+          startSec: w.startSec,
+          endSec: w.endSec,
+          timeRange: `${formatAudioTime(w.startSec)}-${formatAudioTime(w.endSec)}`,
+          type: 'dialogue',
+          text: asrText,
+          confidence: asrText.replace(/[^\p{Script=Han}\p{L}\d]/gu, '').length >= 4 ? 'high' : 'medium',
+          verificationNote: `本地 ASR 窗口 ${i + 1}/${plan.windows.length}（${plan.mode === 'silence' ? '静音边界' : '等长窗口'}，${dur.toFixed(1)}s）`,
+        });
+      } finally {
+        fs.rmSync(cutPath, { force: true });
+      }
+    }
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  if (segments.length === 0) {
+    throw new Error(
+      failures.length > 0
+        ? `本地 ASR 全部窗口失败：${failures.slice(0, 2).join(' | ')}`
+        : '本地 ASR 未识别到任何人声内容',
+    );
+  }
+
+  segments.sort((a, b) => a.startSec - b.startSec);
+  const rawTranscript = segments.map((s) => s.text).join(' ');
+
+  return {
+    rawTranscript,
+    segments,
+    audioSummary: {
+      hasDialogue: true,
+      hasNarration: false,
+      bgmStyle: '本地 ASR 不评估配乐（仅识别人声语音）',
+      ambientFeatures: '本地 ASR 不评估环境音（仅识别人声语音）',
+    },
+    engine: `SenseVoice 本地网关 (${STUDIO_ASR_MODEL}) · ${plan.windows.length} 窗口`,
+    verifiedAt: new Date().toISOString(),
+    timestampSource: 'vad-window',
+    audioRef: params.audioRef,
+    attempts: [
+      {
+        engine: `SenseVoice 本地网关 (${STUDIO_ASR_MODEL})`,
+        ok: true,
+        segments: segments.length,
+        elapsedMs: Date.now() - t0,
+      },
+    ],
+  };
+}
+
+/**
+ * 独立音频转写与时间戳校验：优先本地 SenseVoice（真实听音 + 切片时间戳），
+ * 本地不可用时回退 Gemini 专用转写模型；两者都失败则 fail-closed 抛出，不允许静默降级成“只看画面”。
  */
 export async function callStudioAudioTranscribeAI(params: {
   activeRoot: string;
   audioBase64: string;
   mimeType: string;
   durationSec: number;
+  audioRelPath?: string;
+  audioSha256?: string;
+  audioBytes?: number;
+  audioLocalPath?: string;
 }): Promise<StudioAudioTranscriptResult> {
+  const cfg = loadAiChannelConfig(params.activeRoot);
+  const buffer = Buffer.from(params.audioBase64, 'base64');
+  const audioRef: StudioAudioRef = {
+    relPath: params.audioRelPath,
+    sha256: params.audioSha256 || crypto.createHash('sha256').update(buffer).digest('hex'),
+    bytes: params.audioBytes ?? buffer.length,
+    durationSec: Math.round(params.durationSec * 100) / 100,
+  };
+  const attempts: StudioAudioAttempt[] = [];
+
+  // 1) 本地 SenseVoice 优先
+  const canUseLocal =
+    cfg.enabled && cfg.provider === 'openai-compatible' && Boolean(cfg.baseUrl && cfg.baseUrl.trim());
+  if (canUseLocal) {
+    const t0 = Date.now();
+    let tempPath: string | undefined;
+    try {
+      const resolved = resolveAudioLocalPath({
+        audioBase64: params.audioBase64,
+        mimeType: params.mimeType,
+        audioLocalPath: params.audioLocalPath,
+      });
+      tempPath = resolved.tempPath;
+      const result = await transcribeAudioWithLocalAsr({
+        cfg,
+        localPath: resolved.localPath,
+        durationSec: params.durationSec,
+        audioRef,
+      });
+      attempts.push({
+        engine: `SenseVoice 本地网关 (${STUDIO_ASR_MODEL})`,
+        ok: true,
+        segments: result.segments.length,
+        elapsedMs: Date.now() - t0,
+      });
+      return { ...result, attempts };
+    } catch (err) {
+      attempts.push({
+        engine: `SenseVoice 本地网关 (${STUDIO_ASR_MODEL})`,
+        ok: false,
+        reason: err instanceof Error ? err.message : String(err),
+        elapsedMs: Date.now() - t0,
+      });
+    } finally {
+      if (tempPath) fs.rmSync(tempPath, { force: true });
+    }
+  } else {
+    attempts.push({
+      engine: 'SenseVoice 本地网关',
+      ok: false,
+      reason: '当前通道未启用 OpenAI 兼容网关，本地 ASR 不可用',
+    });
+  }
+
+  // 2) Gemini 备用
+  const geminiKey = (cfg.provider === 'gemini' && cfg.apiKey) || process.env.GEMINI_API_KEY?.trim() || '';
+  if (geminiKey) {
+    const t0 = Date.now();
+    try {
+      const result = await transcribeAudioWithGemini({
+        activeRoot: params.activeRoot,
+        audioBase64: params.audioBase64,
+        mimeType: params.mimeType,
+        durationSec: params.durationSec,
+      });
+      attempts.push({
+        engine: result.engine,
+        ok: true,
+        segments: result.segments.length,
+        elapsedMs: Date.now() - t0,
+      });
+      return {
+        ...result,
+        timestampSource: 'model-estimate',
+        audioRef,
+        attempts,
+      };
+    } catch (err) {
+      attempts.push({
+        engine: 'Gemini 音频转写',
+        ok: false,
+        reason: err instanceof Error ? err.message : String(err),
+        elapsedMs: Date.now() - t0,
+      });
+    }
+  } else {
+    attempts.push({
+      engine: 'Gemini 音频转写',
+      ok: false,
+      reason: '未配置 Gemini 通道密钥（备用路径不可用）',
+    });
+  }
+
+  throw new StudioAudioTranscriptUnavailableError(
+    `音频理解失败：本地 ASR 与 Gemini 均不可用（${attempts.map((a) => `${a.engine}${a.ok ? '✓' : `✗ ${a.reason}`}`).join('；')}）`,
+    attempts,
+  );
+}
+
+/**
+ * 独立音频转写与时间戳校验（Gemini 备用路径）：优先使用 Gemini 专用转写模型（gemini-3.5-transcribe），
+ * 明确区分人物对白（dialogue）、旁白（narration）、背景音乐（bgm）与环境音（ambient_sfx）。
+ * 严禁编造未听到的台词。
+ */
+async function transcribeAudioWithGemini(params: {
+  activeRoot: string;
+  audioBase64: string;
+  mimeType: string;
+  durationSec: number;
+}): Promise<Omit<StudioAudioTranscriptResult, 'audioRef' | 'attempts' | 'timestampSource'>> {
   const cfg = loadAiChannelConfig(params.activeRoot);
   const geminiKey = (cfg.provider === 'gemini' && cfg.apiKey) || process.env.GEMINI_API_KEY?.trim() || '';
   if (!geminiKey) {

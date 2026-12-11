@@ -385,6 +385,66 @@ export interface ReverseConsistencyAuditView {
   engine: string;
 }
 
+// ============================== 全局 AI 导演审片（只读） ==============================
+
+export type ReviewSeverityView = 'notice' | 'warning' | 'critical';
+export type ReviewCategoryView =
+  | 'story_logic'
+  | 'character'
+  | 'emotion'
+  | 'continuity'
+  | 'scene'
+  | 'prop'
+  | 'shot_transition'
+  | 'image_video_consistency'
+  | 'generation_feasibility';
+export type ReviewPromptTypeView = 'image' | 'video' | 'both' | 'none';
+export type ReviewConfidenceView = 'high' | 'medium' | 'low';
+export type ReviewFindingStatusView = 'open' | 'resolved_by_user' | 'ignored' | 'stale';
+
+export interface ReviewFindingView {
+  findingId: string;
+  reverseItemId: string;
+  shotIds: string[];
+  severity: ReviewSeverityView;
+  category: ReviewCategoryView;
+  title: string;
+  description: string;
+  evidence: string;
+  impact: string;
+  suggestion: string;
+  relatedPromptType: ReviewPromptTypeView;
+  confidence: ReviewConfidenceView;
+  status: ReviewFindingStatusView;
+  sourceVersion: number;
+  createdAt: string;
+}
+
+export interface ReviewSourceSnapshotView {
+  promptVersionNumber: number;
+  analysisHash: string;
+  intentHash: string;
+  shotsHash: string;
+  imagePromptHashes: Record<string, string>;
+  videoPromptHashes: Record<string, string>;
+}
+
+export interface ReviewReportView {
+  itemId: string;
+  itemTitle: string;
+  status: 'pending' | 'running' | 'completed' | 'failed';
+  checkedAt?: string;
+  engine?: string;
+  overallSummary: string;
+  openCount: number;
+  criticalCount: number;
+  warningCount: number;
+  noticeCount: number;
+  sourceSnapshot: ReviewSourceSnapshotView | null;
+  findings: ReviewFindingView[];
+  lastError?: string;
+}
+
 export type MediaChannelErrorCategoryView =
   | 'model_not_found'
   | 'billing_not_enabled'
@@ -471,6 +531,7 @@ export interface ReverseTestGenerationShotResultView {
   width?: number;
   height?: number;
   promptUsed: string;
+  imagePromptSnapshot?: string;
   videoPromptSnapshot: string;
   copyReadyPromptSnapshot: string;
   aspectRatio: string;
@@ -1095,6 +1156,35 @@ export async function apiAuditReverseConsistency(id: string) {
   );
 }
 
+export async function apiGetDirectorReview(id: string) {
+  return apiGet<{ ok: boolean; report: ReviewReportView | null }>(
+    `/api/reverse-lab/items/${encodeURIComponent(id)}/director-review`,
+  );
+}
+
+export async function apiRunDirectorReview(id: string) {
+  return apiPost<{ ok: boolean; report: ReviewReportView }>(
+    `/api/reverse-lab/items/${encodeURIComponent(id)}/director-review`,
+    {},
+  );
+}
+
+export async function apiUpdateDirectorReviewFinding(
+  id: string,
+  findingId: string,
+  status: 'resolved_by_user' | 'ignored',
+) {
+  const res = await fetch(
+    `/api/reverse-lab/items/${encodeURIComponent(id)}/director-review/findings/${encodeURIComponent(findingId)}`,
+    { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ status }) },
+  );
+  if (!res.ok) {
+    const err = await res.json().catch(() => ({}));
+    throw new Error(err.error || res.statusText);
+  }
+  return res.json() as Promise<{ ok: boolean; report: ReviewReportView | null }>;
+}
+
 export async function apiDiagnoseReverseMediaChannels() {
   return apiGet<{ ok: boolean; report: MediaChannelDiagnosticReportView }>('/api/reverse-lab/media-channels/status');
 }
@@ -1251,6 +1341,132 @@ export async function apiRestoreReverseShots(itemId: string) {
     `/api/reverse-lab/items/${encodeURIComponent(itemId)}/restore-shots`,
     {},
   );
+}
+
+// ================= 局部 AI 导演 · 单镜头提示词修订 =================
+
+export interface DirectorSkillRecordView {
+  skillId: string;
+  status: string;
+  reason: string;
+  selectionReason: string;
+}
+
+export interface DirectorBoundaryViolationView {
+  code: string;
+  level: 'FAIL' | 'NEEDS_REVIEW';
+  field: 'static' | 'dynamic';
+  category: string;
+  before: string;
+  after: string;
+  reason: string;
+  suggestion: string;
+}
+
+export interface DirectorBoundaryView {
+  status: 'OK' | 'NEEDS_REVIEW' | 'FAIL';
+  target: 'static' | 'dynamic';
+  violations: DirectorBoundaryViolationView[];
+  summary: string;
+}
+
+export interface DirectorConsistencyFindingView {
+  level: 'CONFLICT' | 'POTENTIAL_CONFLICT' | 'CONSISTENT' | 'INSUFFICIENT_EVIDENCE';
+  category: string;
+  fields: string[];
+  before: string;
+  after: string;
+  reason: string;
+  scope: string;
+  suggestion: string;
+  needsHuman: boolean;
+}
+
+export interface DirectorConsistencyReportView {
+  overall: 'CONFLICT' | 'POTENTIAL_CONFLICT' | 'CONSISTENT' | 'INSUFFICIENT_EVIDENCE';
+  findings: DirectorConsistencyFindingView[];
+  checkedFields: string[];
+  summary: string;
+  clean: boolean;
+  suggestion?: { target: 'static' | 'dynamic'; suggestedText: string; reason: string } | null;
+}
+
+export interface DirectorProposeResultView {
+  status: 'COMPLETED' | 'NEEDS_REVIEW' | 'BLOCKED' | 'FAILED';
+  proposal: {
+    revisedPrompt: string;
+    preserved: string[];
+    changeNotes: string;
+    risks: string[];
+    intentUnderstanding?: { changing: string[]; preserving: string[]; notTouching: string[] };
+  } | null;
+  invokedSkills: DirectorSkillRecordView[];
+  blockedReasons: string[];
+  blockedReasonText: string;
+  planRationale: string;
+  proposalId: string | null;
+  /** 结构化意图边界：改什么 / 保留什么 / 未授权什么。 */
+  intent?: {
+    mustChange: string[];
+    mustPreserve: string[];
+    notAuthorized: string[];
+    structureLocked: boolean;
+    dialogueLocked: boolean;
+  } | null;
+  /** 后端越权校验结果：非 OK 时提案不可应用。 */
+  boundary?: DirectorBoundaryView | null;
+  /** 修改后跨字段一致性复核（只报告，不自动改其他字段）。 */
+  crossfield?: DirectorConsistencyReportView | null;
+  /** 需要用户单独确认的跨字段修正提案。 */
+  crossfieldFixProposalId?: string | null;
+}
+
+export interface DirectorCheckResultView {
+  status: 'COMPLETED' | 'BLOCKED' | 'FAILED';
+  report: DirectorConsistencyReportView | null;
+  invokedSkills: DirectorSkillRecordView[];
+  blockedReasons: string[];
+  blockedReasonText: string;
+  planRationale: string;
+  readOnly: true;
+}
+
+export async function apiDirectorCheckShotConsistency(payload: {
+  itemId: string;
+  shotKey: string;
+  requestText: string;
+  checkTarget?: 'static' | 'dynamic';
+}) {
+  return apiPost<{ ok: boolean } & DirectorCheckResultView>(
+    `/api/reverse-lab/items/${encodeURIComponent(payload.itemId)}/director/local/check`,
+    { shotKey: payload.shotKey, requestText: payload.requestText, checkTarget: payload.checkTarget ?? 'static' },
+  );
+}
+
+export async function apiDirectorProposeShotRevision(payload: {
+  itemId: string;
+  shotKey: string;
+  target: 'static' | 'dynamic';
+  requestText: string;
+}) {
+  return apiPost<{ ok: boolean } & DirectorProposeResultView>(
+    `/api/reverse-lab/items/${encodeURIComponent(payload.itemId)}/director/local/propose`,
+    { shotKey: payload.shotKey, target: payload.target, requestText: payload.requestText },
+  );
+}
+
+export async function apiDirectorApplyShotRevision(payload: {
+  itemId: string;
+  shotKey: string;
+  target: 'static' | 'dynamic';
+  proposalId: string;
+}) {
+  return apiPost<{
+    ok: boolean;
+    item: ReverseLabItemView;
+    appliedShotIds: string[];
+    skippedConfirmedShotIds: string[];
+  }>(`/api/reverse-lab/items/${encodeURIComponent(payload.itemId)}/director/local/apply`, payload);
 }
 
 // ================= 爆款反推 · AI 改编导演 & 全局技能学习 API =================
@@ -2435,3 +2651,122 @@ export async function apiRestoreReverseBackupZip(
   return data;
 }
 
+
+// ---- L2 剧情段落层（阶段 2，独立查看，不接入生成流程） ----
+
+export interface L2ShotView {
+  shotId: string;
+  startTime: number;
+  endTime: number;
+  duration: number;
+  transitionType: string;
+  detectionConfidence: number;
+  reviewStatus: string;
+}
+
+export interface L2LatestSummary {
+  analysisId: string;
+  version: number;
+  createdAt: string;
+  segmentCount: number;
+  relationCount: number;
+  stale: boolean;
+  overallStorySummary: string;
+}
+
+export interface L2VideoSummary {
+  sourceVideoId: string;
+  duration: number;
+  shotCount: number;
+  latest: L2LatestSummary | null;
+}
+
+export interface L2IndexEntryView {
+  analysisId: string;
+  sourceVideoId: string;
+  version: number;
+  createdAt: string;
+  segmentCount: number;
+  relationCount: number;
+  overallStorySummary: string;
+  l1Fingerprint: string;
+  stale: boolean;
+}
+
+export interface L2SegmentEvidenceView {
+  shotIds: string[];
+  timeRanges: { start: number; end: number }[];
+  notes: string[];
+}
+
+export interface L2SegmentView {
+  segmentId: string;
+  sourceVideoId: string;
+  title: string;
+  summary: string;
+  startTime: number;
+  endTime: number;
+  duration: number;
+  relatedShotIds: string[];
+  mainCharacters: string[];
+  locations: string[];
+  keyActions: string[];
+  dialogueSummary: string;
+  emotionalState: string;
+  dramaticFunction: string;
+  entryCondition: string;
+  exitCondition: string;
+  transitionToNext: string;
+  evidence: L2SegmentEvidenceView;
+  confidence: number;
+  reviewStatus: string;
+  version: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface L2RelationView {
+  relationId: string;
+  sourceSegmentId: string;
+  targetSegmentId: string;
+  relationType: string;
+  explanation: string;
+  evidence: string[];
+  confidence: number;
+}
+
+export interface L2RecordView {
+  analysisId: string;
+  sourceVideoId: string;
+  l1Fingerprint: string;
+  l1SnapshotVersion: string;
+  segments: L2SegmentView[];
+  relations: L2RelationView[];
+  overallStorySummary: string;
+  unresolvedQuestions: string[];
+  warnings: string[];
+  modelInfo: { engine: string; model?: string; provider?: string };
+  createdAt: string;
+  version: number;
+  stale?: boolean;
+}
+
+export async function apiGetL2Videos(): Promise<{ ok: boolean; videos: L2VideoSummary[] }> {
+  return apiGet('/api/l2/videos');
+}
+
+export async function apiGetL1Shots(sourceVideoId: string): Promise<{ ok: boolean; l1: { sourceVideoId: string; probe: { fps: number; frameCount: number; duration: number }; shots: L2ShotView[] } }> {
+  return apiGet(`/api/l2/l1/${encodeURIComponent(sourceVideoId)}`);
+}
+
+export async function apiGetL2Analyses(sourceVideoId: string): Promise<{ ok: boolean; entries: L2IndexEntryView[] }> {
+  return apiGet(`/api/l2/analyses/${encodeURIComponent(sourceVideoId)}`);
+}
+
+export async function apiGetL2Analysis(sourceVideoId: string, analysisId: string): Promise<{ ok: boolean; record: L2RecordView }> {
+  return apiGet(`/api/l2/analyses/${encodeURIComponent(sourceVideoId)}/${encodeURIComponent(analysisId)}`);
+}
+
+export async function apiPostL2Analysis(sourceVideoId: string): Promise<{ ok: boolean; record: L2RecordView }> {
+  return apiPost(`/api/l2/analyses/${encodeURIComponent(sourceVideoId)}`, {});
+}

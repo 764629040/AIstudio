@@ -1,0 +1,42 @@
+{
+  "generatedAt": "2026-12-10T06:16:37.503Z",
+  "itemA": {
+    "finalStatus": "BLOCKED",
+    "invokedSkills": [
+      "executable:story-understanding"
+    ],
+    "replanCount": 0,
+    "blockedReasons": [
+      "executable:story-understanding 证据不足，下游阻塞",
+      "executable:character-analysis 被依赖 executable:story-understanding 的阻塞状态连带阻塞",
+      "executable:dialogue-analysis 被依赖 executable:story-understanding 的阻塞状态连带阻塞",
+      "executable:emotion-continuity 被依赖 executable:story-understanding 的阻塞状态连带阻塞",
+      "executable:synthesis 被依赖 executable:story-understanding, executable:character-analysis, executable:dialogue-analysis, executable:emotion-continuity 的阻塞状态连带阻塞"
+    ]
+  },
+  "itemB": {
+    "finalStatus": "BLOCKED",
+    "invokedSkills": [
+      "executable:story-understanding"
+    ],
+    "replanCount": 0,
+    "blockedReasons": [
+      "executable:story-understanding 证据不足，下游阻塞",
+      "executable:character-analysis 被依赖 executable:story-understanding 的阻塞状态连带阻塞",
+      "executable:dialogue-analysis 被依赖 executable:story-understanding 的阻塞状态连带阻塞",
+      "executable:emotion-continuity 被依赖 executable:story-understanding 的阻塞状态连带阻塞",
+      "executable:synthesis 被依赖 executable:story-understanding, executable:character-analysis, executable:dialogue-analysis, executable:emotion-continuity 的阻塞状态连带阻塞"
+    ]
+  },
+  "checks": {
+    "导演实际调用了注册表技能": true,
+    "不是固定顺序执行全部技能": true,
+    "中间结果影响后续调度": true,
+    "两作品审计上下文无污染": true
+  },
+  "verdict": {
+    "offlineChain": "PASS",
+    "realMediaAiValidation": "BLOCKED",
+    "note": "离线调度/隔离链路通过；真实画面与对白理解依赖 AI 通道，通道恢复后需重跑 evaluate_stage2.ts。"
+  }
+}

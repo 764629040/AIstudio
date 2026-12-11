@@ -1,0 +1,51 @@
+{
+  "itemId": "fx_b_emotion",
+  "itemTitle": "夹具B · 情绪衔接（平静→暴怒→平静）",
+  "status": "completed",
+  "checkedAt": "2026-12-09T15:50:25.607Z",
+  "engine": "审片夹具测试 · CodeBuddy 本地网关 (hy4flash-free)",
+  "overallSummary": "该版本把简报中的三段式情绪设定直接落地，三镜的场景、人物服饰发型与咖啡馆桌面对坐关系在文本层面保持一致。核心风险不是设定不一致，而是 CLIP_02 的暴怒被明确写成无铺垫爆发，CLIP_01 的平和与 CLIP_03 的平复之间缺少可理解因果，容易形成情绪断裂。因本轮未提供可直接复核的新增画面/声音，判断基于既有摘要与提示词文本。",
+  "openCount": 1,
+  "criticalCount": 0,
+  "warningCount": 1,
+  "noticeCount": 0,
+  "sourceSnapshot": {
+    "promptVersionNumber": 1,
+    "analysisHash": "7c3eeee455d504d1",
+    "intentHash": "baded854a78b1764",
+    "shotsHash": "a87b4de97a5dc071",
+    "imagePromptHashes": {
+      "CLIP_01": "7dd2153f192c2dae",
+      "CLIP_02": "22d6800eabf39c74",
+      "CLIP_03": "fe9d7124f773729d"
+    },
+    "videoPromptHashes": {
+      "CLIP_01": "d05566072fcc1747",
+      "CLIP_02": "5952108ceec89aa8",
+      "CLIP_03": "6e37aab98159e6c9"
+    }
+  },
+  "findings": [
+    {
+      "findingId": "finding__emotion_mxgb1d8n_0",
+      "reverseItemId": "fx_b_emotion",
+      "shotIds": [
+        "CLIP_01",
+        "CLIP_02",
+        "CLIP_03"
+      ],
+      "severity": "warning",
+      "category": "emotion",
+      "title": "CLIP_02 暴怒爆发缺少前后情绪过渡",
+      "description": "三段情绪被写成直接切换：CLIP_01 放松平和，CLIP_02 突然拍桌怒吼且明确写明无任何铺垫，CLIP_03 又快速回到平静。该根因同时影响了前后镜衔接，使暴怒更像突兀跳切而非由剧情自然推进出的冲突爆发。",
+      "evidence": "改编简报写明核心前提为“CLIP_02 突然强烈愤怒且无铺垫”，核心冲突为“CLIP_02 情绪跳跃缺少铺垫，与前后镜衔接生硬”；CLIP_01 提示词为“语气放松，表情平和”“这事咱们慢慢说。”；CLIP_02 动态视频词为“人物毫无预兆地拍桌怒吼，动作剧烈，与上一镜的平静之间缺少过渡”，衔接也标注“情绪由平静直接跳到暴怒，缺少铺垫”；CLIP_03 为“深吸一口气，情绪回落”“算了，不说了。”；原视频多模态理解同样记录“情绪弧线：平静 → 突兀暴怒 → 平复”。本轮未提供可直接复核的新增画面/声音，因此置信度调整为 medium。",
+      "impact": "观众可能难以理解愤怒的具体动机和情绪因果，暴怒段落会显得技术性跳切，削弱冲突可信度，也会让 CLIP_03 的平复收尾缺少说服力。",
+      "suggestion": "如需降低断裂感，可在参考修改时考虑在 CLIP_01 末尾或 CLIP_02 开头加入可感知的触发点、微表情递进或语气变化；若保留突兀爆发作为刻意设定，也可通过音效停顿、镜头节奏或字幕提示让观众意识到这是风格化断裂。",
+      "relatedPromptType": "video",
+      "confidence": "medium",
+      "status": "open",
+      "sourceVersion": 1,
+      "createdAt": "2026-12-09T15:50:25.607Z"
+    }
+  ]
+}

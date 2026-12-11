@@ -1,0 +1,40 @@
+{
+  "sourceVideoId": "longtake_b",
+  "sourceVideoPath": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/ep01/核对/氛围对比/旧B_豆包15s.mp4",
+  "probe": {
+    "fps": 24.0,
+    "frameCount": 361,
+    "duration": 15.0417
+  },
+  "cuts": [],
+  "shots": [
+    {
+      "shotId": "L1_longtake_b_001",
+      "sourceVideoId": "longtake_b",
+      "startTime": 0.0,
+      "endTime": 15.0417,
+      "duration": 15.0417,
+      "sourceStartFrame": 0,
+      "sourceEndFrame": 360,
+      "startCutId": null,
+      "endCutId": null,
+      "cutType": "unknown",
+      "transitionType": "unknown",
+      "detectionMethod": "edge",
+      "detectionConfidence": 0.4,
+      "detectionEvidence": {
+        "sourceFrame": "/Volumes/SD/VSCode/豆包/AI 短剧/《云南续集》/04_视频/ep01/核对/氛围对比/旧B_豆包15s.mp4",
+        "startFrame": 0,
+        "endFrameExclusive": 361,
+        "endFrameInclusive": 360,
+        "boundingCutIds": []
+      },
+      "reviewStatus": "auto",
+      "linkedClipIds": []
+    }
+  ],
+  "validationIssues": [],
+  "layer": "L1_raw_shots",
+  "schemaVersion": "1.0",
+  "linkedClipIds": []
+}

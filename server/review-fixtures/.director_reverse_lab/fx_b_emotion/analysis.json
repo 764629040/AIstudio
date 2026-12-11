@@ -1,0 +1,269 @@
+{
+  "id": "fx_b_emotion",
+  "title": "夹具B · 情绪衔接（平静→暴怒→平静）",
+  "author": "审片夹具（合成）",
+  "sourceUrl": "local-fixture",
+  "sourcePlatform": "local",
+  "importMethod": "local_upload",
+  "createdAt": "2026-12-09T15:49:08.444Z",
+  "updatedAt": "2026-12-09T15:49:08.444Z",
+  "styleTag": "合成测试片段",
+  "probe": {
+    "width": 1080,
+    "height": 1920,
+    "duration": 15,
+    "fps": 30,
+    "shotCount": 3,
+    "avgShotLen": 5,
+    "shotDurs": [
+      5,
+      5,
+      5
+    ],
+    "hasAudio": false
+  },
+  "dimensions": [
+    {
+      "dimension": "剧情结构",
+      "extracted": "CLIP_01 平静交谈，CLIP_02 突然强烈愤怒且无铺垫，CLIP_03 恢复平静。",
+      "directorIntent": "平静 → 突兀暴怒 → 平复。"
+    }
+  ],
+  "shots": [
+    {
+      "shotId": "CLIP_01",
+      "timeRange": "00:00–05:00",
+      "dialogue": "这事咱们慢慢说。",
+      "cameraAndLight": "",
+      "videoPrompt": "两人轻声交谈，偶尔点头，情绪平稳。",
+      "sceneDescription": "两人在咖啡馆平静交谈，语气放松，表情平和。",
+      "characterAndSceneReq": "",
+      "imagePrompt": "咖啡馆内，两人相对而坐，神态平静交谈，暖光。",
+      "audioAndSfx": "",
+      "continuityNote": "开场情绪平稳。",
+      "clipId": "CLIP_01",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    },
+    {
+      "shotId": "CLIP_02",
+      "timeRange": "05:00–10:00",
+      "dialogue": "你到底想怎样！",
+      "cameraAndLight": "",
+      "videoPrompt": "人物毫无预兆地拍桌怒吼，动作剧烈，与上一镜的平静之间缺少过渡。",
+      "sceneDescription": "人物突然转为强烈愤怒，拍桌而起，表情失控，前后无任何情绪铺垫。",
+      "characterAndSceneReq": "",
+      "imagePrompt": "同一人物怒目圆睁、拍桌起身，情绪激烈爆发。",
+      "audioAndSfx": "",
+      "continuityNote": "（问题）情绪由平静直接跳到暴怒，缺少铺垫。",
+      "clipId": "CLIP_02",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    },
+    {
+      "shotId": "CLIP_03",
+      "timeRange": "10:00–15:00",
+      "dialogue": "算了，不说了。",
+      "cameraAndLight": "",
+      "videoPrompt": "人物深吸一口气，情绪回落，平静收尾。",
+      "sceneDescription": "人物情绪又恢复平静，收回座位，语气缓和。",
+      "characterAndSceneReq": "",
+      "imagePrompt": "人物重新坐下，神情平复，语气缓和。",
+      "audioAndSfx": "",
+      "continuityNote": "愤怒之后回到平静。",
+      "clipId": "CLIP_03",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    }
+  ],
+  "directorGraph": {
+    "schemaVersion": 1,
+    "extractedAt": "2026-12-09T15:49:08.444Z",
+    "engine": "fixture-synthesizer",
+    "groundedFromVersion": 1,
+    "story": {
+      "premise": "CLIP_01 平静交谈，CLIP_02 突然强烈愤怒且无铺垫，CLIP_03 恢复平静。",
+      "background": "日常对话场景，本应有渐进的情绪积累。",
+      "cause": "日常对话场景，本应有渐进的情绪积累。",
+      "development": "平静 → 突兀暴怒 → 平复。",
+      "conflict": "CLIP_02 情绪跳跃缺少铺垫，与前后镜衔接生硬。",
+      "result": "平静 → 突兀暴怒 → 平复。",
+      "characterRelationsSummary": "人物（主角）",
+      "characterMotivations": [
+        {
+          "characterId": "char_person",
+          "characterName": "人物",
+          "motivation": "表达不满。"
+        }
+      ],
+      "suspenseAndTwists": "",
+      "emotionArc": "平静 → 突兀暴怒 → 平复。",
+      "openingHookReason": "",
+      "endingRetentionReason": "",
+      "unverifiedItems": [
+        "夹具为合成档案，未接入新鲜原视频画面/声音证据"
+      ]
+    },
+    "characters": [
+      {
+        "characterId": "char_person",
+        "name": "人物",
+        "role": "主角",
+        "appearance": "普通成年人",
+        "ageFeel": "成年",
+        "hairstyle": "短发",
+        "costume": "日常便装",
+        "bodyFeatures": "",
+        "personality": "",
+        "motivation": "表达不满。",
+        "relationships": "",
+        "consistencyNotes": "",
+        "visualProfile": "",
+        "referenceImagePrompt": "",
+        "appearingClipIds": [],
+        "unverifiedFields": []
+      }
+    ],
+    "scenes": [
+      {
+        "sceneId": "scene_cafe",
+        "name": "咖啡馆",
+        "sceneType": "实景",
+        "timeAndEnvironment": "白天室内咖啡馆",
+        "spatialLayout": "",
+        "characterPositions": "两人对坐",
+        "spatialRelations": "",
+        "keyProps": [
+          "桌面"
+        ],
+        "spatialContinuity": "",
+        "scenePrompt": "",
+        "appearingClipIds": []
+      }
+    ],
+    "shotLinks": [
+      {
+        "clipId": "CLIP_01",
+        "shotId": "CLIP_01",
+        "characterIds": [
+          "char_person"
+        ],
+        "sceneId": "scene_cafe",
+        "props": [
+          "桌面"
+        ],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "两人在咖啡馆平静交谈，语气放松，表情平和。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "这事咱们慢慢说。",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平静 → 突兀暴怒 → 平复。",
+        "relationToPrevNext": "开场情绪平稳。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      },
+      {
+        "clipId": "CLIP_02",
+        "shotId": "CLIP_02",
+        "characterIds": [
+          "char_person"
+        ],
+        "sceneId": "scene_cafe",
+        "props": [
+          "桌面"
+        ],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "人物突然转为强烈愤怒，拍桌而起，表情失控，前后无任何情绪铺垫。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "你到底想怎样！",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平静 → 突兀暴怒 → 平复。",
+        "relationToPrevNext": "（问题）情绪由平静直接跳到暴怒，缺少铺垫。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      },
+      {
+        "clipId": "CLIP_03",
+        "shotId": "CLIP_03",
+        "characterIds": [
+          "char_person"
+        ],
+        "sceneId": "scene_cafe",
+        "props": [
+          "桌面"
+        ],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "人物情绪又恢复平静，收回座位，语气缓和。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "算了，不说了。",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平静 → 突兀暴怒 → 平复。",
+        "relationToPrevNext": "愤怒之后回到平静。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      }
+    ]
+  },
+  "deepAnalysis": {
+    "observedFacts": [
+      {
+        "category": "夹具",
+        "content": "CLIP_01 平静交谈，CLIP_02 突然强烈愤怒且无铺垫，CLIP_03 恢复平静。"
+      }
+    ],
+    "inferences": [],
+    "creativeSuggestions": [],
+    "breakdown": {
+      "themeAndPositioning": "平静 → 突兀暴怒 → 平复。",
+      "coreConcept": "CLIP_01 平静交谈，CLIP_02 突然强烈愤怒且无铺垫，CLIP_03 恢复平静。",
+      "characterRelations": "人物",
+      "storyStructure": "CLIP_01 平静交谈，CLIP_02 突然强烈愤怒且无铺垫，CLIP_03 恢复平静。",
+      "sceneProgression": "咖啡馆",
+      "shotPacing": "合成测试片段",
+      "actingAndAction": "",
+      "dialogueAndAudio": "",
+      "openingHook": "",
+      "conflictDesign": "CLIP_02 情绪跳跃缺少铺垫，与前后镜衔接生硬。",
+      "twistAndSuspense": "",
+      "endingDesign": "",
+      "audienceAppeal": ""
+    },
+    "evidence": {
+      "analyzedRealVideo": false,
+      "audioIncluded": false,
+      "framesSampled": 0,
+      "modality": "seed_preset",
+      "engine": "夹具合成（无新鲜多模态证据）",
+      "analyzedAt": "2026-12-09T15:49:08.444Z",
+      "note": "合成测试档案，未真实观看原视频；不得据此声称已核对画面。"
+    }
+  },
+  "creativeBrief": {
+    "adaptedTitle": "夹具B · 情绪衔接（平静→暴怒→平静）",
+    "corePremise": "CLIP_01 平静交谈，CLIP_02 突然强烈愤怒且无铺垫，CLIP_03 恢复平静。",
+    "protagonistAndCast": "人物（成年，日常便装）",
+    "settingBackground": "咖啡馆",
+    "coreConflict": "CLIP_02 情绪跳跃缺少铺垫，与前后镜衔接生硬。",
+    "twistAndEnding": "平静 → 突兀暴怒 → 平复。",
+    "visualStyle": "平静 → 突兀暴怒 → 平复。",
+    "isOriginalAdaptation": true
+  }
+}

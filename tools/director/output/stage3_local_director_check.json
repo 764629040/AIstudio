@@ -1,0 +1,48 @@
+{
+  "cases": [
+    {
+      "itemId": "rev_mxc6w832_tche",
+      "shotKey": "CLIP_01",
+      "status": "BLOCKED",
+      "hasProposal": false,
+      "invokedSkills": [
+        {
+          "skillId": "executable:shot-prompt-revision",
+          "status": "INSUFFICIENT_EVIDENCE",
+          "reason": "AI 通道当前不可用，无法生成真实修订方案：connect ECONNREFUSED 127.0.0.1:18766",
+          "selectionReason": "任务能力标签命中：shot_revision、static、dynamic、static_prompt、dynamic_prompt"
+        }
+      ],
+      "skillExecuted": true,
+      "skillStatus": "INSUFFICIENT_EVIDENCE",
+      "blockedReasons": [
+        "executable:shot-prompt-revision 证据不足，下游阻塞"
+      ]
+    },
+    {
+      "itemId": "rui_jiaqian_7716087347271933311",
+      "shotKey": "CLIP_01",
+      "status": "BLOCKED",
+      "hasProposal": false,
+      "invokedSkills": [
+        {
+          "skillId": "executable:shot-prompt-revision",
+          "status": "INSUFFICIENT_EVIDENCE",
+          "reason": "AI 通道当前不可用，无法生成真实修订方案：connect ECONNREFUSED 127.0.0.1:18766",
+          "selectionReason": "任务能力标签命中：shot_revision、static、dynamic、static_prompt、dynamic_prompt"
+        }
+      ],
+      "skillExecuted": true,
+      "skillStatus": "INSUFFICIENT_EVIDENCE",
+      "blockedReasons": [
+        "executable:shot-prompt-revision 证据不足，下游阻塞"
+      ]
+    }
+  ],
+  "isolation": {
+    "itemA": "rev_mxc6w832_tche",
+    "itemB": "rui_jiaqian_7716087347271933311",
+    "independent": true
+  },
+  "conclusion": "PASS：通道不可用时如实 BLOCKED，调度链路与技能记录真实，未伪造 AI 结果"
+}

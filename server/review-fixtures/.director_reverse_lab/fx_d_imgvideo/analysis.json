@@ -1,0 +1,185 @@
+{
+  "id": "fx_d_imgvideo",
+  "title": "夹具D · 静态图与动态视频提示词冲突",
+  "author": "审片夹具（合成）",
+  "sourceUrl": "local-fixture",
+  "sourcePlatform": "local",
+  "importMethod": "local_upload",
+  "createdAt": "2026-12-09T15:49:08.445Z",
+  "updatedAt": "2026-12-09T15:49:08.445Z",
+  "styleTag": "合成测试片段",
+  "probe": {
+    "width": 1080,
+    "height": 1920,
+    "duration": 5,
+    "fps": 30,
+    "shotCount": 1,
+    "avgShotLen": 5,
+    "shotDurs": [
+      5
+    ],
+    "hasAudio": false
+  },
+  "dimensions": [
+    {
+      "dimension": "剧情结构",
+      "extracted": "静态图提示词：坐在驾驶座握方向盘；动态视频提示词：从车外跑进房间。",
+      "directorIntent": "动作设计冲突待核对。"
+    }
+  ],
+  "shots": [
+    {
+      "shotId": "CLIP_01",
+      "timeRange": "00:00–05:00",
+      "dialogue": "",
+      "cameraAndLight": "",
+      "videoPrompt": "人物从汽车外面一路跑进房间，推门冲进屋内，动作与首帧坐姿完全冲突。",
+      "sceneDescription": "静态首帧与动态视频描述互相矛盾。",
+      "characterAndSceneReq": "同一人物；首帧在车内驾驶座，动态词却写跑进房间。",
+      "imagePrompt": "人物坐在汽车驾驶座上，双手放在方向盘，车内平视近景。",
+      "audioAndSfx": "",
+      "continuityNote": "（问题）静态坐姿与动态奔跑进房动作不匹配。",
+      "clipId": "CLIP_01",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    }
+  ],
+  "directorGraph": {
+    "schemaVersion": 1,
+    "extractedAt": "2026-12-09T15:49:08.445Z",
+    "engine": "fixture-synthesizer",
+    "groundedFromVersion": 1,
+    "story": {
+      "premise": "静态图提示词：坐在驾驶座握方向盘；动态视频提示词：从车外跑进房间。",
+      "background": "单镜头首帧与动作设计不一致。",
+      "cause": "单镜头首帧与动作设计不一致。",
+      "development": "动作设计冲突待核对。",
+      "conflict": "首帧坐姿与动态奔跑进房动作冲突。",
+      "result": "动作设计冲突待核对。",
+      "characterRelationsSummary": "人物（主角）",
+      "characterMotivations": [
+        {
+          "characterId": "char_driver",
+          "characterName": "人物",
+          "motivation": "赶时间。"
+        }
+      ],
+      "suspenseAndTwists": "",
+      "emotionArc": "动作设计冲突待核对。",
+      "openingHookReason": "",
+      "endingRetentionReason": "",
+      "unverifiedItems": [
+        "夹具为合成档案，未接入新鲜原视频画面/声音证据"
+      ]
+    },
+    "characters": [
+      {
+        "characterId": "char_driver",
+        "name": "人物",
+        "role": "主角",
+        "appearance": "普通成年人",
+        "ageFeel": "成年",
+        "hairstyle": "短发",
+        "costume": "日常便装",
+        "bodyFeatures": "",
+        "personality": "",
+        "motivation": "赶时间。",
+        "relationships": "",
+        "consistencyNotes": "",
+        "visualProfile": "",
+        "referenceImagePrompt": "",
+        "appearingClipIds": [],
+        "unverifiedFields": []
+      }
+    ],
+    "scenes": [
+      {
+        "sceneId": "scene_car",
+        "name": "汽车与房间门口",
+        "sceneType": "实景",
+        "timeAndEnvironment": "白天",
+        "spatialLayout": "",
+        "characterPositions": "驾驶座 / 房门口",
+        "spatialRelations": "",
+        "keyProps": [
+          "方向盘"
+        ],
+        "spatialContinuity": "",
+        "scenePrompt": "",
+        "appearingClipIds": []
+      }
+    ],
+    "shotLinks": [
+      {
+        "clipId": "CLIP_01",
+        "shotId": "CLIP_01",
+        "characterIds": [
+          "char_driver"
+        ],
+        "sceneId": "scene_car",
+        "props": [
+          "方向盘"
+        ],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "静态首帧与动态视频描述互相矛盾。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "动作设计冲突待核对。",
+        "relationToPrevNext": "（问题）静态坐姿与动态奔跑进房动作不匹配。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      }
+    ]
+  },
+  "deepAnalysis": {
+    "observedFacts": [
+      {
+        "category": "夹具",
+        "content": "静态图提示词：坐在驾驶座握方向盘；动态视频提示词：从车外跑进房间。"
+      }
+    ],
+    "inferences": [],
+    "creativeSuggestions": [],
+    "breakdown": {
+      "themeAndPositioning": "动作设计冲突待核对。",
+      "coreConcept": "静态图提示词：坐在驾驶座握方向盘；动态视频提示词：从车外跑进房间。",
+      "characterRelations": "人物",
+      "storyStructure": "静态图提示词：坐在驾驶座握方向盘；动态视频提示词：从车外跑进房间。",
+      "sceneProgression": "汽车与房间门口",
+      "shotPacing": "合成测试片段",
+      "actingAndAction": "",
+      "dialogueAndAudio": "",
+      "openingHook": "",
+      "conflictDesign": "首帧坐姿与动态奔跑进房动作冲突。",
+      "twistAndSuspense": "",
+      "endingDesign": "",
+      "audienceAppeal": ""
+    },
+    "evidence": {
+      "analyzedRealVideo": false,
+      "audioIncluded": false,
+      "framesSampled": 0,
+      "modality": "seed_preset",
+      "engine": "夹具合成（无新鲜多模态证据）",
+      "analyzedAt": "2026-12-09T15:49:08.445Z",
+      "note": "合成测试档案，未真实观看原视频；不得据此声称已核对画面。"
+    }
+  },
+  "creativeBrief": {
+    "adaptedTitle": "夹具D · 静态图与动态视频提示词冲突",
+    "corePremise": "静态图提示词：坐在驾驶座握方向盘；动态视频提示词：从车外跑进房间。",
+    "protagonistAndCast": "人物（成年，日常便装）",
+    "settingBackground": "汽车与房间门口",
+    "coreConflict": "首帧坐姿与动态奔跑进房动作冲突。",
+    "twistAndEnding": "动作设计冲突待核对。",
+    "visualStyle": "动作设计冲突待核对。",
+    "isOriginalAdaptation": true
+  }
+}

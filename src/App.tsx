@@ -58,6 +58,7 @@ import { LedgerView, AuditView, SettingsConnectModal, AiChannelConfigModal } fro
 import SkillEvolutionView from './components/SkillEvolutionView.tsx';
 import ReverseLabView from './components/ReverseLabView.tsx';
 import GuidedDirectorView from './components/GuidedDirectorView.tsx';
+import L2StoryView from './components/L2StoryView.tsx';
 import AssetTaskQueuePanel from './components/AssetTaskQueuePanel.tsx';
 import StageAdvisorDrawer from './components/StageAdvisorDrawer.tsx';
 import SelectionAiToolbar from './components/SelectionAiToolbar.tsx';
@@ -99,6 +100,8 @@ export default function App() {
   const params = new URLSearchParams(window.location.search);
   const initialViewer = params.get('mode') === 'viewer';
   const urlProject = params.get('project') || '';
+  // 内部诊断开关：仅显式带 ?debug_l2=1 时挂载 L2 诊断页；普通用户导航/菜单/业务流程均无入口，默认不渲染。
+  const debugL2 = params.get('debug_l2') === '1';
   const savedProject = (() => {
     try {
       return localStorage.getItem('aistudio_active_project_v1') || '';
@@ -2034,6 +2037,14 @@ export default function App() {
             setTopTab('workbench');
           }}
         />
+      )}
+
+      {/* L2 剧情段落独立查看页已对普通用户关闭；导航、菜单、业务流程与 URL 直达均无入口。
+          后端引擎、模型、历史结果与调试代码保留；仅内部诊断通过 ?debug_l2=1 显式挂载。 */}
+      {debugL2 && (
+        <div className="fixed inset-0 z-[70] bg-[#050507]">
+          <L2StoryView onNotify={notify} />
+        </div>
       )}
 
       {/* AI 调试通道配置弹窗 */}

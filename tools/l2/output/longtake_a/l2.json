@@ -1,0 +1,66 @@
+{
+  "analysisId": "L2_longtake_a_mxgev6si_p68h",
+  "sourceVideoId": "longtake_a",
+  "l1Fingerprint": "26a2da6273974c6bc6b29a6a8b6827718428792fbf95423279b99497c0f41dfd",
+  "l1SnapshotVersion": "1.0",
+  "segments": [
+    {
+      "segmentId": "S1",
+      "sourceVideoId": "longtake_a",
+      "title": "单镜头未明",
+      "summary": "单长镜头覆盖全片，缺乏画面与对白证据。",
+      "startTime": 0,
+      "endTime": 10.0417,
+      "duration": 10.0417,
+      "relatedShotIds": [
+        "L1_longtake_a_001"
+      ],
+      "mainCharacters": [],
+      "locations": [],
+      "keyActions": [],
+      "dialogueSummary": "",
+      "emotionalState": "未知",
+      "dramaticFunction": "开头与结尾叙事作用未知。",
+      "entryCondition": "未知",
+      "exitCondition": "未知",
+      "transitionToNext": "未划分后续段落。",
+      "evidence": {
+        "shotIds": [
+          "L1_longtake_a_001"
+        ],
+        "timeRanges": [
+          {
+            "start": 0,
+            "end": 10.0417
+          }
+        ],
+        "notes": [
+          "shotId=L1_longtake_a_001仅提供0.00–10.04s长镜头时间结构，无画面证据。"
+        ]
+      },
+      "confidence": 0.2,
+      "reviewStatus": "pending_review",
+      "version": 1,
+      "createdAt": "2026-12-09T17:37:35.777Z",
+      "updatedAt": "2026-12-09T17:37:35.777Z"
+    }
+  ],
+  "relations": [],
+  "overallStorySummary": "仅有一个0.00–10.04s长镜头，无画面或对白分析，无法判断主要故事、人物关系、矛盾、结果及开头结尾作用。",
+  "unresolvedQuestions": [
+    "视频中的主要人物是谁？",
+    "画面中发生了什么事件？",
+    "是否存在对白或关键信息揭示？",
+    "开头和结尾的叙事作用是什么？"
+  ],
+  "warnings": [
+    "无既有镜头分析，无法识别画面、对白、人物关系和地点。",
+    "L1仅为时间结构证据，不作为剧情切分依据。"
+  ],
+  "modelInfo": {
+    "engine": "WorkBuddy / CodeBuddy 多模态本地网关（主力） (hy4flash-free)"
+  },
+  "createdAt": "2026-12-09T17:37:35.777Z",
+  "version": 1,
+  "stale": false
+}

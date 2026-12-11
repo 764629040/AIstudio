@@ -1,0 +1,274 @@
+{
+  "id": "fx_a_adapt",
+  "title": "夹具A · 用户主动改编（中年工装男主）",
+  "author": "审片夹具（合成）",
+  "sourceUrl": "local-fixture",
+  "sourcePlatform": "local",
+  "importMethod": "local_upload",
+  "createdAt": "2026-12-09T15:49:08.433Z",
+  "updatedAt": "2026-12-09T15:49:08.433Z",
+  "styleTag": "合成测试片段",
+  "probe": {
+    "width": 1080,
+    "height": 1920,
+    "duration": 15,
+    "fps": 30,
+    "shotCount": 3,
+    "avgShotLen": 5,
+    "shotDurs": [
+      5,
+      5,
+      5
+    ],
+    "hasAudio": false
+  },
+  "dimensions": [
+    {
+      "dimension": "剧情结构",
+      "extracted": "用户明确把男主从年轻男性改为四十岁左右中年男性、穿现代深蓝色工装，其余剧情不变。",
+      "directorIntent": "平实克制的现实题材短片。"
+    }
+  ],
+  "shots": [
+    {
+      "shotId": "CLIP_01",
+      "timeRange": "00:00–05:00",
+      "dialogue": "我在这条街跑了半辈子。",
+      "cameraAndLight": "",
+      "videoPrompt": "中年男性在巷口缓步抬头，深蓝色工装随动作轻摆，镜头缓推近景。",
+      "sceneDescription": "中年男主站在老旧巷口，四十岁左右，短发，穿现代深蓝色工装外套，神情沉稳。",
+      "characterAndSceneReq": "四十岁中年男性；深蓝色工装；傍晚巷口。",
+      "imagePrompt": "四十岁左右中年男性，短发，穿现代深蓝色工装外套，站在傍晚老旧巷口，沉稳近景。",
+      "audioAndSfx": "",
+      "continuityNote": "承接改编后的新人物设定。",
+      "clipId": "CLIP_01",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    },
+    {
+      "shotId": "CLIP_02",
+      "timeRange": "05:00–10:00",
+      "dialogue": "活儿干完就走。",
+      "cameraAndLight": "",
+      "videoPrompt": "中年男性拎工具包上楼，回身看了一眼楼下，工装背影。",
+      "sceneDescription": "同一位四十岁中年男性，深蓝色工装，在楼道里拎着工具包上楼。",
+      "characterAndSceneReq": "四十岁中年男性；深蓝色工装；楼道。",
+      "imagePrompt": "四十岁中年男性穿深蓝色工装，拎工具包站在楼道台阶上。",
+      "audioAndSfx": "",
+      "continuityNote": "与上一镜同一人物、同一套工装。",
+      "clipId": "CLIP_02",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    },
+    {
+      "shotId": "CLIP_03",
+      "timeRange": "10:00–15:00",
+      "dialogue": "等等我。",
+      "cameraAndLight": "",
+      "videoPrompt": "年轻男性穿浅色夹克在路口张望，人物年龄与服装和前两镜不连续。",
+      "sceneDescription": "画面出现的仍是原来的年轻男性，二十出头，浅色夹克，与新设定不一致。",
+      "characterAndSceneReq": "此处误写为二十出头年轻男性、浅色夹克（旧设定残留）。",
+      "imagePrompt": "二十出头年轻男性，浅色夹克，站在路口，与前两镜的四十岁深蓝工装男主不一致。",
+      "audioAndSfx": "",
+      "continuityNote": "（问题）人物外观未跟随改编后的中年深蓝工装设定。",
+      "clipId": "CLIP_03",
+      "generationMode": "multi_shot_merge",
+      "generateDurationSec": 5,
+      "aspectRatio": "9:16"
+    }
+  ],
+  "directorGraph": {
+    "schemaVersion": 1,
+    "extractedAt": "2026-12-09T15:49:08.433Z",
+    "engine": "fixture-synthesizer",
+    "groundedFromVersion": 1,
+    "story": {
+      "premise": "用户明确把男主从年轻男性改为四十岁左右中年男性、穿现代深蓝色工装，其余剧情不变。",
+      "background": "改编前原片男主为年轻男性；用户在简报中主动提出年龄与服装改动。",
+      "cause": "改编前原片男主为年轻男性；用户在简报中主动提出年龄与服装改动。",
+      "development": "平实克制的现实题材短片。",
+      "conflict": "CLIP_03 仍残留旧的年轻男性、浅色夹克，与新设定脱节。",
+      "result": "平实克制的现实题材短片。",
+      "characterRelationsSummary": "男主（主角）",
+      "characterMotivations": [
+        {
+          "characterId": "char_male",
+          "characterName": "男主",
+          "motivation": "靠手艺谋生。"
+        }
+      ],
+      "suspenseAndTwists": "",
+      "emotionArc": "平实克制的现实题材短片。",
+      "openingHookReason": "",
+      "endingRetentionReason": "",
+      "unverifiedItems": [
+        "夹具为合成档案，未接入新鲜原视频画面/声音证据"
+      ]
+    },
+    "characters": [
+      {
+        "characterId": "char_male",
+        "name": "男主",
+        "role": "主角",
+        "appearance": "四十岁左右中年男性，短发，面容沉稳",
+        "ageFeel": "四十岁中年",
+        "hairstyle": "短发",
+        "costume": "现代深蓝色工装外套（用户主动指定）",
+        "bodyFeatures": "",
+        "personality": "",
+        "motivation": "靠手艺谋生。",
+        "relationships": "",
+        "consistencyNotes": "",
+        "visualProfile": "",
+        "referenceImagePrompt": "",
+        "appearingClipIds": [],
+        "unverifiedFields": []
+      }
+    ],
+    "scenes": [
+      {
+        "sceneId": "scene_alley",
+        "name": "老旧巷口与楼道",
+        "sceneType": "实景",
+        "timeAndEnvironment": "傍晚，街巷与居民楼道",
+        "spatialLayout": "",
+        "characterPositions": "男主居中近景",
+        "spatialRelations": "",
+        "keyProps": [
+          "工具包"
+        ],
+        "spatialContinuity": "",
+        "scenePrompt": "",
+        "appearingClipIds": []
+      }
+    ],
+    "shotLinks": [
+      {
+        "clipId": "CLIP_01",
+        "shotId": "CLIP_01",
+        "characterIds": [
+          "char_male"
+        ],
+        "sceneId": "scene_alley",
+        "props": [
+          "工具包"
+        ],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "中年男主站在老旧巷口，四十岁左右，短发，穿现代深蓝色工装外套，神情沉稳。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "我在这条街跑了半辈子。",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平实克制的现实题材短片。",
+        "relationToPrevNext": "承接改编后的新人物设定。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      },
+      {
+        "clipId": "CLIP_02",
+        "shotId": "CLIP_02",
+        "characterIds": [
+          "char_male"
+        ],
+        "sceneId": "scene_alley",
+        "props": [
+          "工具包"
+        ],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "同一位四十岁中年男性，深蓝色工装，在楼道里拎着工具包上楼。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "活儿干完就走。",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平实克制的现实题材短片。",
+        "relationToPrevNext": "与上一镜同一人物、同一套工装。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      },
+      {
+        "clipId": "CLIP_03",
+        "shotId": "CLIP_03",
+        "characterIds": [
+          "char_male"
+        ],
+        "sceneId": "scene_alley",
+        "props": [
+          "工具包"
+        ],
+        "shotSize": "中近景",
+        "cameraAngle": "平视",
+        "cameraMovement": "固定",
+        "characterActions": "画面出现的仍是原来的年轻男性，二十出头，浅色夹克，与新设定不一致。",
+        "expressions": "",
+        "eyeline": "正视镜头",
+        "dialogue": "等等我。",
+        "narration": "",
+        "subtitles": "",
+        "ambientSound": "",
+        "musicAndEmotion": "平实克制的现实题材短片。",
+        "relationToPrevNext": "（问题）人物外观未跟随改编后的中年深蓝工装设定。",
+        "needsReferenceImage": true,
+        "referenceImageReason": "主角连续出镜"
+      }
+    ]
+  },
+  "deepAnalysis": {
+    "observedFacts": [
+      {
+        "category": "夹具",
+        "content": "用户明确把男主从年轻男性改为四十岁左右中年男性、穿现代深蓝色工装，其余剧情不变。"
+      }
+    ],
+    "inferences": [],
+    "creativeSuggestions": [],
+    "breakdown": {
+      "themeAndPositioning": "平实克制的现实题材短片。",
+      "coreConcept": "用户明确把男主从年轻男性改为四十岁左右中年男性、穿现代深蓝色工装，其余剧情不变。",
+      "characterRelations": "男主",
+      "storyStructure": "用户明确把男主从年轻男性改为四十岁左右中年男性、穿现代深蓝色工装，其余剧情不变。",
+      "sceneProgression": "老旧巷口与楼道",
+      "shotPacing": "合成测试片段",
+      "actingAndAction": "",
+      "dialogueAndAudio": "",
+      "openingHook": "",
+      "conflictDesign": "CLIP_03 仍残留旧的年轻男性、浅色夹克，与新设定脱节。",
+      "twistAndSuspense": "",
+      "endingDesign": "",
+      "audienceAppeal": ""
+    },
+    "evidence": {
+      "analyzedRealVideo": false,
+      "audioIncluded": false,
+      "framesSampled": 0,
+      "modality": "seed_preset",
+      "engine": "夹具合成（无新鲜多模态证据）",
+      "analyzedAt": "2026-12-09T15:49:08.433Z",
+      "note": "合成测试档案，未真实观看原视频；不得据此声称已核对画面。"
+    }
+  },
+  "creativeBrief": {
+    "adaptedTitle": "夹具A · 用户主动改编（中年工装男主）",
+    "corePremise": "用户明确把男主从年轻男性改为四十岁左右中年男性、穿现代深蓝色工装，其余剧情不变。",
+    "protagonistAndCast": "男主（四十岁中年，现代深蓝色工装外套（用户主动指定））",
+    "settingBackground": "老旧巷口与楼道",
+    "coreConflict": "CLIP_03 仍残留旧的年轻男性、浅色夹克，与新设定脱节。",
+    "twistAndEnding": "平实克制的现实题材短片。",
+    "visualStyle": "平实克制的现实题材短片。",
+    "isOriginalAdaptation": true
+  },
+  "userNotes": "用户明确要求：将男主改为四十岁左右的中年男性，穿现代深蓝色工装，其他剧情不变。",
+  "aiModifiedShotIds": [
+    "CLIP_01",
+    "CLIP_02"
+  ]
+}

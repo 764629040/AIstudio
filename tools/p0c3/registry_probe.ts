@@ -1,0 +1,11 @@
+import { registerBuiltinExecutableSkills } from '../../server/director/register-builtin.ts';
+import { buildRegistry } from '../../server/director/skill-registry.ts';
+import { planTask } from '../../server/director/dispatcher.ts';
+registerBuiltinExecutableSkills();
+const r=buildRegistry('.p0c3_lab');
+const all=r.list((m)=>m.domain==='reverse-analysis');
+const active=all.filter((m)=>m.status!=='disabled'&&m.enabled!==false);
+console.log('catalog',all.length,active.length,all.length-active.length);
+for(const m of all) console.log(m.skillId,m.status,m.enabled,m.source.ref,typeof m.handler,m.tags.join(','));
+const plan=planTask(r,{taskId:'p',itemId:'x',taskType:'reverse_full_analysis',intent:'x',constraints:['reverse-analysis','reverse-full-analysis'],inputs:{activeRoot:'.p0c3_lab'}} as any);
+console.log(plan.steps.map(s=>s.skillId).join('\n'));

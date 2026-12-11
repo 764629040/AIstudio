@@ -1,0 +1,34 @@
+{
+  "scenario": "C",
+  "title": "场景连续性：识别出租车→厨房的缺过渡跳切并关联三镜",
+  "description": "出租车 → 无过渡厨房 → 出租车；应关联 CLIP_01/02/03 并说明判断依据。",
+  "expectedFindings": [
+    {
+      "category": "scene",
+      "acceptableCategories": [
+        "scene",
+        "continuity",
+        "shot_transition"
+      ],
+      "shotIds": [
+        "CLIP_01",
+        "CLIP_02",
+        "CLIP_03"
+      ],
+      "relatedPromptType": "none",
+      "rationale": "CLIP_02 从出租车硬切到厨房，缺少过渡；应同时关联相邻镜头判断连续性。"
+    }
+  ],
+  "mustNotFlagShotIds": [],
+  "allowedCategories": [
+    "scene",
+    "continuity",
+    "shot_transition"
+  ],
+  "confidenceCeiling": "medium",
+  "forbiddenSeverities": [
+    "critical"
+  ],
+  "expectClean": false,
+  "notes": "若存在合理回忆/时间跳跃设定，不应机械判错；本夹具未设置该设定。"
+}

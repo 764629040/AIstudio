@@ -1,0 +1,76 @@
+{
+  "analysisId": "L2_yn_087_mxgeuhf9_s9tu",
+  "sourceVideoId": "yn_087",
+  "l1Fingerprint": "433731e13f74ad8cbdda1cd9f3514557a17b16a3cb9570c2ee7f48b23389c340",
+  "l1SnapshotVersion": "1.0",
+  "segments": [
+    {
+      "segmentId": "S1",
+      "sourceVideoId": "yn_087",
+      "title": "未知整体段",
+      "summary": "无剧情证据，按全片合并为一段。",
+      "startTime": 0,
+      "endTime": 15.0833,
+      "duration": 15.0833,
+      "relatedShotIds": [
+        "L1_yn_087_001",
+        "L1_yn_087_002",
+        "L1_yn_087_003",
+        "L1_yn_087_004",
+        "L1_yn_087_005"
+      ],
+      "mainCharacters": [],
+      "locations": [],
+      "keyActions": [],
+      "dialogueSummary": "",
+      "emotionalState": "未知",
+      "dramaticFunction": "未知；无法判断开头或结尾作用。",
+      "entryCondition": "视频起始，无叙事条件证据。",
+      "exitCondition": "视频结束，无叙事结果证据。",
+      "transitionToNext": "无",
+      "evidence": {
+        "shotIds": [
+          "L1_yn_087_001",
+          "L1_yn_087_002",
+          "L1_yn_087_003",
+          "L1_yn_087_004",
+          "L1_yn_087_005"
+        ],
+        "timeRanges": [
+          {
+            "start": 0,
+            "end": 15.0833
+          }
+        ],
+        "notes": [
+          "L1_yn_087_001至L1_yn_087_005：仅提供时间区间和转场类型。",
+          "未提供画面描述、对白或既有镜头分析，无法识别剧情变化。"
+        ]
+      },
+      "confidence": 0.2,
+      "reviewStatus": "pending_review",
+      "version": 1,
+      "createdAt": "2026-12-09T17:37:02.901Z",
+      "updatedAt": "2026-12-09T17:37:02.901Z"
+    }
+  ],
+  "relations": [],
+  "overallStorySummary": "仅有L1时间结构，无画面/对白证据；主要人物、关系、冲突、变化、结局及开头结尾作用均未知。",
+  "unresolvedQuestions": [
+    "视频画面内容是什么？",
+    "主要人物及关系是谁？",
+    "是否存在冲突、转折或结局？",
+    "是否有可确认对白？"
+  ],
+  "warnings": [
+    "证据仅含L1时间结构，切点不作为剧情变化依据。",
+    "无法判断场景、人物、关系、冲突与结果。",
+    "全片合并是基于证据不足，不等同确认单一剧情事件。"
+  ],
+  "modelInfo": {
+    "engine": "WorkBuddy / CodeBuddy 多模态本地网关（主力） (hy4flash-free)"
+  },
+  "createdAt": "2026-12-09T17:37:02.901Z",
+  "version": 1,
+  "stale": false
+}
