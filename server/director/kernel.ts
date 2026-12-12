@@ -721,6 +721,12 @@ export interface ExecuteGoalOptions {
   maxScenesPerChunk?: number;
   /** V2 A3：全局因果/人物关系变化时强制触发跨场与全局重评。 */
   forceGlobalReeval?: boolean;
+  /** V2 S2：可选情绪弧线模型调用器注入（供离线测试注入可控测试桩；缺省走 AIstudio 统一 callStudioTextAI）。 */
+  emotionModelInvoker?: unknown;
+  /** V2 S2：长作品情绪节拍分段时每段最大场景数（绝不截断）。 */
+  maxScenesPerSegment?: number;
+  /** V2 S2：显式传入已就绪的上游 S1 StoryUnderstandingGraph（缺省自动从上游步骤或磁盘加载）。 */
+  storyUnderstandingGraph?: unknown;
 }
 
 export interface ExecuteGoalOutput {
@@ -938,6 +944,11 @@ export async function executeGoal(
       ...(options.modelInvoker !== undefined ? { modelInvoker: options.modelInvoker } : {}),
       ...(options.maxScenesPerChunk !== undefined ? { maxScenesPerChunk: options.maxScenesPerChunk } : {}),
       ...(options.forceGlobalReeval !== undefined ? { forceGlobalReeval: options.forceGlobalReeval } : {}),
+      ...(options.emotionModelInvoker !== undefined ? { emotionModelInvoker: options.emotionModelInvoker } : {}),
+      ...(options.maxScenesPerSegment !== undefined ? { maxScenesPerSegment: options.maxScenesPerSegment } : {}),
+      ...(options.storyUnderstandingGraph !== undefined
+        ? { storyUnderstandingGraph: options.storyUnderstandingGraph }
+        : {}),
     },
   };
 

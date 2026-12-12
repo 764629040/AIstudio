@@ -1,0 +1,17 @@
+{
+  "callSeq": 1,
+  "runLabel": "run4_t5_reverse",
+  "stage": "LOCAL_CHUNK",
+  "chunkIndex": 0,
+  "sceneIds": [
+    "SCN_01",
+    "SCN_02",
+    "SCN_03"
+  ],
+  "engine": "Gemini (gemini-3.1-flash-lite)",
+  "startedAt": "2026-12-12T08:45:50.868Z",
+  "durationMs": 6481,
+  "promptBytes": 4870,
+  "responseBytes": 2200,
+  "rawText": "{\n  \"rollingSummary\": \"在一个夜间的连续行动中，一名灰色风衣男子在巷口通过手机接头，完成了一次秘密的‘换箱’操作；随后在废弃仓库，黑色手提箱被弃置，并有人影离开；最后一名穿深蓝夹克的男子抵达仓库，通过发现开启的门锁意识到安保防线已被突破。\",\n  \"globalImpactDetected\": \"已确认存在非法入侵及秘密任务执行轨迹，仓库内黑色手提箱的归属与内部物品性质为核心悬疑点。\",\n  \"segment\": {\n    \"segmentIndex\": 1,\n    \"totalSegments\": 1,\n    \"sceneRange\": \"SCN_01-SCN_03\"\n  },\n  \"events\": [\n    {\n      \"eventId\": \"EV_REV_01\",\n      \"description\": \"灰色风衣人物在巷口执行秘密联络，确认为换箱任务的前置指令。\",\n      \"causality\": \"执行换箱指令\"\n    },\n    {\n      \"eventId\": \"EV_REV_02\",\n      \"description\": \"仓库内遗留黑色手提箱，神秘人影撤离。\",\n      \"causality\": \"目标物转移或置换\"\n    },\n    {\n      \"eventId\": \"EV_REV_03\",\n      \"description\": \"深蓝夹克男子抵达，通过门锁状态触发危机预警。\",\n      \"causality\": \"发现潜在非法入侵\"\n    }\n  ],\n  \"dialogueSubtexts\": [\n    {\n      \"dialogueId\": \"DLG_REV_01\",\n      \"subtext\": \"指令性对话，包含隐瞒和谨慎要求，暗示该物品具有高度的隐蔽性与违规性。\"\n    },\n    {\n      \"dialogueId\": \"DLG_REV_02\",\n      \"subtext\": \"反问语气，体现出对环境安全状态的怀疑与突如其来的警觉。\"\n    }\n  ],\n  \"knowledgeStates\": {\n    \"UNKNOWN\": [\n      \"说话人真实身份\",\n      \"黑色手提箱内物品\",\n      \"灰色风衣男子与深蓝夹克男子之间的敌友关系\"\n    ]\n  },\n  \"emotionTriggers\": [\n    {\n      \"eventId\": \"EV_REV_01\",\n      \"emotion\": \"紧张/谨慎\"\n    },\n    {\n      \"eventId\": \"EV_REV_03\",\n      \"emotion\": \"警觉/不安\"\n    }\n  ],\n  \"localUnknowns\": [\n    \"ASR 文本 DLG_REV_01 的实际说话人身份\",\n    \"深蓝夹克男子在到达前的已知信息量\"\n  ],\n  \"localAmbiguities\": [\n    \"仓库内出现的神秘人影是否即为此前执行换箱任务的人员\",\n    \"门锁开锁状态是属于被入侵还是内部人员操作痕迹\"\n  ]\n}"
+}

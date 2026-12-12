@@ -1,0 +1,15 @@
+{
+  "globalCallSeq": 7,
+  "callSeq": 2,
+  "runLabel": "a3r2_t2_reverse",
+  "stage": "CROSS_SCENE",
+  "engine": "Gemini (gemini-3.1-flash-lite)",
+  "startedAt": "2026-12-12T10:13:36.043Z",
+  "durationMs": 3279,
+  "promptChars": 8268,
+  "promptBytes": 10166,
+  "responseChars": 2422,
+  "responseBytes": 3166,
+  "rawTextSha256": "3de589c3bbd2a51e949b6da6c3df538b53464e9d13c5c4c844fdc1c17241f21d",
+  "rawText": "{\n  \"eventRelations\": [\n    {\n      \"relationId\": \"REL_001\",\n      \"sourceEventId\": \"EV_REV_01\",\n      \"targetEventId\": \"EV_REV_02\",\n      \"relationType\": \"CAUSES\",\n      \"rationale\": \"灰衣人通过通话布置置换计划，直接导致后续手提箱被留在仓库中这一交付动作的完成。\",\n      \"isTemporalOnly\": false,\n      \"epistemicStatus\": \"FACT\",\n      \"confidence\": 0.85\n    },\n    {\n      \"relationId\": \"REL_002\",\n      \"sourceEventId\": \"EV_REV_02\",\n      \"targetEventId\": \"EV_REV_03\",\n      \"relationType\": \"BEFORE\",\n      \"rationale\": \"手提箱被遗弃的时间点必然先于蓝夹克人物到达并发现门锁异常的时间点。\",\n      \"isTemporalOnly\": true,\n      \"epistemicStatus\": \"FACT\",\n      \"confidence\": 1.0\n    }\n  ],\n  \"relationshipEvolution\": [\n    {\n      \"evolutionId\": \"EVO_001\",\n      \"fromRef\": \"VI_01\",\n      \"toRef\": \"VI_03\",\n      \"isFormalRelation\": false,\n      \"stageSceneId\": \"SCN_03\",\n      \"triggerEventId\": \"EV_REV_03\",\n      \"beforeState\": \"未知（潜在敌对或博弈关系）\",\n      \"afterState\": \"信息差博弈（VI_03 正在介入 VI_01 留下的现场）\",\n      \"tensionLevel\": \"HIGH\",\n      \"impactOnSubsequentPlot\": \"VI_03 的发现可能导致对 VI_01 犯罪现场的调查，从而引发双方正面对峙或追踪。\"\n    }\n  ],\n  \"knowledgeStates\": [\n    {\n      \"stateId\": \"KS_01\",\n      \"characterRef\": \"VI_01\",\n      \"sceneId\": \"SCN_01\",\n      \"eventId\": \"EV_REV_01\",\n      \"knows\": [\n        \"箱子置换成功\",\n        \"任务泄露风险\"\n      ],\n      \"doesNotKnow\": [\n        \"VI_03 已介入现场\"\n      ],\n      \"informationAsymmetryWith\": [\n        {\n          \"otherRef\": \"VI_03\",\n          \"asymmetrySummary\": \"VI_01 不知晓 VI_03 已发现其遗留的犯罪痕迹。\"\n        }\n      ]\n    },\n    {\n      \"stateId\": \"KS_02\",\n      \"characterRef\": \"VI_03\",\n      \"sceneId\": \"SCN_03\",\n      \"eventId\": \"EV_REV_03\",\n      \"knows\": [\n        \"仓库门锁异常\",\n        \"现场环境不安全\"\n      ],\n      \"doesNotKnow\": [\n        \"箱子中物品的内容\",\n        \"VI_01 的具体身份与后续意图\"\n      ]\n    }\n  ],\n  \"plotTwists\": [\n    {\n      \"itemId\": \"TWIST_01\",\n      \"kind\": \"REVELATION\",\n      \"sceneId\": \"SCN_03\",\n      \"triggerEventId\": \"EV_REV_03\",\n      \"summary\": \"原本预想平稳的现场被发现存在闯入者或破坏者痕迹，转为悬疑调查类情节。\",\n      \"priorExpectation\": \"观众预期灰色风衣人物的操作是秘密且顺利的。\",\n      \"newTruth\": \"现场门锁被破坏，意味着交付行为可能已经被第三方侦察到或已暴露。\",\n      \"affectedCharacterRefs\": [\n        \"VI_01\",\n        \"VI_03\"\n      ]\n    }\n  ],\n  \"unknowns\": [\n    {\n      \"category\": \"IDENTITY\",\n      \"description\": \"目前观察到的三个视觉实例是否属于同一组织或存在对抗关系尚无法定论。\"\n    }\n  ],\n  \"ambiguities\": [\n    {\n      \"severity\": \"CORE\",\n      \"question\": \"VI_03 发现门锁开启后，是敌方势力介入，还是仅仅是 VI_01 本人撤离时留下的物理痕迹？\",\n      \"reason\": \"缺乏画面证据确认门锁开启的具体原因及开启者的动机。\"\n    }\n  ]\n}"
+}

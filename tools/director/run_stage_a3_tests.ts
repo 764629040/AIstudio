@@ -122,9 +122,15 @@ function createContextAwareOfflineModel(options?: {
         if (/失踪|未知|无人知晓|神秘|下落不明/.test(combinedText)) dramaticTags.push('SUSPENSE');
         if (dramaticTags.length === 0) dramaticTags.push(idx === 0 && chunkIdx === 0 ? 'SETUP' : 'PAYOFF');
 
-        let whatHappened = scRawEvs[0]?.description
-          ? String(scRawEvs[0].description)
-          : `${scTitle}发生核心互动（对白 ${scDlgs.length} 句）`;
+        const rawEvDesc = scRawEvs[0]?.description ? String(scRawEvs[0].description) : '';
+        const isBarePlaceholder = !rawEvDesc || (rawEvDesc.startsWith(`${scTitle}（含 `) && rawEvDesc.endsWith('条对白）'));
+        const dlgSnippet = scDlgs.map((d) => String(d.text || '')).filter(Boolean).join('；');
+        const actSnippet = scActs.map((a) => String(a.description || '')).filter(Boolean).join('；');
+        let whatHappened = !isBarePlaceholder
+          ? rawEvDesc
+          : dlgSnippet || actSnippet
+            ? `在${scTitle}围绕“${(dlgSnippet || actSnippet).slice(0, 80)}”展开关键互动`
+            : `${scTitle}发生核心互动（对白 ${scDlgs.length} 句）`;
         let directCauseSummary: string | null = null;
         let downstreamImpact = '推动下一场人物决策与冲突升级';
 

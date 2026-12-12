@@ -1,0 +1,15 @@
+{
+  "callSeq": 1,
+  "runLabel": "run5_t6_conflict",
+  "stage": "LOCAL_CHUNK",
+  "chunkIndex": 0,
+  "sceneIds": [
+    "SCN_01"
+  ],
+  "engine": "Gemini (gemini-3.1-flash-lite)",
+  "startedAt": "2026-12-12T08:46:22.434Z",
+  "durationMs": 7132,
+  "promptBytes": 5812,
+  "responseBytes": 1754,
+  "rawText": "{\n  \"rollingSummary\": \"在暴雨夜的老茶馆内，林晚向顾沉确认了关键证物（手提箱）已灭失及物理痕迹被抹除的信息。顾沉随即采取防御姿态，命令封锁茶馆以等待后续审问。\",\n  \"globalImpactDetected\": false,\n  \"segment\": {\n    \"sceneId\": \"SCN_01\",\n    \"status\": \"COMPLETED\"\n  },\n  \"events\": [\n    {\n      \"eventId\": \"EV_01\",\n      \"summary\": \"林晚与顾沉交换关于证物下落的案情信息，并确立现场控制策略。\"\n    }\n  ],\n  \"dialogueSubtexts\": {\n    \"DLG_01\": \"林晚看似在陈述客观环境（暴雨），实则暗示案件线索已中断，有引导或掩盖事实的嫌疑。\",\n    \"DLG_02\": \"顾沉将关注点从丢失的物证转移至茶馆内部的人员管控，显示其对现有局面不信任，意图通过切断出口来逼迫潜在关联人现身。\"\n  },\n  \"knowledgeStates\": {\n    \"CHAR_3d9e06b2\": {\n      \"known\": [\"手提箱沉入河底\", \"现场脚印已消除\"],\n      \"unknown\": [\"顾沉是否相信其证词\"]\n    },\n    \"CHAR_fa32f7a8\": {\n      \"known\": [\"林晚声称物证已失\", \"现场处于管控状态\"],\n      \"unknown\": [\"林晚所言真实性\", \"是否有第三方正在监控或试图离开茶馆\"]\n    }\n  },\n  \"emotionTriggers\": {\n    \"CHAR_3d9e06b2\": \"处于防御性焦虑与掩饰心理之中。\",\n    \"CHAR_fa32f7a8\": \"处于高度戒备与压抑的掌控感之中。\"\n  },\n  \"localUnknowns\": [\n    \"林晚与顾沉之间的真实合作关系及立场\",\n    \"手提箱中实际装载的内容\",\n    \"茶馆中是否存在除二人外的第三人\"\n  ],\n  \"localAmbiguities\": [\n    \"林晚提及手提箱沉入河底是事实陈述还是对顾沉的误导\",\n    \"顾沉要求守住出口是针对外部压力还是针对林晚本人\"\n  ]\n}"
+}

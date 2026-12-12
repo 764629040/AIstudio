@@ -1,0 +1,3221 @@
+{
+  "schemaVersion": "aistudio.story_understanding_graph.v1",
+  "graphId": "sug_wrk_c6be17d80c8ae1e9_v1",
+  "graphVersion": 1,
+  "createdAt": "2026-12-12T08:31:44.270Z",
+  "updatedAt": "2026-12-12T08:31:44.270Z",
+  "StoryOverview": {
+    "logline": "《第1集_完整8场》全剧剧情理解",
+    "backgroundAndSetting": "UNKNOWN",
+    "corePremise": "UNKNOWN",
+    "mainPlotline": "林晚获取了指向2023年7月14日旧钟楼案的线索，周衡表现出明显的掩盖行迹，被顾沉抓获蛛丝马迹。三人围绕旧案真相展开博弈，林晚决定彻查，而顾沉则试图在阻拦中介入调查，双方立场冲突，局势紧张。 → [SCN_04,SCN_05,SCN_06] 苏晴在核对旧案记录时发现三年前结案公章系2024年新版伪造并保留照片证据；同时顾沉收到威胁林晚性命的匿名短信。为保护林晚，顾沉在老茶馆刻意冷漠切割并隐瞒短信，导致林晚误以为其背叛。凌晨天台会面中，苏晴向林晚坦白公章造假与周衡核对0714借阅单的真相，顾沉随后亮出威胁短信，使林晚明白顾沉苦心并冰释三年误会。三人据此推断0714铜钥匙对应钟楼地下夹层，决定联手取回原件并在次日听证会当众揭穿。 → 林晚、顾沉与苏晴成功在钟楼夹层取回原始笔录原件，并于听证会上利用新版公章造假证据与原件当庭击溃周衡。周衡被捕后交代其受控于一名使用变声器的神秘人，且该神秘人具有‘旧式怀表’特征。案情取得突破，但真相的核心——幕后真凶依旧隐藏在浓雾之中。",
+    "subPlotlines": [],
+    "dramaticStructure": {
+      "setup": "UNKNOWN",
+      "development": "UNKNOWN",
+      "conflict": "UNKNOWN",
+      "climax": "UNKNOWN",
+      "resolution": "UNKNOWN"
+    },
+    "episodeContinuity": {
+      "previousEpisodeLink": null,
+      "nextEpisodeHook": null,
+      "continuityNotes": []
+    },
+    "sceneFunctions": [
+      {
+        "sceneId": "SCN_01",
+        "narrativeRole": "叙事推进",
+        "storyContribution": "第1场：市局档案科接待台 · 日",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          }
+        ]
+      },
+      {
+        "sceneId": "SCN_02",
+        "narrativeRole": "叙事推进",
+        "storyContribution": "第2场：市局后院走廊 · 次日清晨",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_4314152746",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L11-L16",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第2场：市局后院走廊 · 次日清晨"
+          }
+        ]
+      },
+      {
+        "sceneId": "SCN_03",
+        "narrativeRole": "叙事推进",
+        "storyContribution": "第3场：老旧钟楼外铁门 · 黄昏",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_8d6e1dbe93",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L17-L22",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第3场：老旧钟楼外铁门 · 黄昏"
+          }
+        ]
+      },
+      {
+        "sceneId": "SCN_04",
+        "narrativeRole": "叙事推进",
+        "storyContribution": "第4场：档案科整理室与走廊 · 深夜",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba4d75234b",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+          }
+        ]
+      },
+      {
+        "sceneId": "SCN_05",
+        "narrativeRole": "叙事推进",
+        "storyContribution": "第5场：老茶馆包间 · 深夜",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_f274f57fa2",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第5场：老茶馆包间 · 深夜"
+          }
+        ]
+      },
+      {
+        "sceneId": "SCN_06",
+        "narrativeRole": "叙事推进",
+        "storyContribution": "第6场：法医室天台 · 凌晨",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ]
+      },
+      {
+        "sceneId": "SCN_07",
+        "narrativeRole": "叙事推进",
+        "storyContribution": "第7场：市局公开听证会门外与会场 · 次日上午",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ca6d468bc4",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L40-L45",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第7场：市局公开听证会门外与会场 · 次日上午"
+          }
+        ]
+      },
+      {
+        "sceneId": "SCN_08",
+        "narrativeRole": "叙事推进",
+        "storyContribution": "第8场：审讯室 · 当日下午",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_2a12fb6644",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L46-L50",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第8场：审讯室 · 当日下午"
+          }
+        ]
+      }
+    ],
+    "trace": {
+      "sourceFactIds": [
+        "SCN_01",
+        "SCN_02",
+        "SCN_03",
+        "SCN_04",
+        "SCN_05",
+        "SCN_06",
+        "SCN_07",
+        "SCN_08"
+      ],
+      "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+      "evidenceRefs": [
+        {
+          "evidenceId": "ev_51cb8cdb51",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "第1场：市局档案科接待台 · 日"
+        },
+        {
+          "evidenceId": "ev_4314152746",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L11-L16",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "第2场：市局后院走廊 · 次日清晨"
+        },
+        {
+          "evidenceId": "ev_8d6e1dbe93",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L17-L22",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "第3场：老旧钟楼外铁门 · 黄昏"
+        },
+        {
+          "evidenceId": "ev_ba4d75234b",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+        },
+        {
+          "evidenceId": "ev_f274f57fa2",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "第5场：老茶馆包间 · 深夜"
+        },
+        {
+          "evidenceId": "ev_ba9a1a8f9e",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "第6场：法医室天台 · 凌晨"
+        },
+        {
+          "evidenceId": "ev_ca6d468bc4",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L40-L45",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "第7场：市局公开听证会门外与会场 · 次日上午"
+        },
+        {
+          "evidenceId": "ev_2a12fb6644",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L46-L50",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "第8场：审讯室 · 当日下午"
+        },
+        {
+          "evidenceId": "ev_94f1737d83",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L7",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "林晚（微笑平静）：周主任，我只是来补签一份常规结案回执。"
+        },
+        {
+          "evidenceId": "ev_500f068e72",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L8",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "周衡（擦了擦眼镜，目光扫过档案柜）：三年前的旧档早就封存归档了，林律师按常规流程走就行，不用多费心。"
+        },
+        {
+          "evidenceId": "ev_5152689043",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L13",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "顾沉（盯住周衡鞋底）：周主任昨晚去旧钟楼附近了？"
+        },
+        {
+          "evidenceId": "ev_24eafa22a3",
+          "sourceType": "original_script",
+          "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+          "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L14",
+          "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+          "excerpt": "周衡（眼神躲闪，语气发紧）：昨晚十点后我一直在档案室加班，根本没出过院门。"
+        }
+      ],
+      "epistemicStatus": "CANDIDATE_INFERENCE",
+      "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+      "scope": {
+        "level": "work",
+        "scopeId": "WORK"
+      },
+      "version": 1,
+      "confidence": 0.8
+    }
+  },
+  "StoryArcs": [
+    {
+      "arcId": "ARC_MAIN_INVESTIGATION",
+      "arcType": "MAIN",
+      "title": "旧钟楼案档案造假揭露与翻案主线弧",
+      "protagonistRefs": [],
+      "goalEvolution": [],
+      "turningEventIds": [],
+      "trace": {
+        "sourceFactIds": [
+          "WORK"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          },
+          {
+            "evidenceId": "ev_4314152746",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L11-L16",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第2场：市局后院走廊 · 次日清晨"
+          },
+          {
+            "evidenceId": "ev_8d6e1dbe93",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L17-L22",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第3场：老旧钟楼外铁门 · 黄昏"
+          },
+          {
+            "evidenceId": "ev_ba4d75234b",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+          },
+          {
+            "evidenceId": "ev_f274f57fa2",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第5场：老茶馆包间 · 深夜"
+          },
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "work",
+          "scopeId": "WORK"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    },
+    {
+      "arcId": "ARC_LINWAN_GUCHEN_TRUST",
+      "arcType": "MAIN",
+      "title": "林晚与顾沉的猜忌、切割与冰释同盟弧",
+      "protagonistRefs": [],
+      "goalEvolution": [],
+      "turningEventIds": [],
+      "trace": {
+        "sourceFactIds": [
+          "WORK"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          },
+          {
+            "evidenceId": "ev_4314152746",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L11-L16",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第2场：市局后院走廊 · 次日清晨"
+          },
+          {
+            "evidenceId": "ev_8d6e1dbe93",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L17-L22",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第3场：老旧钟楼外铁门 · 黄昏"
+          },
+          {
+            "evidenceId": "ev_ba4d75234b",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+          },
+          {
+            "evidenceId": "ev_f274f57fa2",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第5场：老茶馆包间 · 深夜"
+          },
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "work",
+          "scopeId": "WORK"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    },
+    {
+      "arcId": "ARC_SUQING_ZHOUHENG_BREAK",
+      "arcType": "MAIN",
+      "title": "苏晴与周衡的师徒幻灭与决裂弧",
+      "protagonistRefs": [],
+      "goalEvolution": [],
+      "turningEventIds": [],
+      "trace": {
+        "sourceFactIds": [
+          "WORK"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          },
+          {
+            "evidenceId": "ev_4314152746",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L11-L16",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第2场：市局后院走廊 · 次日清晨"
+          },
+          {
+            "evidenceId": "ev_8d6e1dbe93",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L17-L22",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第3场：老旧钟楼外铁门 · 黄昏"
+          },
+          {
+            "evidenceId": "ev_ba4d75234b",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+          },
+          {
+            "evidenceId": "ev_f274f57fa2",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第5场：老茶馆包间 · 深夜"
+          },
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "work",
+          "scopeId": "WORK"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    },
+    {
+      "arcId": "ARC_MASTERMIND_MYSTERY",
+      "arcType": "MAIN",
+      "title": "幕后黑手悬念弧",
+      "protagonistRefs": [],
+      "goalEvolution": [],
+      "turningEventIds": [],
+      "trace": {
+        "sourceFactIds": [
+          "WORK"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          },
+          {
+            "evidenceId": "ev_4314152746",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L11-L16",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第2场：市局后院走廊 · 次日清晨"
+          },
+          {
+            "evidenceId": "ev_8d6e1dbe93",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L17-L22",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第3场：老旧钟楼外铁门 · 黄昏"
+          },
+          {
+            "evidenceId": "ev_ba4d75234b",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+          },
+          {
+            "evidenceId": "ev_f274f57fa2",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第5场：老茶馆包间 · 深夜"
+          },
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "work",
+          "scopeId": "WORK"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    }
+  ],
+  "StoryEvents": [
+    {
+      "eventId": "EV_01",
+      "sourceEventIds": [],
+      "sceneId": "SCN_01",
+      "timeWindow": "日",
+      "whatHappened": "第1场：市局档案科接待台 · 日",
+      "participants": [],
+      "directCause": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN",
+        "evidenceRefs": []
+      },
+      "consequences": [],
+      "downstreamImpact": "待跨场综合评估",
+      "dramaticTags": [
+        "SETUP"
+      ],
+      "factClassification": "SCRIPT_FACT",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_01"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_01",
+          "sceneId": "SCN_01"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    },
+    {
+      "eventId": "EV_02",
+      "sourceEventIds": [],
+      "sceneId": "SCN_02",
+      "timeWindow": "次日清晨",
+      "whatHappened": "第2场：市局后院走廊 · 次日清晨",
+      "participants": [],
+      "directCause": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN",
+        "evidenceRefs": []
+      },
+      "consequences": [],
+      "downstreamImpact": "待跨场综合评估",
+      "dramaticTags": [
+        "SETUP"
+      ],
+      "factClassification": "SCRIPT_FACT",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_02"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_4314152746",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L11-L16",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第2场：市局后院走廊 · 次日清晨"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_02",
+          "sceneId": "SCN_02"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    },
+    {
+      "eventId": "EV_03",
+      "sourceEventIds": [],
+      "sceneId": "SCN_03",
+      "timeWindow": "黄昏",
+      "whatHappened": "第3场：老旧钟楼外铁门 · 黄昏",
+      "participants": [],
+      "directCause": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN",
+        "evidenceRefs": []
+      },
+      "consequences": [],
+      "downstreamImpact": "待跨场综合评估",
+      "dramaticTags": [
+        "SETUP"
+      ],
+      "factClassification": "SCRIPT_FACT",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_03"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_8d6e1dbe93",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L17-L22",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第3场：老旧钟楼外铁门 · 黄昏"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_03",
+          "sceneId": "SCN_03"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    },
+    {
+      "eventId": "EV_04",
+      "sourceEventIds": [],
+      "sceneId": "SCN_04",
+      "timeWindow": "深夜",
+      "whatHappened": "第4场：档案科整理室与走廊 · 深夜",
+      "participants": [],
+      "directCause": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN",
+        "evidenceRefs": []
+      },
+      "consequences": [],
+      "downstreamImpact": "待跨场综合评估",
+      "dramaticTags": [
+        "SETUP"
+      ],
+      "factClassification": "SCRIPT_FACT",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_04"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba4d75234b",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_04",
+          "sceneId": "SCN_04"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    },
+    {
+      "eventId": "EV_05",
+      "sourceEventIds": [],
+      "sceneId": "SCN_05",
+      "timeWindow": "深夜",
+      "whatHappened": "第5场：老茶馆包间 · 深夜",
+      "participants": [],
+      "directCause": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN",
+        "evidenceRefs": []
+      },
+      "consequences": [],
+      "downstreamImpact": "待跨场综合评估",
+      "dramaticTags": [
+        "SETUP"
+      ],
+      "factClassification": "SCRIPT_FACT",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_05"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_f274f57fa2",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第5场：老茶馆包间 · 深夜"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_05",
+          "sceneId": "SCN_05"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    },
+    {
+      "eventId": "EV_06",
+      "sourceEventIds": [],
+      "sceneId": "SCN_06",
+      "timeWindow": "凌晨",
+      "whatHappened": "第6场：法医室天台 · 凌晨",
+      "participants": [],
+      "directCause": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN",
+        "evidenceRefs": []
+      },
+      "consequences": [],
+      "downstreamImpact": "待跨场综合评估",
+      "dramaticTags": [
+        "SETUP"
+      ],
+      "factClassification": "SCRIPT_FACT",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_06"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_06",
+          "sceneId": "SCN_06"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    },
+    {
+      "eventId": "EV_07",
+      "sourceEventIds": [],
+      "sceneId": "SCN_07",
+      "timeWindow": "次日上午",
+      "whatHappened": "第7场：市局公开听证会门外与会场 · 次日上午",
+      "participants": [
+        "CHAR_3d9e06b2",
+        "CHAR_fa32f7a8",
+        "CHAR_779201fa",
+        "CHAR_1291279c"
+      ],
+      "directCause": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN",
+        "evidenceRefs": []
+      },
+      "consequences": [],
+      "downstreamImpact": "待跨场综合评估",
+      "dramaticTags": [
+        "SETUP"
+      ],
+      "factClassification": "SCRIPT_FACT",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_07"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ca6d468bc4",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L40-L45",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第7场：市局公开听证会门外与会场 · 次日上午"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_07",
+          "sceneId": "SCN_07"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    },
+    {
+      "eventId": "EV_08",
+      "sourceEventIds": [],
+      "sceneId": "SCN_08",
+      "timeWindow": "当日下午",
+      "whatHappened": "第8场：审讯室 · 当日下午",
+      "participants": [
+        "CHAR_fa32f7a8",
+        "CHAR_1291279c"
+      ],
+      "directCause": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN",
+        "evidenceRefs": []
+      },
+      "consequences": [],
+      "downstreamImpact": "待跨场综合评估",
+      "dramaticTags": [
+        "SETUP"
+      ],
+      "factClassification": "SCRIPT_FACT",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_08"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_2a12fb6644",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L46-L50",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第8场：审讯室 · 当日下午"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_08",
+          "sceneId": "SCN_08"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    }
+  ],
+  "EventRelations": [],
+  "CharacterProfiles": [
+    {
+      "entityRef": "CHAR_3d9e06b2",
+      "entityKind": "FORMAL_CHARACTER",
+      "displayName": "林晚",
+      "sceneScopedIdentityKey": "CHAR_3d9e06b2",
+      "currentGoal": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN"
+      },
+      "goalChanges": [],
+      "coreConflicts": [],
+      "trueAttitudes": [],
+      "motives": [],
+      "trace": {
+        "sourceFactIds": [
+          "CHAR_3d9e06b2"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_74ff01116a",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L1",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "人物：林晚（辩护律师，三年前旧案受害人家属）、顾沉（刑警队长，三年前旧案经办人）、周衡（档案科主任）、苏晴（法医助理，旧案尸检记录见证人）"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "character",
+          "scopeId": "CHAR_3d9e06b2"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    },
+    {
+      "entityRef": "CHAR_fa32f7a8",
+      "entityKind": "FORMAL_CHARACTER",
+      "displayName": "顾沉",
+      "sceneScopedIdentityKey": "CHAR_fa32f7a8",
+      "currentGoal": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN"
+      },
+      "goalChanges": [],
+      "coreConflicts": [],
+      "trueAttitudes": [],
+      "motives": [],
+      "trace": {
+        "sourceFactIds": [
+          "CHAR_fa32f7a8"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_74ff01116a",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L1",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "人物：林晚（辩护律师，三年前旧案受害人家属）、顾沉（刑警队长，三年前旧案经办人）、周衡（档案科主任）、苏晴（法医助理，旧案尸检记录见证人）"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "character",
+          "scopeId": "CHAR_fa32f7a8"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    },
+    {
+      "entityRef": "CHAR_1291279c",
+      "entityKind": "FORMAL_CHARACTER",
+      "displayName": "周衡",
+      "sceneScopedIdentityKey": "CHAR_1291279c",
+      "currentGoal": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN"
+      },
+      "goalChanges": [],
+      "coreConflicts": [],
+      "trueAttitudes": [],
+      "motives": [],
+      "trace": {
+        "sourceFactIds": [
+          "CHAR_1291279c"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_74ff01116a",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L1",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "人物：林晚（辩护律师，三年前旧案受害人家属）、顾沉（刑警队长，三年前旧案经办人）、周衡（档案科主任）、苏晴（法医助理，旧案尸检记录见证人）"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "character",
+          "scopeId": "CHAR_1291279c"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    },
+    {
+      "entityRef": "CHAR_779201fa",
+      "entityKind": "FORMAL_CHARACTER",
+      "displayName": "苏晴",
+      "sceneScopedIdentityKey": "CHAR_779201fa",
+      "currentGoal": {
+        "summary": null,
+        "epistemicStatus": "UNKNOWN"
+      },
+      "goalChanges": [],
+      "coreConflicts": [],
+      "trueAttitudes": [],
+      "motives": [],
+      "trace": {
+        "sourceFactIds": [
+          "CHAR_779201fa"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_74ff01116a",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L1",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "人物：林晚（辩护律师，三年前旧案受害人家属）、顾沉（刑警队长，三年前旧案经办人）、周衡（档案科主任）、苏晴（法医助理，旧案尸检记录见证人）"
+          }
+        ],
+        "epistemicStatus": "FACT",
+        "authorityLevel": "P3_ORIGINAL_SCRIPT_OR_OFFICIAL_ASSET",
+        "scope": {
+          "level": "character",
+          "scopeId": "CHAR_779201fa"
+        },
+        "version": 1,
+        "confidence": 0.85
+      }
+    }
+  ],
+  "CharacterKnowledgeStates": [
+    {
+      "stateId": "KS_1_1",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_06",
+      "knows": [],
+      "doesNotKnow": [],
+      "misconceptions": [],
+      "informationAsymmetryWith": [],
+      "audienceKnowsMoreThanCharacter": [],
+      "characterKnowsMoreThanAudience": [],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_06"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_06",
+          "sceneId": "SCN_06"
+        },
+        "version": 1,
+        "confidence": 0.75
+      }
+    },
+    {
+      "stateId": "KS_1_2",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_06",
+      "knows": [],
+      "doesNotKnow": [],
+      "misconceptions": [],
+      "informationAsymmetryWith": [],
+      "audienceKnowsMoreThanCharacter": [],
+      "characterKnowsMoreThanAudience": [],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_06"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_06",
+          "sceneId": "SCN_06"
+        },
+        "version": 1,
+        "confidence": 0.75
+      }
+    },
+    {
+      "stateId": "KS_1_3",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_06",
+      "knows": [],
+      "doesNotKnow": [],
+      "misconceptions": [],
+      "informationAsymmetryWith": [],
+      "audienceKnowsMoreThanCharacter": [],
+      "characterKnowsMoreThanAudience": [],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_06"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_06",
+          "sceneId": "SCN_06"
+        },
+        "version": 1,
+        "confidence": 0.75
+      }
+    },
+    {
+      "stateId": "KS_1_4",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_06",
+      "knows": [],
+      "doesNotKnow": [],
+      "misconceptions": [],
+      "informationAsymmetryWith": [],
+      "audienceKnowsMoreThanCharacter": [],
+      "characterKnowsMoreThanAudience": [],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_06"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_06",
+          "sceneId": "SCN_06"
+        },
+        "version": 1,
+        "confidence": 0.75
+      }
+    },
+    {
+      "stateId": "KS_L3_1",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_01",
+      "knows": [],
+      "doesNotKnow": [],
+      "misconceptions": [],
+      "informationAsymmetryWith": [],
+      "audienceKnowsMoreThanCharacter": [],
+      "characterKnowsMoreThanAudience": [],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_01"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_01",
+          "sceneId": "SCN_01"
+        },
+        "version": 1,
+        "confidence": 0.76
+      }
+    },
+    {
+      "stateId": "KS_L3_2",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_01",
+      "knows": [],
+      "doesNotKnow": [],
+      "misconceptions": [],
+      "informationAsymmetryWith": [],
+      "audienceKnowsMoreThanCharacter": [],
+      "characterKnowsMoreThanAudience": [],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_01"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_01",
+          "sceneId": "SCN_01"
+        },
+        "version": 1,
+        "confidence": 0.76
+      }
+    },
+    {
+      "stateId": "KS_L3_3",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_01",
+      "knows": [],
+      "doesNotKnow": [],
+      "misconceptions": [],
+      "informationAsymmetryWith": [],
+      "audienceKnowsMoreThanCharacter": [],
+      "characterKnowsMoreThanAudience": [],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_01"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_01",
+          "sceneId": "SCN_01"
+        },
+        "version": 1,
+        "confidence": 0.76
+      }
+    },
+    {
+      "stateId": "KS_L3_4",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_01",
+      "knows": [],
+      "doesNotKnow": [],
+      "misconceptions": [],
+      "informationAsymmetryWith": [],
+      "audienceKnowsMoreThanCharacter": [],
+      "characterKnowsMoreThanAudience": [],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_01"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_01",
+          "sceneId": "SCN_01"
+        },
+        "version": 1,
+        "confidence": 0.76
+      }
+    },
+    {
+      "stateId": "KS_L3_5",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_01",
+      "knows": [],
+      "doesNotKnow": [],
+      "misconceptions": [],
+      "informationAsymmetryWith": [],
+      "audienceKnowsMoreThanCharacter": [],
+      "characterKnowsMoreThanAudience": [],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_01"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_01",
+          "sceneId": "SCN_01"
+        },
+        "version": 1,
+        "confidence": 0.76
+      }
+    }
+  ],
+  "RelationshipEvolution": [
+    {
+      "evolutionId": "REVOL_01",
+      "fromRef": "CHAR_3d9e06b2",
+      "toRef": "CHAR_fa32f7a8",
+      "isFormalRelation": true,
+      "stageSceneId": "SCN_01",
+      "beforeState": "UNKNOWN",
+      "afterState": "UNKNOWN",
+      "tensionLevel": "UNKNOWN",
+      "impactOnSubsequentPlot": "待后续剧情进一步揭示",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_01",
+          "CHAR_3d9e06b2",
+          "CHAR_fa32f7a8"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "character",
+          "scopeId": "CHAR_3d9e06b2->CHAR_fa32f7a8",
+          "sceneId": "SCN_01"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    },
+    {
+      "evolutionId": "REVOL_02",
+      "fromRef": "CHAR_779201fa",
+      "toRef": "CHAR_1291279c",
+      "isFormalRelation": true,
+      "stageSceneId": "SCN_01",
+      "beforeState": "UNKNOWN",
+      "afterState": "UNKNOWN",
+      "tensionLevel": "UNKNOWN",
+      "impactOnSubsequentPlot": "待后续剧情进一步揭示",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_01",
+          "CHAR_779201fa",
+          "CHAR_1291279c"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "character",
+          "scopeId": "CHAR_779201fa->CHAR_1291279c",
+          "sceneId": "SCN_01"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    },
+    {
+      "evolutionId": "REVOL_03",
+      "fromRef": "CHAR_3d9e06b2",
+      "toRef": "CHAR_779201fa",
+      "isFormalRelation": true,
+      "stageSceneId": "SCN_01",
+      "beforeState": "UNKNOWN",
+      "afterState": "UNKNOWN",
+      "tensionLevel": "UNKNOWN",
+      "impactOnSubsequentPlot": "待后续剧情进一步揭示",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_01",
+          "CHAR_3d9e06b2",
+          "CHAR_779201fa"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "character",
+          "scopeId": "CHAR_3d9e06b2->CHAR_779201fa",
+          "sceneId": "SCN_01"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    },
+    {
+      "evolutionId": "REVOL_04",
+      "fromRef": "CHAR_fa32f7a8",
+      "toRef": "CHAR_1291279c",
+      "isFormalRelation": true,
+      "stageSceneId": "SCN_01",
+      "beforeState": "UNKNOWN",
+      "afterState": "UNKNOWN",
+      "tensionLevel": "UNKNOWN",
+      "impactOnSubsequentPlot": "待后续剧情进一步揭示",
+      "trace": {
+        "sourceFactIds": [
+          "SCN_01",
+          "CHAR_fa32f7a8",
+          "CHAR_1291279c"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "character",
+          "scopeId": "CHAR_fa32f7a8->CHAR_1291279c",
+          "sceneId": "SCN_01"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    }
+  ],
+  "NarrativeSegments": [
+    {
+      "segmentId": "SEG_01",
+      "chunkIndex": 0,
+      "title": "第1场：市局档案科接待台 · 日 / 第2场：市局后院走廊 · 次日清晨 / 第3场：老旧钟楼外铁门 · 黄昏",
+      "sceneIds": [
+        "SCN_01",
+        "SCN_02",
+        "SCN_03"
+      ],
+      "eventIds": [
+        "EV_01",
+        "EV_02",
+        "EV_03"
+      ],
+      "narrativeFunction": "推进阶段性剧情",
+      "openingState": "场次起始状态",
+      "turningPoint": "场次关键转折",
+      "endingState": "场次结束状态",
+      "dialogueSubtexts": [
+        {
+          "dialogueId": "DLG_02",
+          "sceneId": "SCN_01",
+          "speakerRef": "CHAR_1291279c",
+          "literalText": "三年前的旧档早就封存归档了，林律师按常规流程走就行，不用多费心。",
+          "contextualMeaning": "三年前的旧档早就封存归档了，林律师按常规流程走就行，不用多费心。",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_02"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_500f068e72",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L8",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "周衡（擦了擦眼镜，目光扫过档案柜）：三年前的旧档早就封存归档了，林律师按常规流程走就行，不用多费心。"
+              }
+            ],
+            "epistemicStatus": "CANDIDATE_INFERENCE",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_02",
+              "sceneId": "SCN_01"
+            },
+            "version": 1,
+            "confidence": 0.78
+          }
+        },
+        {
+          "dialogueId": "DLG_04",
+          "sceneId": "SCN_02",
+          "speakerRef": "CHAR_1291279c",
+          "literalText": "昨晚十点后我一直在档案室加班，根本没出过院门。",
+          "contextualMeaning": "昨晚十点后我一直在档案室加班，根本没出过院门。",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_04"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_24eafa22a3",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L14",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "周衡（眼神躲闪，语气发紧）：昨晚十点后我一直在档案室加班，根本没出过院门。"
+              }
+            ],
+            "epistemicStatus": "CANDIDATE_INFERENCE",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_04",
+              "sceneId": "SCN_02"
+            },
+            "version": 1,
+            "confidence": 0.78
+          }
+        },
+        {
+          "dialogueId": "DLG_06",
+          "sceneId": "SCN_03",
+          "speakerRef": "CHAR_3d9e06b2",
+          "literalText": "三年前笔录丢在你手里的时候，我们就已经回不去了。你拦我，是在怕我找到什么？",
+          "contextualMeaning": "三年前笔录丢在你手里的时候，我们就已经回不去了。你拦我，是在怕我找到什么？",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_06"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_a3408cb4a7",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L20",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "林晚（冷笑推开顾沉的手）：三年前笔录丢在你手里的时候，我们就已经回不去了。你拦我，是在怕我找到什么？"
+              }
+            ],
+            "epistemicStatus": "CANDIDATE_INFERENCE",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_06",
+              "sceneId": "SCN_03"
+            },
+            "version": 1,
+            "confidence": 0.78
+          }
+        },
+        {
+          "dialogueId": "DLG_01",
+          "sceneId": "SCN_01",
+          "speakerRef": "CHAR_3d9e06b2",
+          "literalText": "周主任，我只是来补签一份常规结案回执。",
+          "contextualMeaning": "周主任，我只是来补签一份常规结案回执。",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_01"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_94f1737d83",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L7",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "林晚（微笑平静）：周主任，我只是来补签一份常规结案回执。"
+              }
+            ],
+            "epistemicStatus": "UNKNOWN",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_01",
+              "sceneId": "SCN_01"
+            },
+            "version": 1,
+            "confidence": 0.4
+          }
+        },
+        {
+          "dialogueId": "DLG_03",
+          "sceneId": "SCN_02",
+          "speakerRef": "CHAR_fa32f7a8",
+          "literalText": "周主任昨晚去旧钟楼附近了？",
+          "contextualMeaning": "周主任昨晚去旧钟楼附近了？",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_03"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_5152689043",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L13",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "顾沉（盯住周衡鞋底）：周主任昨晚去旧钟楼附近了？"
+              }
+            ],
+            "epistemicStatus": "UNKNOWN",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_03",
+              "sceneId": "SCN_02"
+            },
+            "version": 1,
+            "confidence": 0.4
+          }
+        },
+        {
+          "dialogueId": "DLG_05",
+          "sceneId": "SCN_03",
+          "speakerRef": "CHAR_fa32f7a8",
+          "literalText": "林晚，这里已经荒废三年，你一个人进去会出事。这扇门推开了，就再也回不去了。",
+          "contextualMeaning": "林晚，这里已经荒废三年，你一个人进去会出事。这扇门推开了，就再也回不去了。",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_05"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_0212acfa63",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L19",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "顾沉（脸色严峻，拦住门）：林晚，这里已经荒废三年，你一个人进去会出事。这扇门推开了，就再也回不去了。"
+              }
+            ],
+            "epistemicStatus": "UNKNOWN",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_05",
+              "sceneId": "SCN_03"
+            },
+            "version": 1,
+            "confidence": 0.4
+          }
+        }
+      ],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_01",
+          "SCN_02",
+          "SCN_03",
+          "EV_01",
+          "EV_02",
+          "EV_03"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          },
+          {
+            "evidenceId": "ev_4314152746",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L11-L16",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第2场：市局后院走廊 · 次日清晨"
+          },
+          {
+            "evidenceId": "ev_8d6e1dbe93",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L17-L22",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第3场：老旧钟楼外铁门 · 黄昏"
+          },
+          {
+            "evidenceId": "ev_ba4d75234b",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+          },
+          {
+            "evidenceId": "ev_f274f57fa2",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第5场：老茶馆包间 · 深夜"
+          },
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          },
+          {
+            "evidenceId": "ev_ca6d468bc4",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L40-L45",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第7场：市局公开听证会门外与会场 · 次日上午"
+          },
+          {
+            "evidenceId": "ev_2a12fb6644",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L46-L50",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第8场：审讯室 · 当日下午"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_01",
+          "sceneId": "SCN_01"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    },
+    {
+      "segmentId": "SEG_02",
+      "chunkIndex": 1,
+      "title": "第2分片：伪造实证浮现、保护性决裂与三人结盟",
+      "sceneIds": [
+        "SCN_04",
+        "SCN_05",
+        "SCN_06"
+      ],
+      "eventIds": [
+        "EV_04",
+        "EV_05",
+        "EV_06"
+      ],
+      "narrativeFunction": "通过双线危机推动核心人物关系反转：从敌对猜忌转为误会冰释、师徒决裂与查案同盟确立，并锁定后续高潮行动目标（钟楼地下夹层取原件与次日听证会揭穿）。",
+      "openingState": "场次起始状态",
+      "turningPoint": "场次关键转折",
+      "endingState": "场次结束状态",
+      "dialogueSubtexts": [
+        {
+          "dialogueId": "DLG_07",
+          "sceneId": "SCN_05",
+          "speakerRef": "CHAR_fa32f7a8",
+          "literalText": "旧案早已结案，我查过了，没有你想要的东西。今晚到此为止，别再插手这桩案子。",
+          "contextualMeaning": "旧案早已结案，我查过了，没有你想要的东西。今晚到此为止，别再插手这桩案子。",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_07"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_cc22b9f965",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L29",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "顾沉（强压焦急，语气冰冷）：旧案早已结案，我查过了，没有你想要的东西。今晚到此为止，别再插手这桩案子。"
+              }
+            ],
+            "epistemicStatus": "FACT",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_07",
+              "sceneId": "SCN_05"
+            },
+            "version": 1,
+            "confidence": 0.78
+          }
+        },
+        {
+          "dialogueId": "DLG_08",
+          "sceneId": "SCN_05",
+          "speakerRef": "CHAR_3d9e06b2",
+          "literalText": "所以你从头到尾都在替上面压下这件事？",
+          "contextualMeaning": "所以你从头到尾都在替上面压下这件事？",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_08"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_7adbe193a9",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L30",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "林晚（盯着顾沉，眼眶微红却强忍）：所以你从头到尾都在替上面压下这件事？"
+              }
+            ],
+            "epistemicStatus": "FACT",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_08",
+              "sceneId": "SCN_05"
+            },
+            "version": 1,
+            "confidence": 0.78
+          }
+        },
+        {
+          "dialogueId": "DLG_09",
+          "sceneId": "SCN_06",
+          "speakerRef": "CHAR_779201fa",
+          "literalText": "我一直把周主任当恩师，直到今晚我才确认，当年那份归档件的公章是后来伪造的，他一直在骗我。",
+          "contextualMeaning": "我一直把周主任当恩师，直到今晚我才确认，当年那份归档件的公章是后来伪造的，他一直在骗我。",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_09"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_e038680b62",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L35",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "苏晴（红着眼眶）：我一直把周主任当恩师，直到今晚我才确认，当年那份归档件的公章是后来伪造的，他一直在骗我。"
+              }
+            ],
+            "epistemicStatus": "FACT",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_09",
+              "sceneId": "SCN_06"
+            },
+            "version": 1,
+            "confidence": 0.78
+          }
+        },
+        {
+          "dialogueId": "DLG_10",
+          "sceneId": "SCN_06",
+          "speakerRef": "CHAR_3d9e06b2",
+          "literalText": "对不起，我错怪你了。周衡手里的0714铜钥匙，一定对应钟楼地下夹层。",
+          "contextualMeaning": "对不起，我错怪你了。周衡手里的0714铜钥匙，一定对应钟楼地下夹层。",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_10"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_38d85ed497",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L37",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "林晚（深吸一口气，看向顾沉）：对不起，我错怪你了。周衡手里的0714铜钥匙，一定对应钟楼地下夹层。"
+              }
+            ],
+            "epistemicStatus": "FACT",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_10",
+              "sceneId": "SCN_06"
+            },
+            "version": 1,
+            "confidence": 0.78
+          }
+        },
+        {
+          "dialogueId": "DLG_11",
+          "sceneId": "SCN_06",
+          "speakerRef": "CHAR_fa32f7a8",
+          "literalText": "我们三个人一起去取原件，明天听证会上当众揭穿。",
+          "contextualMeaning": "我们三个人一起去取原件，明天听证会上当众揭穿。",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_11"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_42fa38230f",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L38",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "顾沉（点头）：我们三个人一起去取原件，明天听证会上当众揭穿。"
+              }
+            ],
+            "epistemicStatus": "FACT",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_11",
+              "sceneId": "SCN_06"
+            },
+            "version": 1,
+            "confidence": 0.78
+          }
+        }
+      ],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_04",
+          "SCN_05",
+          "SCN_06",
+          "EV_04",
+          "EV_05",
+          "EV_06"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba4d75234b",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+          },
+          {
+            "evidenceId": "ev_f274f57fa2",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第5场：老茶馆包间 · 深夜"
+          },
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          },
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          },
+          {
+            "evidenceId": "ev_4314152746",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L11-L16",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第2场：市局后院走廊 · 次日清晨"
+          },
+          {
+            "evidenceId": "ev_8d6e1dbe93",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L17-L22",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第3场：老旧钟楼外铁门 · 黄昏"
+          },
+          {
+            "evidenceId": "ev_ca6d468bc4",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L40-L45",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第7场：市局公开听证会门外与会场 · 次日上午"
+          },
+          {
+            "evidenceId": "ev_2a12fb6644",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L46-L50",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第8场：审讯室 · 当日下午"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_04",
+          "sceneId": "SCN_04"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    },
+    {
+      "segmentId": "SEG_03",
+      "chunkIndex": 2,
+      "title": "第7场：市局公开听证会门外与会场 · 次日上午 / 第8场：审讯室 · 当日下午",
+      "sceneIds": [
+        "SCN_07",
+        "SCN_08"
+      ],
+      "eventIds": [
+        "EV_07",
+        "EV_08"
+      ],
+      "narrativeFunction": "推进阶段性剧情",
+      "openingState": "场次起始状态",
+      "turningPoint": "场次关键转折",
+      "endingState": "场次结束状态",
+      "dialogueSubtexts": [
+        {
+          "dialogueId": "DLG_12",
+          "sceneId": "SCN_07",
+          "speakerRef": "CHAR_fa32f7a8",
+          "literalText": "林晚，幕后的人势力不小。这扇门推开了，就再也回不去了。",
+          "contextualMeaning": "林晚，幕后的人势力不小。这扇门推开了，就再也回不去了。",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_12"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_0dde4746ab",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L42",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "顾沉（目光坚定，轻声）：林晚，幕后的人势力不小。这扇门推开了，就再也回不去了。"
+              }
+            ],
+            "epistemicStatus": "UNKNOWN",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_12",
+              "sceneId": "SCN_07"
+            },
+            "version": 1,
+            "confidence": 0.4
+          }
+        },
+        {
+          "dialogueId": "DLG_13",
+          "sceneId": "SCN_07",
+          "speakerRef": "CHAR_3d9e06b2",
+          "literalText": "这次，我们一起推开。",
+          "contextualMeaning": "这次，我们一起推开。",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_13"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_d5f9312abd",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L43",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "林晚（握紧证据袋，回望顾沉微笑）：这次，我们一起推开。"
+              }
+            ],
+            "epistemicStatus": "UNKNOWN",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_13",
+              "sceneId": "SCN_07"
+            },
+            "version": 1,
+            "confidence": 0.4
+          }
+        },
+        {
+          "dialogueId": "DLG_14",
+          "sceneId": "SCN_08",
+          "speakerRef": "CHAR_fa32f7a8",
+          "literalText": "是谁指使你三年前调包原始笔录、昨晚又发短信威胁林晚的？",
+          "contextualMeaning": "是谁指使你三年前调包原始笔录、昨晚又发短信威胁林晚的？",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_14"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_fd4ad5bc58",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L48",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "顾沉：是谁指使你三年前调包原始笔录、昨晚又发短信威胁林晚的？"
+              }
+            ],
+            "epistemicStatus": "UNKNOWN",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_14",
+              "sceneId": "SCN_08"
+            },
+            "version": 1,
+            "confidence": 0.4
+          }
+        },
+        {
+          "dialogueId": "DLG_15",
+          "sceneId": "SCN_08",
+          "speakerRef": "CHAR_1291279c",
+          "literalText": "我真的不知道他是谁……当年打给我的那通暗号电话用的是公用电话亭和变声器，我从来没见过他，只在听筒里听见一阵很急促的旧式怀表滴答声。他昨晚只说如果档案保不住，我就别想活。",
+          "contextualMeaning": "我真的不知道他是谁……当年打给我的那通暗号电话用的是公用电话亭和变声器，我从来没见过他，只在听筒里听见一阵很急促的旧式怀表滴答声。他昨晚只说如果档案保不住，我就别想活。",
+          "trueIntent": null,
+          "surfaceVsIntentGap": "UNKNOWN",
+          "deceptionOrConcealmentType": "UNKNOWN",
+          "actionContradiction": null,
+          "verificationStatus": "SCRIPT_ORIGINAL",
+          "trace": {
+            "sourceFactIds": [
+              "DLG_15"
+            ],
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "evidenceRefs": [
+              {
+                "evidenceId": "ev_c1eff57a03",
+                "sourceType": "original_script",
+                "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+                "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L49",
+                "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+                "excerpt": "周衡（崩溃低语）：我真的不知道他是谁……当年打给我的那通暗号电话用的是公用电话亭和变声器，我从来没见过他，只在听筒里听见一阵很急促的旧式怀表滴答声。他昨晚只说如果档案保不住，我就别想活。"
+              }
+            ],
+            "epistemicStatus": "UNKNOWN",
+            "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+            "scope": {
+              "level": "dialogue",
+              "scopeId": "DLG_15",
+              "sceneId": "SCN_08"
+            },
+            "version": 1,
+            "confidence": 0.4
+          }
+        }
+      ],
+      "trace": {
+        "sourceFactIds": [
+          "SCN_07",
+          "SCN_08",
+          "EV_07",
+          "EV_08"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ca6d468bc4",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L40-L45",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第7场：市局公开听证会门外与会场 · 次日上午"
+          },
+          {
+            "evidenceId": "ev_2a12fb6644",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L46-L50",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第8场：审讯室 · 当日下午"
+          },
+          {
+            "evidenceId": "ev_51cb8cdb51",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L5-L10",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第1场：市局档案科接待台 · 日"
+          },
+          {
+            "evidenceId": "ev_4314152746",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L11-L16",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第2场：市局后院走廊 · 次日清晨"
+          },
+          {
+            "evidenceId": "ev_8d6e1dbe93",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L17-L22",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第3场：老旧钟楼外铁门 · 黄昏"
+          },
+          {
+            "evidenceId": "ev_ba4d75234b",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+          },
+          {
+            "evidenceId": "ev_f274f57fa2",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第5场：老茶馆包间 · 深夜"
+          },
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_07",
+          "sceneId": "SCN_07"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    }
+  ],
+  "PlotTwistsAndRevelations": [
+    {
+      "itemId": "TWIST_01",
+      "kind": "REVELATION",
+      "sceneId": "SCN_04",
+      "triggerEventId": "EV_08",
+      "summary": "表面合规归档的三年前旧案卷宗被发现使用的是2024年新版伪造公章，苏晴一直敬重的恩师周衡实为篡改归档的内部执行者。",
+      "priorExpectation": "此前预期",
+      "newTruth": "揭示的新事实",
+      "affectedCharacterRefs": [],
+      "trace": {
+        "sourceFactIds": [
+          "EV_08"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_2a12fb6644",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L46-L50",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第8场：审讯室 · 当日下午"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_08",
+          "sceneId": "SCN_08"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    },
+    {
+      "itemId": "TWIST_02",
+      "kind": "REVELATION",
+      "sceneId": "SCN_06",
+      "triggerEventId": "EV_08",
+      "summary": "顾沉在SCN_05老茶馆冷漠逼退林晚并非背叛或替上面压案，而是因收到威胁林晚性命的匿名短信而忍痛切割保护；三年旧案失踪心结随之解开。",
+      "priorExpectation": "此前预期",
+      "newTruth": "揭示的新事实",
+      "affectedCharacterRefs": [],
+      "trace": {
+        "sourceFactIds": [
+          "EV_08"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_2a12fb6644",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L46-L50",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第8场：审讯室 · 当日下午"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_08",
+          "sceneId": "SCN_08"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    },
+    {
+      "itemId": "TWIST_03",
+      "kind": "REVELATION",
+      "sceneId": "SCN_08",
+      "triggerEventId": "EV_08",
+      "summary": "听证会击溃周衡并非终局，周衡只是受死命令胁迫的棋子；真正的幕后控制者通过公用电话亭与变声器联系，留有急促旧式怀表滴答声线索。",
+      "priorExpectation": "此前预期",
+      "newTruth": "揭示的新事实",
+      "affectedCharacterRefs": [],
+      "trace": {
+        "sourceFactIds": [
+          "EV_08"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_2a12fb6644",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L46-L50",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第8场：审讯室 · 当日下午"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_08",
+          "sceneId": "SCN_08"
+        },
+        "version": 1,
+        "confidence": 0.78
+      }
+    }
+  ],
+  "EmotionTriggers": [
+    {
+      "triggerId": "EMT_04_01",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_04",
+      "triggerEventId": "EV_04",
+      "emotionBefore": "UNKNOWN",
+      "emotionAfter": "UNKNOWN",
+      "onsetType": "UNKNOWN",
+      "surfaceExpression": "UNKNOWN",
+      "underlyingEmotion": "UNKNOWN",
+      "surfaceMatchesUnderlying": "UNKNOWN",
+      "trace": {
+        "sourceFactIds": [
+          "EV_04",
+          "SCN_04"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba4d75234b",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_04",
+          "sceneId": "SCN_04"
+        },
+        "version": 1,
+        "confidence": 0.72
+      }
+    },
+    {
+      "triggerId": "EMT_04_02",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_04",
+      "triggerEventId": "EV_04",
+      "emotionBefore": "UNKNOWN",
+      "emotionAfter": "UNKNOWN",
+      "onsetType": "UNKNOWN",
+      "surfaceExpression": "UNKNOWN",
+      "underlyingEmotion": "UNKNOWN",
+      "surfaceMatchesUnderlying": "UNKNOWN",
+      "trace": {
+        "sourceFactIds": [
+          "EV_04",
+          "SCN_04"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba4d75234b",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L23-L26",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第4场：档案科整理室与走廊 · 深夜"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_04",
+          "sceneId": "SCN_04"
+        },
+        "version": 1,
+        "confidence": 0.72
+      }
+    },
+    {
+      "triggerId": "EMT_05_01",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_05",
+      "triggerEventId": "EV_04",
+      "emotionBefore": "UNKNOWN",
+      "emotionAfter": "UNKNOWN",
+      "onsetType": "UNKNOWN",
+      "surfaceExpression": "UNKNOWN",
+      "underlyingEmotion": "UNKNOWN",
+      "surfaceMatchesUnderlying": "UNKNOWN",
+      "trace": {
+        "sourceFactIds": [
+          "EV_04",
+          "SCN_05"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_f274f57fa2",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第5场：老茶馆包间 · 深夜"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_04",
+          "sceneId": "SCN_05"
+        },
+        "version": 1,
+        "confidence": 0.72
+      }
+    },
+    {
+      "triggerId": "EMT_05_02",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_05",
+      "triggerEventId": "EV_04",
+      "emotionBefore": "UNKNOWN",
+      "emotionAfter": "UNKNOWN",
+      "onsetType": "UNKNOWN",
+      "surfaceExpression": "UNKNOWN",
+      "underlyingEmotion": "UNKNOWN",
+      "surfaceMatchesUnderlying": "UNKNOWN",
+      "trace": {
+        "sourceFactIds": [
+          "EV_04",
+          "SCN_05"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_f274f57fa2",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L27-L32",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第5场：老茶馆包间 · 深夜"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_04",
+          "sceneId": "SCN_05"
+        },
+        "version": 1,
+        "confidence": 0.72
+      }
+    },
+    {
+      "triggerId": "EMT_06_01",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_06",
+      "triggerEventId": "EV_04",
+      "emotionBefore": "UNKNOWN",
+      "emotionAfter": "UNKNOWN",
+      "onsetType": "UNKNOWN",
+      "surfaceExpression": "UNKNOWN",
+      "underlyingEmotion": "UNKNOWN",
+      "surfaceMatchesUnderlying": "UNKNOWN",
+      "trace": {
+        "sourceFactIds": [
+          "EV_04",
+          "SCN_06"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_04",
+          "sceneId": "SCN_06"
+        },
+        "version": 1,
+        "confidence": 0.72
+      }
+    },
+    {
+      "triggerId": "EMT_06_02",
+      "characterRef": "UNKNOWN",
+      "sceneId": "SCN_06",
+      "triggerEventId": "EV_04",
+      "emotionBefore": "UNKNOWN",
+      "emotionAfter": "UNKNOWN",
+      "onsetType": "UNKNOWN",
+      "surfaceExpression": "UNKNOWN",
+      "underlyingEmotion": "UNKNOWN",
+      "surfaceMatchesUnderlying": "UNKNOWN",
+      "trace": {
+        "sourceFactIds": [
+          "EV_04",
+          "SCN_06"
+        ],
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "evidenceRefs": [
+          {
+            "evidenceId": "ev_ba9a1a8f9e",
+            "sourceType": "original_script",
+            "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+            "locator": "script:wrk_c6be17d80c8ae1e9:v1_a3r:L33-L39",
+            "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+            "excerpt": "第6场：法医室天台 · 凌晨"
+          }
+        ],
+        "epistemicStatus": "CANDIDATE_INFERENCE",
+        "authorityLevel": "P5_EVIDENCED_AI_INFERENCE",
+        "scope": {
+          "level": "event",
+          "scopeId": "EV_04",
+          "sceneId": "SCN_06"
+        },
+        "version": 1,
+        "confidence": 0.72
+      }
+    }
+  ],
+  "UnknownsAndAmbiguities": {
+    "unknowns": [
+      {
+        "unknownId": "UNK_MEDIA_SCRIPT_ONLY",
+        "category": "audio",
+        "description": "当前输入为纯原始剧本，无实拍视频与音轨证据",
+        "missingEvidence": [
+          "video_file",
+          "audio_track"
+        ],
+        "scope": {
+          "level": "work",
+          "scopeId": "WORK"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "UNK_L2_0_1",
+        "category": "other",
+        "description": "局部信息不足",
+        "missingEvidence": [],
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_01",
+          "sceneId": "SCN_01"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "UNK_L2_0_2",
+        "category": "other",
+        "description": "局部信息不足",
+        "missingEvidence": [],
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_01",
+          "sceneId": "SCN_01"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "LUNK_04_THREAT_SENDER",
+        "category": "other",
+        "description": "向顾沉发送“林晚若再查钟楼旧档，今晚就让她和三年前一样彻底闭嘴”匿名短信的发送者身份为UNKNOWN（可能是周衡或幕后更高层相关方）。",
+        "missingEvidence": [],
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_04",
+          "sceneId": "SCN_04"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "LUNK_04_THREE_YEARS_AGO_DETAIL",
+        "category": "other",
+        "description": "威胁短信中“和三年前一样彻底闭嘴”具体对应的三年前受害人遭遇或实施手段为UNKNOWN。",
+        "missingEvidence": [],
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_04",
+          "sceneId": "SCN_04"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "LUNK_06_CLOCKTOWER_CHAMBER",
+        "category": "other",
+        "description": "周衡手中0714铜钥匙是否确切对应钟楼地下夹层以及夹层内原始档案现存状态尚属于林晚基于线索的推理，实际验证结果在本分片内为UNKNOWN。",
+        "missingEvidence": [],
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_04",
+          "sceneId": "SCN_04"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "LUNK_06_ZHOU_WHEREABOUTS",
+        "category": "other",
+        "description": "周衡在SCN_04至SCN_06期间的具体去向与实时反应在本分片内未出场展现，为UNKNOWN。",
+        "missingEvidence": [],
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_04",
+          "sceneId": "SCN_04"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "UNK_L2_2_1",
+        "category": "other",
+        "description": "局部信息不足",
+        "missingEvidence": [],
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_07",
+          "sceneId": "SCN_07"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "UNK_L2_2_2",
+        "category": "other",
+        "description": "局部信息不足",
+        "missingEvidence": [],
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_07",
+          "sceneId": "SCN_07"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "UNK_L2_2_3",
+        "category": "other",
+        "description": "局部信息不足",
+        "missingEvidence": [],
+        "scope": {
+          "level": "scene",
+          "scopeId": "SCN_07",
+          "sceneId": "SCN_07"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "UNK_MASTERMIND_IDENTITY",
+        "category": "character_identity",
+        "description": "使用公用电话亭、变声器且伴有急促旧式怀表滴答声的幕后神秘人真实身份及最终动机尚未揭晓。",
+        "missingEvidence": [
+          "caller_identity",
+          "pocket_watch_owner",
+          "sms_sender_trace"
+        ],
+        "scope": {
+          "level": "work",
+          "scopeId": "WORK"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "UNK_2023_CASE_ORIGINAL_TRUTH",
+        "category": "plot_fact",
+        "description": "2023年7月14日旧钟楼案的原始案情细节、原始笔录具体内容以及当年调包笔录背后的核心利益链条在现有分片中未披露。",
+        "missingEvidence": [
+          "original_transcript_content",
+          "2023_0714_case_details"
+        ],
+        "scope": {
+          "level": "work",
+          "scopeId": "WORK"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "UNK_CLOCKTOWER_RETRIEVAL_PROCESS",
+        "category": "scene_action",
+        "description": "林晚、顾沉与苏晴在SCN_06天台会面后至SCN_07听证会前潜入钟楼地下夹层取回原始笔录原件的具体过程与细节未被拆分为独立场次事件。",
+        "missingEvidence": [
+          "retrieval_scene_events"
+        ],
+        "scope": {
+          "level": "work",
+          "scopeId": "WORK"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "UNK_2023_CASE_FULL_TRUTH",
+        "category": "plot_fact",
+        "description": "2023年7月14日旧钟楼案的具体案发经过、受害人具体遇害细节、原始笔录具体内容以及三年前顾沉经办该案后产生三年失踪/心结的具体缘由在现有摘要中尚未完整揭示。",
+        "missingEvidence": [
+          "原始笔录原件全文内容",
+          "2023年7月14日旧案完整卷宗及回忆片段"
+        ],
+        "scope": {
+          "level": "work",
+          "scopeId": "WORK"
+        },
+        "epistemicStatus": "UNKNOWN"
+      },
+      {
+        "unknownId": "UNK_THREAT_SMS_SENDER",
+        "category": "plot_fact",
+        "description": "向顾沉发送威胁林晚性命匿名短信的具体发送者尚未查明（是否即使用变声器与旧式怀表的神秘人，或另有执行者）。",
+        "missingEvidence": [
+          "匿名短信发送端溯源证据"
+        ],
+        "scope": {
+          "level": "work",
+          "scopeId": "WORK"
+        },
+        "epistemicStatus": "UNKNOWN"
+      }
+    ],
+    "ambiguities": [
+      {
+        "ambiguityId": "AMB_L2_0_1",
+        "severity": "SECONDARY",
+        "question": "局部剧情存在歧义，待确认",
+        "reason": "缺少充分证据",
+        "affectedScopes": [
+          "SCN_01",
+          "SCN_02",
+          "SCN_03"
+        ],
+        "status": "OPEN",
+        "requiresUserConfirmation": false
+      },
+      {
+        "ambiguityId": "LAMB_04_ACTION_REF_MISMATCH",
+        "severity": "SECONDARY",
+        "question": "局部剧情存在歧义，待确认",
+        "reason": "缺少充分证据",
+        "affectedScopes": [
+          "SCN_04",
+          "SCN_05",
+          "SCN_06"
+        ],
+        "status": "OPEN",
+        "requiresUserConfirmation": false
+      },
+      {
+        "ambiguityId": "LAMB_06_CONSPIRACY_SCOPE",
+        "severity": "SECONDARY",
+        "question": "局部剧情存在歧义，待确认",
+        "reason": "缺少充分证据",
+        "affectedScopes": [
+          "SCN_04",
+          "SCN_05",
+          "SCN_06"
+        ],
+        "status": "OPEN",
+        "requiresUserConfirmation": false
+      },
+      {
+        "ambiguityId": "AMB_L2_2_1",
+        "severity": "SECONDARY",
+        "question": "局部剧情存在歧义，待确认",
+        "reason": "缺少充分证据",
+        "affectedScopes": [
+          "SCN_07",
+          "SCN_08"
+        ],
+        "status": "OPEN",
+        "requiresUserConfirmation": false
+      },
+      {
+        "ambiguityId": "AMB_L2_2_2",
+        "severity": "SECONDARY",
+        "question": "局部剧情存在歧义，待确认",
+        "reason": "缺少充分证据",
+        "affectedScopes": [
+          "SCN_07",
+          "SCN_08"
+        ],
+        "status": "OPEN",
+        "requiresUserConfirmation": false
+      },
+      {
+        "ambiguityId": "AMB_01",
+        "severity": "SECONDARY",
+        "question": "跨场剧情逻辑存在歧义",
+        "reason": "跨场证据不完整",
+        "affectedScopes": [],
+        "status": "OPEN",
+        "requiresUserConfirmation": false
+      },
+      {
+        "ambiguityId": "AMB_02",
+        "severity": "SECONDARY",
+        "question": "跨场剧情逻辑存在歧义",
+        "reason": "跨场证据不完整",
+        "affectedScopes": [],
+        "status": "OPEN",
+        "requiresUserConfirmation": false
+      },
+      {
+        "ambiguityId": "AMB_03",
+        "severity": "SECONDARY",
+        "question": "跨场剧情逻辑存在歧义",
+        "reason": "跨场证据不完整",
+        "affectedScopes": [],
+        "status": "OPEN",
+        "requiresUserConfirmation": false
+      },
+      {
+        "ambiguityId": "AMB_RELATIONSHIP_EVOLUTION_PLACEHOLDERS",
+        "severity": "SECONDARY",
+        "question": "全局剧情存在待确认歧义",
+        "reason": "证据不足或冲突",
+        "affectedScopes": [],
+        "status": "OPEN",
+        "requiresUserConfirmation": false
+      },
+      {
+        "ambiguityId": "AMB_SUQING_SCENE_PRESENCE",
+        "severity": "SECONDARY",
+        "question": "全局剧情存在待确认歧义",
+        "reason": "证据不足或冲突",
+        "affectedScopes": [],
+        "status": "OPEN",
+        "requiresUserConfirmation": false
+      },
+      {
+        "ambiguityId": "AMB_ZHOUHENG_CONFESSION_COMPLETENESS",
+        "severity": "SECONDARY",
+        "question": "全局剧情存在待确认歧义",
+        "reason": "证据不足或冲突",
+        "affectedScopes": [],
+        "status": "OPEN",
+        "requiresUserConfirmation": false
+      }
+    ],
+    "conflicts": []
+  },
+  "EvidenceLineage": {
+    "envelopeId": "env_wrk_c6be17d80c8ae1e9_v1",
+    "envelopeVersion": 1,
+    "identity": {
+      "projectId": "prj_937088a26a59c233",
+      "workId": "wrk_c6be17d80c8ae1e9",
+      "runId": "run_a3r_scriptA_1797064122145",
+      "projectDisplayName": "《钟楼失档》验证集",
+      "workDisplayName": "第1集_完整8场",
+      "workKind": "original_script"
+    },
+    "sourceArtifacts": [
+      {
+        "sourceId": "script:wrk_c6be17d80c8ae1e9:v1_a3r",
+        "sourceType": "original_script",
+        "label": "第1集_完整8场.script",
+        "sha256": "fbc8a5f41731de1430c634513dd5a9ee7b26934450fe815d4729ddaac95294c0",
+        "byteLength": 5215,
+        "version": "v1_a3r",
+        "capturedAt": "2026-12-12T08:28:42.165Z"
+      }
+    ],
+    "chunkRecords": [
+      {
+        "chunkId": "CHUNK_000",
+        "chunkIndex": 0,
+        "sceneIds": [
+          "SCN_01",
+          "SCN_02",
+          "SCN_03"
+        ],
+        "scopeDigest": "2afded56b9b00069b82695246ded98082928501521ef87b0638639ba18309065",
+        "reusedFromCache": false,
+        "modelEngine": "Gemini (gemini-3.1-flash-lite)",
+        "chunkArtifactPath": "/tmp/aistudio-a3r-verify/workspace/.director_reverse_lab/_director_kernel/wrk_c6be17d80c8ae1e9/director_pipeline/story_understanding/chunks/chunk_000_2afded56b9b00069.json",
+        "processedAt": "2026-12-12T08:29:25.915Z"
+      },
+      {
+        "chunkId": "CHUNK_001",
+        "chunkIndex": 1,
+        "sceneIds": [
+          "SCN_04",
+          "SCN_05",
+          "SCN_06"
+        ],
+        "scopeDigest": "a433cabcbddb6c74b694ba79076f288036f5e42d80d2e8568673d1394e4a9f62",
+        "reusedFromCache": false,
+        "modelEngine": "Gemini (gemini-4-hydrogen)",
+        "chunkArtifactPath": "/tmp/aistudio-a3r-verify/workspace/.director_reverse_lab/_director_kernel/wrk_c6be17d80c8ae1e9/director_pipeline/story_understanding/chunks/chunk_001_a433cabcbddb6c74.json",
+        "processedAt": "2026-12-12T08:29:57.530Z"
+      },
+      {
+        "chunkId": "CHUNK_002",
+        "chunkIndex": 2,
+        "sceneIds": [
+          "SCN_07",
+          "SCN_08"
+        ],
+        "scopeDigest": "304651352bcf0f196c8c0bd0518895bbcc453bb51060757e57b563e18f7f7e29",
+        "reusedFromCache": false,
+        "modelEngine": "Gemini (gemini-3.1-flash-lite)",
+        "chunkArtifactPath": "/tmp/aistudio-a3r-verify/workspace/.director_reverse_lab/_director_kernel/wrk_c6be17d80c8ae1e9/director_pipeline/story_understanding/chunks/chunk_002_304651352bcf0f19.json",
+        "processedAt": "2026-12-12T08:30:38.227Z"
+      }
+    ],
+    "confirmationLedgerVersion": 0,
+    "activeConfirmationIds": [],
+    "protectedUserDecisions": []
+  },
+  "ValidationResults": {
+    "passed": true,
+    "recommendedStatus": "COMPLETED",
+    "checks": [
+      {
+        "code": "NO_VISUAL_AUTO_PROMOTION",
+        "passed": true,
+        "severity": "INFO",
+        "message": "视觉人物实例/身份候选均保持隔离，未自动升级为正式角色"
+      },
+      {
+        "code": "NO_TEMPORAL_AS_CAUSAL",
+        "passed": true,
+        "severity": "INFO",
+        "message": "事件因果边均具备独立证据与理由，未将时间先后冒充因果"
+      },
+      {
+        "code": "EVENT_RELATION_CONSISTENCY",
+        "passed": true,
+        "severity": "INFO",
+        "message": "全部 0 条事件关系引用完整且无自环"
+      },
+      {
+        "code": "CHARACTER_CONSISTENCY",
+        "passed": true,
+        "severity": "INFO",
+        "message": "人物画像 4 项作用域身份键唯一"
+      },
+      {
+        "code": "TIMELINE_CONSISTENCY",
+        "passed": true,
+        "severity": "INFO",
+        "message": "全部剧情事件场次归属与事实时间线一致"
+      },
+      {
+        "code": "KNOWLEDGE_CONSISTENCY",
+        "passed": true,
+        "severity": "INFO",
+        "message": "人物已知/未知信息状态自洽"
+      },
+      {
+        "code": "EVIDENCE_GROUNDING",
+        "passed": true,
+        "severity": "INFO",
+        "message": "全图核心结论均具备可回溯 evidenceRefs 与来源元信息"
+      },
+      {
+        "code": "UNVERIFIED_ASR_UNCERTAINTY",
+        "passed": true,
+        "severity": "INFO",
+        "message": "未经人工核对的机器 ASR 对白均保留不确定性，未冒充人工确认事实"
+      },
+      {
+        "code": "USER_CONFIRMATIONS_PRESERVED",
+        "passed": true,
+        "severity": "INFO",
+        "message": "已完整继承并保护 0 条用户确认记录"
+      }
+    ],
+    "consistencyChecks": {
+      "characterConsistencyOk": true,
+      "eventRelationConsistencyOk": true,
+      "timelineConsistencyOk": true,
+      "knowledgeConsistencyOk": true,
+      "plotContinuityOk": true,
+      "evidenceGroundingOk": true,
+      "noVisualAutoPromotionOk": true,
+      "noTemporalAsCausalOk": true,
+      "userConfirmationsPreservedOk": true,
+      "unverifiedAsrNotFactOk": true
+    }
+  }
+}

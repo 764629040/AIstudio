@@ -1,0 +1,15 @@
+{
+  "callSeq": 1,
+  "runLabel": "run3_t4_v2_interrogation",
+  "stage": "LOCAL_CHUNK",
+  "chunkIndex": 0,
+  "sceneIds": [
+    "SCN_01"
+  ],
+  "engine": "Gemini (gemini-3.1-flash-lite)",
+  "startedAt": "2026-12-12T08:41:23.941Z",
+  "durationMs": 42286,
+  "promptBytes": 3402,
+  "responseBytes": 1992,
+  "rawText": "{\n  \"rollingSummary\": \"林晚在后巷偶然目睹顾沉对周衡进行逼问，由此揭开了顾沉暗中替自己追查三年前真相的秘密，打破了她原本对顾沉的认知。\",\n  \"globalImpactDetected\": true,\n  \"segment\": {\n    \"sceneId\": \"SCN_01\",\n    \"status\": \"COMPLETED\"\n  },\n  \"events\": [\n    {\n      \"eventId\": \"EV_01\",\n      \"description\": \"林晚潜伏偷听，目睹顾沉向周衡索要三年前原件，并要求其自首。\",\n      \"causality\": \"顾沉的隐秘调查行动意外被林晚窥见。\",\n      \"consequence\": \"林晚对顾沉的动机产生认知反转，从怀疑转向发现其盟友属性。\"\n    }\n  ],\n  \"dialogueSubtexts\": [\n    {\n      \"dialogueRef\": \"顾沉厉声逼问\",\n      \"subtext\": \"顾沉不仅是在追查案件，更是在履行对林晚未明说的某种承诺或责任。其强硬态度表现出对三年前证据的高度重视及对周衡的压制性控制。\"\n    },\n    {\n      \"dialogueRef\": \"周衡后退\",\n      \"subtext\": \"暴露了其心理防线在顾沉的威压下趋于崩溃，显示其持有该原件且深知后果。\"\n    }\n  ],\n  \"knowledgeStates\": [\n    {\n      \"entityRef\": \"CHAR_3d9e06b2\",\n      \"knownFacts\": [\n        \"顾沉正在暗中调查周衡\",\n        \"三年前留下了关键原件\",\n        \"周衡即为该线索的核心持有人\"\n      ],\n      \"unknownFacts\": [\n        \"顾沉开始调查的具体时间点\",\n        \"顾沉掌握了多少程度的证据链\"\n      ]\n    }\n  ],\n  \"emotionTriggers\": [\n    {\n      \"targetActor\": \"CHAR_3d9e06b2\",\n      \"trigger\": \"认知失调\",\n      \"emotionalState\": \"震惊/警觉\"\n    },\n    {\n      \"targetActor\": \"CHAR_1291279c\",\n      \"trigger\": \"恐惧威胁\",\n      \"emotionalState\": \"恐慌/心虚\"\n    }\n  ],\n  \"localUnknowns\": [\n    \"周衡为何会藏匿该原件\",\n    \"顾沉为何选择独自追查而不告知林晚\"\n  ],\n  \"localAmbiguities\": [\n    \"顾沉对林晚的真实态度（是纯粹的保护、利用还是某种契约关系）\"\n  ]\n}"
+}

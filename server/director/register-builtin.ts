@@ -22,6 +22,7 @@ import { reversePlotEventUnderstandingManifest } from './skills/reverse-plot-eve
 import { reverseResultSynthesisManifest } from './skills/reverse-result-synthesis.skill.ts';
 import { reverseOfficialBlockedManifests } from './skills/reverse-official-catalog.ts';
 import { wholeStoryUnderstandingManifest } from './skills/whole-story-understanding.skill.ts';
+import { emotionArcDirectorManifest } from './skills/emotion-arc-director.skill.ts';
 
 let registered = false;
 
@@ -31,6 +32,8 @@ export function registerBuiltinExecutableSkills(): void {
     storyUnderstandingManifest(),
     // V2 阶段 A3：官方 S1 完整剧情理解（由 DirectorKernel 按能力动态调度，绝不进入默认 8 步反推链）
     wholeStoryUnderstandingManifest(),
+    // V2 阶段 S2：官方 Emotion Arc Director（由 DirectorKernel 按能力动态调度，绝不进入默认 8 步反推链）
+    emotionArcDirectorManifest(),
     shotRevisionManifest(),
     crossfieldCheckManifest(),
     consistencyCheckManifest(),

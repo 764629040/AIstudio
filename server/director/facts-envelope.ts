@@ -235,6 +235,8 @@ export interface UnifiedActionFact {
   actorEpistemicStatus: EpistemicStatus;
   description: string;
   targetRef?: string | null;
+  /** 动作文本中提及（含引号内或非主语/非直接承受者）的人物引用，严格区分于动作执行者 actorRef。 */
+  mentionedCharacterRefs?: string[];
   startSec?: number;
   endSec?: number;
   meta: FactRecordMeta;

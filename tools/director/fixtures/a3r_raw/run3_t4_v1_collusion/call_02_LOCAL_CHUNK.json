@@ -1,0 +1,15 @@
+{
+  "callSeq": 2,
+  "runLabel": "run3_t4_v1_collusion",
+  "stage": "LOCAL_CHUNK",
+  "chunkIndex": 1,
+  "sceneIds": [
+    "SCN_02"
+  ],
+  "engine": "Gemini (gemini-3.1-flash-lite)",
+  "startedAt": "2026-12-12T08:39:13.965Z",
+  "durationMs": 42833,
+  "promptBytes": 3825,
+  "responseBytes": 2340,
+  "rawText": "{\n  \"rollingSummary\": \"继目击顾沉与周衡疑似销毁证据的交易后，次日林晚在律所收到顾沉递来的档案室钥匙及深夜会面邀约。林晚虽表面冷静应约，实则处于极度警惕与试探状态，计划利用此次会面进一步探查顾沉的真实意图。\",\n  \"globalImpactDetected\": true,\n  \"segment\": {\n    \"sceneId\": \"SCN_02\",\n    \"status\": \"COMPLETED\"\n  },\n  \"events\": [\n    {\n      \"eventId\": \"EV_02_01\",\n      \"description\": \"顾沉将档案室钥匙移交给林晚，并发出深夜会面邀请\",\n      \"cause\": \"剧情推进，顾沉有特定目的（未知），林晚基于前晚目击事件进行被动应对\",\n      \"consequence\": \"确立了双方即将在深夜进行更深入接触的触发条件，林晚获得了潜入档案室的物理媒介\"\n    }\n  ],\n  \"dialogueSubtexts\": [\n    {\n      \"dialogueId\": \"DLG_01\",\n      \"speaker\": \"林晚\",\n      \"subtext\": \"“停顿三秒”表明其内心的剧烈挣扎与权衡。表面顺从应约，潜台词是‘我知道你在玩什么把戏，我正好借此机会查清真相’，是对顾沉危险行为的配合性试探。\"\n    }\n  ],\n  \"knowledgeStates\": {\n    \"CHAR_3d9e06b2_林晚\": {\n      \"known\": \"顾沉拥有档案室钥匙；顾沉正主动向其发出邀约；昨晚目击顾沉销毁证据的事实（林晚认知）\",\n      \"unknown\": \"顾沉提供钥匙的真实动机；“老地方”是否存在埋伏；顾沉是否已知晓林晚昨晚的窥探\"\n    },\n    \"CHAR_fa32f7a8_顾沉\": {\n      \"known\": \"已将钥匙交给林晚；林晚已接受邀约\",\n      \"unknown\": \"林晚是否目击了昨晚的交易；林晚对自己的真实戒备程度\"\n    }\n  },\n  \"emotionTriggers\": [\n    {\n      \"characterRef\": \"CHAR_3d9e06b2\",\n      \"trigger\": \"顾沉递钥匙动作\",\n      \"emotion\": \"警惕与怀疑叠加的决绝\",\n      \"description\": \"林晚的停顿三秒不仅是思考，更是对自身安危与真相揭露之间的风险评估\"\n    }\n  ],\n  \"localUnknowns\": [\n    \"顾沉口中的‘老地方’具体指代何处\",\n    \"顾沉交付钥匙是否存在法律或职权违规\",\n    \"顾沉是否在进行钓鱼测试\"\n  ],\n  \"localAmbiguities\": [\n    \"林晚的‘好’是真心配合还是诱敌深入的计策\",\n    \"顾沉的行为模式是正义执法的掩护，还是深陷泥潭的证据交换\"\n  ]\n}"
+}

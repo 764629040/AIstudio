@@ -468,6 +468,182 @@ export class ProjectFactsAdapter {
       const sceneParticipants = new Set<string>();
       const rawBlockText = [block.title, ...block.lines.map((l) => l.text)].join('\n');
 
+      // 通用中文剧本动作主体/对象/提及角色归属解析器（BUG-5：严禁按 characters 声明顺序首次 includes 误绑）
+      const PRE_OBLIQUE_RE =
+        /(?:替|给|向|对|把|朝|跟|与|和|同|由|从|被|让|令|使|叫|请|帮|怕|见|找|找到|看见|撞见|迎面撞见|盯着|盯住|留|留下|拉住|推开|推到|问|质问|拦住|劝|亮给|交给|递给|告诉|提醒|针对|嫁祸|怀疑|揭穿|面对|指向|看向|望向|转向|走向|靠近|远离|躲开|避开|防备|保护|威胁|逼退|击溃|当众揭穿|带走|押走|[打落停映放递指]在)\s*$/;
+      const COLLECTIVE_SUBJECT_RE =
+        /^(?:两人|二人|三人|四人|众人|大家|他们|她们|双方|彼此|几人|所有人|全场|警员们|法警们|工作人员|听证会|审讯室)/;
+      const ADVERBIAL_CLAUSE_RE =
+        /^(?:同一时间|与此同时|此时此刻|此时|此刻|随后|紧接着|片刻后|良久|次日(?:清晨|上午|下午|晚间)?|当日(?:清晨|上午|下午|晚间)?|深夜|凌晨|傍晚|清晨|午后|一旁|门外|门内|室内|室外|屋外|屋内|窗边|窗外|台下|台上|桌前|桌上|走廊(?:拐角处|里|内|外)?|会场(?:内|外|中)?|包间(?:内|外)?|天台(?:上)?|大厅(?:内|外)?|角落(?:里|处)?|暗处|远处|近处|见状|闻言)$/;
+
+      const extractActionRoles = (
+        actionText: string,
+      ): {
+        actorRef: string | null;
+        actorEpistemicStatus: EpistemicStatus;
+        targetRef?: string;
+        mentionedCharacterRefs: string[];
+        outerParticipantIds: string[];
+      } => {
+        if (characters.length === 0) {
+          return {
+            actorRef: null,
+            actorEpistemicStatus: 'UNKNOWN',
+            mentionedCharacterRefs: [],
+            outerParticipantIds: [],
+          };
+        }
+
+        // 1) 剥离引号内引语（短信/转述/画外引用），引号内角色只进入 mentionedCharacterRefs，不作为外层动作主体
+        const quoteRanges: Array<{ start: number; end: number }> = [];
+        const quoteRegex = /“[^”]*”|"[^"]*"|「[^」]*」|『[^』]*』|‘[^’]*’/g;
+        let qm: RegExpExecArray | null;
+        while ((qm = quoteRegex.exec(actionText)) !== null) {
+          quoteRanges.push({ start: qm.index, end: qm.index + qm[0].length });
+        }
+        const isInsideQuote = (pos: number): boolean =>
+          quoteRanges.some((r) => pos >= r.start && pos < r.end);
+
+        // 2) 按长度降序匹配所有已注册角色出现位置，并按文本先后顺序排列（消除重叠匹配）
+        const sortedChars = [...characters].sort((a, b) => b.name.length - a.name.length);
+        const occupied = new Uint8Array(actionText.length);
+        const rawHits: Array<{ characterId: string; name: string; start: number; end: number; inQuote: boolean }> = [];
+        for (const ch of sortedChars) {
+          if (!ch.name) continue;
+          let from = 0;
+          while (from < actionText.length) {
+            const idx = actionText.indexOf(ch.name, from);
+            if (idx === -1) break;
+            let overlap = false;
+            for (let k = idx; k < idx + ch.name.length; k += 1) {
+              if (occupied[k]) {
+                overlap = true;
+                break;
+              }
+            }
+            if (!overlap) {
+              for (let k = idx; k < idx + ch.name.length; k += 1) occupied[k] = 1;
+              rawHits.push({
+                characterId: ch.characterId,
+                name: ch.name,
+                start: idx,
+                end: idx + ch.name.length,
+                inQuote: isInsideQuote(idx),
+              });
+            }
+            from = idx + ch.name.length;
+          }
+        }
+        rawHits.sort((a, b) => a.start - b.start);
+
+        const outerHits = rawHits.filter((h) => !h.inQuote);
+        const quotedIds = [...new Set(rawHits.filter((h) => h.inQuote).map((h) => h.characterId))];
+        const outerIds = [...new Set(outerHits.map((h) => h.characterId))];
+
+        if (outerHits.length === 0) {
+          return {
+            actorRef: null,
+            actorEpistemicStatus: 'UNKNOWN',
+            mentionedCharacterRefs: quotedIds,
+            outerParticipantIds: [],
+          };
+        }
+
+        // 3) 定位首个非时间/地点状语的子句，判断是否集体主语或非人物主语
+        const firstSentenceEnd = actionText.search(/[。！？；\n]/);
+        const firstSentence = firstSentenceEnd === -1 ? actionText : actionText.slice(0, firstSentenceEnd);
+        const subclauses = firstSentence.split(/[，,]/).map((s) => s.trim()).filter(Boolean);
+        const firstContentClause =
+          subclauses.find((cl) => !ADVERBIAL_CLAUSE_RE.test(cl)) ?? subclauses[0] ?? firstSentence;
+
+        // 集体/复数主语（如“两人僵持”、“三人交换眼神”）直接标 UNKNOWN
+        if (COLLECTIVE_SUBJECT_RE.test(firstContentClause)) {
+          return {
+            actorRef: null,
+            actorEpistemicStatus: 'UNKNOWN',
+            mentionedCharacterRefs: [...new Set([...outerIds, ...quotedIds])],
+            outerParticipantIds: outerIds,
+          };
+        }
+
+        // 4) 检查被动句式：“<受事>被<施事>...”
+        let actorId: string | null = null;
+        let targetId: string | undefined;
+
+        for (let i = 0; i + 1 < outerHits.length; i += 1) {
+          const between = actionText.slice(outerHits[i].end, outerHits[i + 1].start).trim();
+          if (/^被$/.test(between) && outerHits[i].start < firstSentence.length) {
+            actorId = outerHits[i + 1].characterId;
+            targetId = outerHits[i].characterId !== actorId ? outerHits[i].characterId : undefined;
+            break;
+          }
+        }
+
+        // 5) 识别句首/主句语法主语（排除介词/动词宾语位置，并识别并列复数主语）
+        if (!actorId) {
+          for (let i = 0; i < outerHits.length; i += 1) {
+            const hit = outerHits[i];
+            if (hit.start >= firstSentence.length) break;
+            const clauseStart = Math.max(
+              actionText.lastIndexOf('，', hit.start - 1),
+              actionText.lastIndexOf(',', hit.start - 1),
+              actionText.lastIndexOf('。', hit.start - 1),
+              actionText.lastIndexOf('；', hit.start - 1),
+            );
+            const prefixInClause = actionText.slice(clauseStart + 1, hit.start).trim();
+
+            if (PRE_OBLIQUE_RE.test(prefixInClause)) {
+              continue;
+            }
+            // 前缀为空，或前缀仅为短状语/虚词，才视作真实语法主语
+            const cleanPrefix = prefixInClause.replace(/^(?:但|却|而|只见|这时|此时|忽然|突然|随即|紧接着|随后|一旁|门外|屋内|室内)\s*/, '');
+            if (cleanPrefix.length === 0 || ADVERBIAL_CLAUSE_RE.test(cleanPrefix)) {
+              // 检查是否紧跟并列连词构成复数联合主语（如“林晚与顾沉在铁门外对峙”）
+              const nextHit = outerHits[i + 1];
+              if (nextHit) {
+                const gap = actionText.slice(hit.end, nextHit.start).trim();
+                if (/^(?:与|和|跟|同|、)$/.test(gap)) {
+                  actorId = null;
+                  break;
+                }
+              }
+              actorId = hit.characterId;
+              break;
+            }
+          }
+        }
+
+        // 6) 识别动作对象 targetRef（位于介词/动词宾语位置且与 actorRef 不同的首个外层角色）
+        if (!targetId) {
+          for (const hit of outerHits) {
+            if (hit.characterId === actorId) continue;
+            const clauseStart = Math.max(
+              actionText.lastIndexOf('，', hit.start - 1),
+              actionText.lastIndexOf(',', hit.start - 1),
+              actionText.lastIndexOf('。', hit.start - 1),
+              actionText.lastIndexOf('；', hit.start - 1),
+            );
+            const prefixInClause = actionText.slice(clauseStart + 1, hit.start).trim();
+            if (PRE_OBLIQUE_RE.test(prefixInClause)) {
+              targetId = hit.characterId;
+              break;
+            }
+          }
+        }
+
+        const mentionedCharacterRefs = [...new Set([...outerIds, ...quotedIds])].filter(
+          (id) => id !== actorId && id !== targetId,
+        );
+
+        return {
+          actorRef: actorId,
+          actorEpistemicStatus: actorId ? 'FACT' : 'UNKNOWN',
+          ...(targetId ? { targetRef: targetId } : {}),
+          mentionedCharacterRefs,
+          outerParticipantIds: outerIds,
+        };
+      };
+
       for (const item of block.lines) {
         const lineEv = makeEvidence('original_script', sourceId, `${resolvedFilePath || sourceId}:L${item.lineNo}`, {
           filePath: resolvedFilePath,
@@ -507,14 +683,21 @@ export class ProjectFactsAdapter {
           actSeq += 1;
           const actionId = `ACT_${String(actSeq).padStart(2, '0')}`;
           const desc = actionMatch[1].trim();
-          const mentioned = characters.find((c) => desc.includes(c.name));
-          if (mentioned) sceneParticipants.add(mentioned.characterId);
+          const roles = extractActionRoles(desc);
+          if (roles.actorRef) {
+            sceneParticipants.add(roles.actorRef);
+            if (roles.targetRef) sceneParticipants.add(roles.targetRef);
+          } else {
+            for (const pid of roles.outerParticipantIds) sceneParticipants.add(pid);
+          }
           actions.push({
             actionId,
             sceneId: block.sceneId,
             shotIds: [],
-            actorRef: mentioned ? mentioned.characterId : null,
-            actorEpistemicStatus: mentioned ? 'FACT' : 'UNKNOWN',
+            actorRef: roles.actorRef,
+            actorEpistemicStatus: roles.actorEpistemicStatus,
+            ...(roles.targetRef ? { targetRef: roles.targetRef } : {}),
+            ...(roles.mentionedCharacterRefs.length > 0 ? { mentionedCharacterRefs: roles.mentionedCharacterRefs } : {}),
             description: desc,
             meta: makeScriptMeta(
               sourceId,
@@ -580,14 +763,21 @@ export class ProjectFactsAdapter {
         // 4. 其余非空正文作为场景动作/叙事记录
         actSeq += 1;
         const actionId = `ACT_${String(actSeq).padStart(2, '0')}`;
-        const mentioned = characters.find((c) => item.text.includes(c.name));
-        if (mentioned) sceneParticipants.add(mentioned.characterId);
+        const roles = extractActionRoles(item.text);
+        if (roles.actorRef) {
+          sceneParticipants.add(roles.actorRef);
+          if (roles.targetRef) sceneParticipants.add(roles.targetRef);
+        } else {
+          for (const pid of roles.outerParticipantIds) sceneParticipants.add(pid);
+        }
         actions.push({
           actionId,
           sceneId: block.sceneId,
           shotIds: [],
-          actorRef: mentioned ? mentioned.characterId : null,
-          actorEpistemicStatus: mentioned ? 'FACT' : 'UNKNOWN',
+          actorRef: roles.actorRef,
+          actorEpistemicStatus: roles.actorEpistemicStatus,
+          ...(roles.targetRef ? { targetRef: roles.targetRef } : {}),
+          ...(roles.mentionedCharacterRefs.length > 0 ? { mentionedCharacterRefs: roles.mentionedCharacterRefs } : {}),
           description: item.text,
           meta: makeScriptMeta(
             sourceId,
@@ -1166,9 +1356,11 @@ export class ReverseFactsAdapter {
 
       const rawCandidates = Array.isArray(charContFile.data.identityCandidates)
         ? (charContFile.data.identityCandidates as Array<Record<string, unknown>>)
-        : [];
+        : Array.isArray(charContFile.data.candidates)
+          ? (charContFile.data.candidates as Array<Record<string, unknown>>)
+          : [];
       for (const cand of rawCandidates) {
-        const ccId = String(cand.characterCandidateId || `CC_${characterIdentityCandidates.length + 1}`);
+        const ccId = String(cand.characterCandidateId || cand.candidateId || `CC_${characterIdentityCandidates.length + 1}`);
         const viIds = Array.isArray(cand.visualInstanceIds) ? cand.visualInstanceIds.map(String) : [];
         const ev = makeEvidence(
           'reverse_character_continuity',
@@ -1256,6 +1448,10 @@ export class ReverseFactsAdapter {
       const rawRelations = Array.isArray(storyBeatFile.data.relations)
         ? (storyBeatFile.data.relations as Array<Record<string, unknown>>)
         : [];
+      const shotToScene = new Map<string, string>();
+      for (const sh of shots) {
+        if (sh.shotId && sh.sceneId) shotToScene.set(sh.shotId, sh.sceneId);
+      }
 
       for (const e of rawEvents) {
         const eventId = String(e.eventId || `REV_EV_${events.length + 1}`);
@@ -1263,15 +1459,25 @@ export class ReverseFactsAdapter {
           filePath: storyBeatFile.relPath,
           sha256: storyBeatFile.sha256,
         });
-        const sceneIds = Array.isArray(e.sceneIds) ? e.sceneIds.map(String) : [];
-        const shotIds = Array.isArray(e.shotIds) ? e.shotIds.map(String) : [];
+        const sceneIds = Array.isArray(e.sceneIds) ? e.sceneIds.map(String).filter(Boolean) : [];
+        const shotIds = Array.isArray(e.shotIds) ? e.shotIds.map(String).filter(Boolean) : [];
+        const explicitScene =
+          typeof e.sceneId === 'string' && e.sceneId.trim()
+            ? e.sceneId.trim()
+            : typeof e.linkedSceneId === 'string' && e.linkedSceneId.trim()
+              ? e.linkedSceneId.trim()
+              : sceneIds.length === 1
+                ? sceneIds[0]
+                : null;
+        const derivedScenes = [...new Set(shotIds.map((sid) => shotToScene.get(sid)).filter((s): s is string => Boolean(s)))];
+        const resolvedSceneId = explicitScene ?? (derivedScenes.length === 1 ? derivedScenes[0] : null);
         const beforeTargets = rawRelations
           .filter((r) => String(r.sourceEventId) === eventId && String(r.relationType) === 'BEFORE')
           .map((r) => String(r.targetEventId));
 
         events.push({
           eventId,
-          sceneId: sceneIds[0] ?? null,
+          sceneId: resolvedSceneId,
           shotIds,
           eventType: String(e.eventType || 'CANDIDATE_EVENT'),
           description: String(e.description || ''),
@@ -1294,7 +1500,7 @@ export class ReverseFactsAdapter {
             sourceId: `reverse:${input.itemId}:story_beats`,
             evidenceRefs: [ev],
             version: envelopeVersion,
-            scope: { level: 'event', scopeId: eventId, ...(sceneIds[0] ? { sceneId: sceneIds[0] } : {}) },
+            scope: { level: 'event', scopeId: eventId, ...(resolvedSceneId ? { sceneId: resolvedSceneId } : {}) },
             confidence: typeof e.confidence === 'number' ? e.confidence : undefined,
             updatedAt: now,
           },

@@ -1,0 +1,15 @@
+{
+  "callSeq": 2,
+  "runLabel": "run2_t3_versionA_betrayal",
+  "stage": "LOCAL_CHUNK",
+  "chunkIndex": 1,
+  "sceneIds": [
+    "SCN_02"
+  ],
+  "engine": "Gemini (gemini-3.1-flash-lite)",
+  "startedAt": "2026-12-12T08:33:26.658Z",
+  "durationMs": 42830,
+  "promptBytes": 3647,
+  "responseBytes": 2202,
+  "rawText": "{\n  \"rollingSummary\": \"沈舟在码头与许宁作最后告别。沈舟通过赠送怀表这一情感诱饵，实现了对许宁的最后精神控制与身份切割，随即将罪责抛诸脑后，独自潜逃进入雾中。\",\n  \"globalImpactDetected\": \"关键角色沈舟完成了犯罪后的逃亡动作，并完成了对替罪羊许宁的彻底背叛与心理隔离。\",\n  \"segment\": \"SCN_02\",\n  \"events\": [\n    {\n      \"eventId\": \"EV_02\",\n      \"actionDescription\": \"沈舟将怀表交给许宁，随即转身离去。\",\n      \"causality\": \"为了稳住许宁使其不对伪造账本一事起疑，并在最后时刻切断其心理防线，沈舟利用其信任进行情感欺骗。\",\n      \"consequence\": \"沈舟彻底断开与许宁的关系，消失在雾中逃亡；许宁被留在原处，处于被背叛及法律风险的临界点。\"\n    }\n  ],\n  \"dialogueSubtexts\": [\n    {\n      \"dialogueId\": \"DLG_01\",\n      \"subtext\": \"表面上是告诫，实则是切断一切关联的冷酷指令。沈舟利用许宁的信任将其作为完全的牺牲品，意图通过‘遗忘’消除自己可能被供出的隐患。\"\n    }\n  ],\n  \"knowledgeStates\": {\n    \"沈舟\": {\n      \"truthState\": \"完全知悉罪行真相及自己的潜逃计划，将许宁视为用完即弃的棋子。\",\n      \"maskingStatus\": \"对许宁保持高度伪装，维持温情导师形象。\"\n    },\n    \"许宁\": {\n      \"truthState\": \"处于完全蒙蔽状态，未知晓伪造账本的罪名已移交自身，亦不知沈舟的背叛。\",\n      \"maskingStatus\": \"无伪装，处于对上级的全心信任与茫然中。\"\n    }\n  },\n  \"emotionTriggers\": [\n    {\n      \"trigger\": \"怀表赠予\",\n      \"role\": \"沈舟的心理操纵手段，利用许宁的信任感增加遗忘指令的效力。\"\n    },\n    {\n      \"trigger\": \"雾气笼罩的背景\",\n      \"role\": \"象征沈舟行为的阴暗本质与许宁未来的迷茫前途。\"\n    }\n  ],\n  \"localUnknowns\": [\n    \"许宁收到怀表后的具体情感反应及心理变化。\",\n    \"许宁在沈舟离开后是否会立即查看账本或产生怀疑。\"\n  ],\n  \"localAmbiguities\": [\n    \"怀表是否藏有暗示性的线索，还是单纯的伪善道具。\"\n  ]\n}"
+}

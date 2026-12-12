@@ -272,40 +272,377 @@ function resolveGeminiTextModel(cfg: AiChannelConfig): string {
   return candidate;
 }
 
+export type GeminiErrorCategory =
+  | 'RATE_LIMITED'
+  | 'SERVICE_UNAVAILABLE'
+  | 'SERVER_ERROR'
+  | 'GATEWAY_TIMEOUT'
+  | 'DEADLINE_EXCEEDED'
+  | 'NETWORK_ERROR'
+  | 'AUTH_ERROR'
+  | 'QUOTA_EXCEEDED'
+  | 'UNKNOWN_ERROR';
+
+export interface GeminiFallbackAttempt {
+  model: string;
+  attempt: number;
+  durationMs: number;
+  errorCategory: GeminiErrorCategory;
+  statusCode?: number;
+  message?: string;
+}
+
+export interface GeminiFallbackTrace {
+  primaryModel: string;
+  usedModel: string;
+  degraded: boolean;
+  attempts: GeminiFallbackAttempt[];
+  succeeded?: boolean;
+  totalDurationMs?: number;
+}
+
+export interface StudioTextAIResult {
+  text: string;
+  engine: string;
+  fallbackTrace?: GeminiFallbackTrace;
+}
+
+export interface GeminiErrorWithFallbackTrace extends Error {
+  fallbackTrace?: GeminiFallbackTrace;
+}
+
+export type GeminiGenerateContentTransport = (params: {
+  geminiKey: string;
+  model: string;
+  contents: unknown;
+  config: Record<string, unknown>;
+}) => Promise<{ text?: string }>;
+
+let geminiGenerateContentTransportOverride: GeminiGenerateContentTransport | null = null;
+
+/**
+ * 仅供离线测试注入底层 Gemini generateContent 桩，生产环境恒为 null（走真实 GoogleGenAI SDK）。
+ */
+export function setGeminiGenerateContentTransportForTest(
+  transport: GeminiGenerateContentTransport | null,
+): void {
+  geminiGenerateContentTransportOverride = transport;
+}
+
+export function getFallbackTraceFromError(err: unknown): GeminiFallbackTrace | undefined {
+  if (!err || typeof err !== 'object') return undefined;
+  const trace = (err as { fallbackTrace?: unknown }).fallbackTrace;
+  if (!trace || typeof trace !== 'object') return undefined;
+  const rec = trace as Partial<GeminiFallbackTrace>;
+  if (typeof rec.primaryModel !== 'string' || !Array.isArray(rec.attempts)) return undefined;
+  return trace as GeminiFallbackTrace;
+}
+
+function attachFallbackTraceToError(err: unknown, trace: GeminiFallbackTrace): void {
+  if (!err || typeof err !== 'object') return;
+  try {
+    (err as GeminiErrorWithFallbackTrace).fallbackTrace = trace;
+  } catch {
+    // 忽略不可扩展或冻结对象，保持原有异常处理行为不变
+  }
+}
+
+function escapeRegExpLiteral(str: string): string {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}
+
+/**
+ * 将底层异常信息清洗为安全错误摘要：
+ * - 严禁返回 API Key、Authorization Header、完整请求头、完整请求正文、用户隐私数据及含凭证的 URL 参数。
+ */
+export function sanitizeGeminiErrorMessage(raw: string, secretsToMask: string[] = []): string {
+  let text = String(raw || '');
+  if (!text) return '';
+
+  // 1) 显式运行时密钥精确替换
+  const dynamicSecrets = [
+    ...secretsToMask,
+    process.env.GEMINI_API_KEY?.trim() || '',
+    process.env.GOOGLE_API_KEY?.trim() || '',
+  ].filter((s) => s && s.length >= 6);
+  for (const secret of dynamicSecrets) {
+    text = text.replace(new RegExp(escapeRegExpLiteral(secret), 'g'), '[REDACTED_API_KEY]');
+  }
+
+  // 2) 剥离完整请求头块与完整请求正文块（避免误泄露 prompt/payload/headers）
+  text = text.replace(
+    /["']?(?:request[_-\s]?)?headers["']?\s*[:=]\s*\{[\s\S]*?\}/gi,
+    'headers=[REDACTED_HEADERS]',
+  );
+  text = text.replace(
+    /["']?\b(?:request[_-]?)?(?:body|payload|contents|messages|systemInstruction|prompt)\b["']?\s*[:=]\s*(?:\{[\s\S]*|\[[\s\S]*|"[^"]*"|'[^']*')/gi,
+    '[REDACTED_REQUEST_BODY]',
+  );
+
+  // 3) 脱敏 URL 中的 userinfo 与含凭证的查询参数
+  text = text.replace(/(https?:\/\/)([^/\s:@]+):([^/\s@]+)@/gi, '$1[REDACTED]@');
+  text = text.replace(
+    /([?&](?:key|api_?key|token|access_?token|refresh_?token|id_?token|auth|authorization|signature|sig|secret|password|pwd|session|client_?secret|x-goog-api-key|x-api-key)=)[^&\s"'<>)}\]]+/gi,
+    '$1[REDACTED]',
+  );
+
+  // 4) 脱敏 Authorization / Bearer / Basic / Cookie / API Key 键值
+  text = text.replace(
+    /\bauthorization\s*[:=]\s*["']?(?:bearer|basic|token)\s+[^\s"',;}\])]+["']?/gi,
+    'Authorization: [REDACTED]',
+  );
+  text = text.replace(/\bBearer\s+[A-Za-z0-9._~+/-]{8,}=*/gi, 'Bearer [REDACTED]');
+  text = text.replace(/\bBasic\s+[A-Za-z0-9+/=]{8,}/gi, 'Basic [REDACTED]');
+  text = text.replace(
+    /\b(?:x-goog-api-key|x-api-key|api[_-]?key|access[_-]?token|refresh[_-]?token|id[_-]?token|client[_-]?secret|session[_-]?token|set-cookie|cookie)\s*[:=]\s*["']?[^\s"',;}\])]+["']?/gi,
+    '[REDACTED_CREDENTIAL]',
+  );
+  text = text.replace(/\bAIza[0-9A-Za-z_-]{16,}\b/g, '[REDACTED_API_KEY]');
+  text = text.replace(/\bsk-(?:proj-)?[0-9A-Za-z_-]{16,}\b/g, '[REDACTED_API_KEY]');
+
+  // 5) 脱敏常见用户隐私数据（邮箱、手机号、身份证号）
+  text = text.replace(/\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b/g, '[REDACTED_EMAIL]');
+  text = text.replace(/(?<!\d)[1-9]\d{5}(?:19|20)\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])\d{3}[\dXx](?!\d)/g, '[REDACTED_ID]');
+  text = text.replace(/(?<!\d)1[3-9]\d{9}(?!\d)/g, '[REDACTED_PHONE]');
+  text = text.replace(/(?:\+\d{1,3}[-.\s]?)\(?\d{2,4}\)?[-.\s]\d{3,4}[-.\s]\d{4}\b/g, '[REDACTED_PHONE]');
+
+  // 6) 折叠空白并限制摘要长度
+  text = text.replace(/\s+/g, ' ').trim();
+  const MAX_SUMMARY_LEN = 220;
+  if (text.length > MAX_SUMMARY_LEN) {
+    text = `${text.slice(0, MAX_SUMMARY_LEN - 1)}…`;
+  }
+  return text;
+}
+
+function asValidHttpStatus(val: unknown): number | undefined {
+  if (typeof val === 'number' && Number.isInteger(val) && val >= 100 && val <= 599) {
+    return val;
+  }
+  return undefined;
+}
+
+function extractHttpStatusCode(err: unknown): number | undefined {
+  if (err && typeof err === 'object') {
+    const e = err as Record<string, unknown>;
+    const direct =
+      asValidHttpStatus(e.status) ??
+      asValidHttpStatus(e.statusCode) ??
+      asValidHttpStatus((e.response as Record<string, unknown> | undefined)?.status) ??
+      asValidHttpStatus((e.response as Record<string, unknown> | undefined)?.statusCode) ??
+      asValidHttpStatus((e.error as Record<string, unknown> | undefined)?.code) ??
+      asValidHttpStatus((e.cause as Record<string, unknown> | undefined)?.status) ??
+      asValidHttpStatus((e.cause as Record<string, unknown> | undefined)?.statusCode);
+    if (direct !== undefined) return direct;
+  }
+
+  // 仅从明确的 HTTP/API 状态码语法中提取，禁止把普通数字误认为 HTTP 状态码
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const patterns = [
+    /\bgot\s+status:\s*(4\d\d|5\d\d)\b/i,
+    /\bHTTP\s*(?:status\s*)?(4\d\d|5\d\d)\b/i,
+    /\bstatus(?:\s*code)?\s*[:=]\s*(4\d\d|5\d\d)\b/i,
+    /"code"\s*:\s*(4\d\d|5\d\d)\b/,
+    /\[(4\d\d|5\d\d)\s+[A-Za-z]/,
+    /\b(401|403|408|429|500|502|503|504)\s+(?:Unauthorized|Forbidden|Request\s+Timeout|Too\s+Many\s+Requests|Internal\s+Server\s+Error|Bad\s+Gateway|Service\s+Unavailable|Gateway\s+Timeout)\b/i,
+  ];
+  for (const re of patterns) {
+    const m = msg.match(re);
+    if (m) {
+      const code = Number(m[1]);
+      if (Number.isInteger(code) && code >= 400 && code <= 599) return code;
+    }
+  }
+  return undefined;
+}
+
+function extractApiStatusString(err: unknown): string {
+  if (err && typeof err === 'object') {
+    const e = err as Record<string, unknown>;
+    const nested = (e.error as Record<string, unknown> | undefined)?.status;
+    if (typeof nested === 'string' && nested.trim()) return nested.trim().toUpperCase();
+    if (typeof e.status === 'string' && e.status.trim()) return e.status.trim().toUpperCase();
+  }
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const m = msg.match(/"status"\s*:\s*"([A-Z_]+)"/);
+  return m ? m[1] : '';
+}
+
+function extractNodeErrorCode(err: unknown): string {
+  if (!err || typeof err !== 'object') return '';
+  const e = err as Record<string, unknown>;
+  if (typeof e.code === 'string' && e.code.trim()) return e.code.trim().toUpperCase();
+  const cause = e.cause as Record<string, unknown> | undefined;
+  if (cause && typeof cause.code === 'string' && cause.code.trim()) {
+    return cause.code.trim().toUpperCase();
+  }
+  return '';
+}
+
+const EXPLICIT_QUOTA_RE =
+  /QUOTA_EXCEEDED|quota\s+exceeded|exceeded\s+(?:your\s+)?(?:current\s+)?quota|insufficient[_\s]+quota|daily\s+limit\s+exceeded|billing\s+(?:not\s+enabled|disabled|limit)|GenerateRequestsPerDay|free_tier_requests|配额耗尽|配额不足/i;
+
+const EXPLICIT_AUTH_RE =
+  /\b(UNAUTHENTICATED|PERMISSION_DENIED|API_KEY_INVALID|INVALID_API_KEY)\b|API\s+key\s+not\s+valid|invalid\s+api\s+key|authentication\s+failed|invalid\s+credentials|unauthorized|forbidden|认证失败|权限不足/i;
+
+const NETWORK_CODES = new Set([
+  'ECONNREFUSED',
+  'ECONNRESET',
+  'ENOTFOUND',
+  'EAI_AGAIN',
+  'EHOSTUNREACH',
+  'ENETUNREACH',
+  'EPIPE',
+  'ECONNABORTED',
+  'ERR_SOCKET_CLOSED',
+  'UND_ERR_SOCKET',
+]);
+
+const TIMEOUT_CODES = new Set([
+  'ETIMEDOUT',
+  'ESOCKETTIMEDOUT',
+  'UND_ERR_CONNECT_TIMEOUT',
+  'UND_ERR_HEADERS_TIMEOUT',
+  'UND_ERR_BODY_TIMEOUT',
+]);
+
+/**
+ * 严格基于真实错误对象分类底层失败原因（禁止依据耗时猜测，缺少状态码时不伪造 HTTP 码）。
+ */
+export function classifyGeminiError(err: unknown): {
+  errorCategory: GeminiErrorCategory;
+  statusCode?: number;
+} {
+  const errName = err instanceof Error ? err.name : '';
+  const msg = err instanceof Error ? err.message : String(err || '');
+  const statusCode = extractHttpStatusCode(err);
+  const apiStatus = extractApiStatusString(err);
+  const nodeCode = extractNodeErrorCode(err);
+
+  // 0) 模型响应解析错误 / 空响应不得伪装为 HTTP 错误
+  if (
+    statusCode === undefined &&
+    (err instanceof SyntaxError || errName === 'SyntaxError' || /Gemini 模型 \(.+\) 返回空响应/.test(msg))
+  ) {
+    return { errorCategory: 'UNKNOWN_ERROR' };
+  }
+
+  // 1) 认证与权限错误（401/403 或明确认证/权限错误信号，绝不伪装为限流）
+  if (
+    statusCode === 401 ||
+    statusCode === 403 ||
+    apiStatus === 'UNAUTHENTICATED' ||
+    apiStatus === 'PERMISSION_DENIED' ||
+    EXPLICIT_AUTH_RE.test(msg)
+  ) {
+    return { errorCategory: 'AUTH_ERROR', ...(statusCode !== undefined ? { statusCode } : {}) };
+  }
+
+  // 2) 明确配额耗尽 vs HTTP 429 限流（429 不自动等价于配额耗尽）
+  if (EXPLICIT_QUOTA_RE.test(msg) || apiStatus === 'QUOTA_EXCEEDED') {
+    return { errorCategory: 'QUOTA_EXCEEDED', ...(statusCode !== undefined ? { statusCode } : {}) };
+  }
+  if (statusCode === 429) {
+    return { errorCategory: 'RATE_LIMITED', statusCode: 429 };
+  }
+
+  // 3) 明确的 HTTP 5xx 状态码（504 必须在泛超时规则之前识别，避免误归类为 DEADLINE_EXCEEDED）
+  if (statusCode === 504) {
+    return { errorCategory: 'GATEWAY_TIMEOUT', statusCode: 504 };
+  }
+  if (statusCode === 503) {
+    return { errorCategory: 'SERVICE_UNAVAILABLE', statusCode: 503 };
+  }
+  if (statusCode === 500) {
+    return { errorCategory: 'SERVER_ERROR', statusCode: 500 };
+  }
+
+  // 4) 请求超时（明确超时信号，不按耗时猜测）
+  if (
+    statusCode === 408 ||
+    apiStatus === 'DEADLINE_EXCEEDED' ||
+    TIMEOUT_CODES.has(nodeCode) ||
+    errName === 'TimeoutError' ||
+    errName === 'AbortError' ||
+    /\b(GEMINI_CALL_TIMEOUT|DEADLINE_EXCEEDED)\b|\b(?:request\s+)?timed?\s*out\b|请求超时/i.test(msg)
+  ) {
+    return { errorCategory: 'DEADLINE_EXCEEDED', ...(statusCode !== undefined ? { statusCode } : {}) };
+  }
+
+  // 5) 明确的 gRPC UNAVAILABLE（不伪造 503 状态码）
+  if (apiStatus === 'UNAVAILABLE' || /\bUNAVAILABLE\b|service\s+unavailable/i.test(msg)) {
+    return { errorCategory: 'SERVICE_UNAVAILABLE', ...(statusCode !== undefined ? { statusCode } : {}) };
+  }
+
+  // 6) 网络连接错误
+  if (
+    NETWORK_CODES.has(nodeCode) ||
+    (statusCode === undefined &&
+      /\b(ECONNREFUSED|ECONNRESET|ENOTFOUND|EAI_AGAIN|EHOSTUNREACH|ENETUNREACH|EPIPE|ECONNABORTED|fetch failed|socket hang up|network error|getaddrinfo)\b/i.test(
+        msg,
+      ))
+  ) {
+    return { errorCategory: 'NETWORK_ERROR' };
+  }
+
+  // 7) 其余无法可靠归类或缺少 HTTP 状态码的异常一律保持 UNKNOWN_ERROR
+  return { errorCategory: 'UNKNOWN_ERROR', ...(statusCode !== undefined ? { statusCode } : {}) };
+}
+
 function isTransientGeminiError(err: unknown): boolean {
+  const status = extractHttpStatusCode(err);
+  if (status === 503 || status === 429 || status === 500 || status === 504) {
+    return true;
+  }
   const msg = err instanceof Error ? err.message : String(err || '');
   return /\b(503|429|500|504)\b|UNAVAILABLE|RESOURCE_EXHAUSTED|DEADLINE_EXCEEDED|GEMINI_CALL_TIMEOUT|high demand|overloaded|try again later|timed out/i.test(msg);
 }
 
-async function generateGeminiContentWithResilience(params: {
+export async function generateGeminiContentWithResilience(params: {
   geminiKey: string;
   primaryModel: string;
   contents: unknown;
   config: Record<string, unknown>;
   perCallTimeoutMs?: number;
-}): Promise<{ text: string; usedModel: string }> {
-  const ai = new GoogleGenAI({
-    apiKey: params.geminiKey,
-    httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
-  });
+}): Promise<{ text: string; usedModel: string; fallbackTrace: GeminiFallbackTrace }> {
+  const transport = geminiGenerateContentTransportOverride;
+  const ai = transport
+    ? null
+    : new GoogleGenAI({
+        apiKey: params.geminiKey,
+        httpOptions: { headers: { 'User-Agent': 'aistudio-build' } },
+      });
   const candidates = Array.from(
     new Set([params.primaryModel, 'gemini-4-hydrogen', 'gemini-3.1-flash-lite'].filter(Boolean)),
   );
+  const primaryModel = candidates[0] || params.primaryModel;
   const timeoutMs = params.perCallTimeoutMs ?? 40_000;
+  const overallStartedAt = Date.now();
   let lastErr: unknown;
   const errSummary: string[] = [];
+  const attempts: GeminiFallbackAttempt[] = [];
+
   for (let i = 0; i < candidates.length; i++) {
     const model = candidates[i];
     const maxAttempts = i === candidates.length - 1 ? 2 : 1;
     for (let attempt = 0; attempt < maxAttempts; attempt++) {
       let timer: ReturnType<typeof setTimeout> | undefined;
+      const attemptStartedAt = Date.now();
       try {
+        const generatePromise = transport
+          ? transport({
+              geminiKey: params.geminiKey,
+              model,
+              contents: params.contents,
+              config: params.config,
+            })
+          : ai!.models.generateContent({
+              model,
+              contents: params.contents as never,
+              config: params.config as never,
+            });
         const resp = await Promise.race([
-          ai.models.generateContent({
-            model,
-            contents: params.contents as never,
-            config: params.config as never,
-          }),
+          generatePromise,
           new Promise<never>((_, reject) => {
             timer = setTimeout(
               () => reject(new Error(`GEMINI_CALL_TIMEOUT (${model} 超过 ${Math.round(timeoutMs / 1000)}s 未响应)`)),
@@ -315,12 +652,40 @@ async function generateGeminiContentWithResilience(params: {
         ]);
         const raw = (resp.text || '').trim();
         if (!raw) throw new Error(`Gemini 模型 (${model}) 返回空响应`);
-        return { text: raw, usedModel: model };
+        const fallbackTrace: GeminiFallbackTrace = {
+          primaryModel,
+          usedModel: model,
+          degraded: model !== primaryModel,
+          attempts,
+          succeeded: true,
+          totalDurationMs: Date.now() - overallStartedAt,
+        };
+        return { text: raw, usedModel: model, fallbackTrace };
       } catch (err) {
         lastErr = err;
-        const msg = err instanceof Error ? err.message : String(err || '');
-        errSummary.push(`${model}#${attempt + 1}: ${msg.slice(0, 180)}`);
+        const durationMs = Date.now() - attemptStartedAt;
+        const rawMsg = err instanceof Error ? err.message : String(err || '');
+        const safeMsg = sanitizeGeminiErrorMessage(rawMsg, [params.geminiKey]);
+        const { errorCategory, statusCode } = classifyGeminiError(err);
+        attempts.push({
+          model,
+          attempt: attempt + 1,
+          durationMs,
+          errorCategory,
+          ...(statusCode !== undefined ? { statusCode } : {}),
+          ...(safeMsg ? { message: safeMsg } : {}),
+        });
+        errSummary.push(`${model}#${attempt + 1}: ${safeMsg.slice(0, 180)}`);
         if (!isTransientGeminiError(err)) {
+          const failedTrace: GeminiFallbackTrace = {
+            primaryModel,
+            usedModel: '',
+            degraded: attempts.some((a) => a.model !== primaryModel),
+            attempts,
+            succeeded: false,
+            totalDurationMs: Date.now() - overallStartedAt,
+          };
+          attachFallbackTraceToError(err, failedTrace);
           throw err;
         }
         if (attempt + 1 < maxAttempts) {
@@ -331,14 +696,29 @@ async function generateGeminiContentWithResilience(params: {
       }
     }
   }
+  const failedTrace: GeminiFallbackTrace = {
+    primaryModel,
+    usedModel: '',
+    degraded: attempts.some((a) => a.model !== primaryModel),
+    attempts,
+    succeeded: false,
+    totalDurationMs: Date.now() - overallStartedAt,
+  };
   const lastMsg = lastErr instanceof Error ? lastErr.message : String(lastErr || '');
-  if (/\b429\b|RESOURCE_EXHAUSTED/i.test(lastMsg)) {
-    throw new Error(`Gemini 文本模型触发限流/配额耗尽（429）：${errSummary.join(' | ')}`);
+  if (/\b429\b|RESOURCE_EXHAUSTED/i.test(lastMsg) || extractHttpStatusCode(lastErr) === 429) {
+    const finalErr = new Error(`Gemini 文本模型触发限流/配额耗尽（429）：${errSummary.join(' | ')}`);
+    attachFallbackTraceToError(finalErr, failedTrace);
+    throw finalErr;
   }
   if (isTransientGeminiError(lastErr)) {
-    throw new Error(`Gemini AI 模型暂时高峰拥堵（503/超时），请稍候重试：${errSummary.join(' | ')}`);
+    const finalErr = new Error(`Gemini AI 模型暂时高峰拥堵（503/超时），请稍候重试：${errSummary.join(' | ')}`);
+    attachFallbackTraceToError(finalErr, failedTrace);
+    throw finalErr;
   }
-  throw lastErr instanceof Error ? lastErr : new Error(`Gemini 模型调用失败：${errSummary.join(' | ')}`);
+  const finalErr =
+    lastErr instanceof Error ? lastErr : new Error(`Gemini 模型调用失败：${errSummary.join(' | ')}`);
+  attachFallbackTraceToError(finalErr, failedTrace);
+  throw finalErr;
 }
 
 /**
@@ -464,7 +844,7 @@ export async function callStudioTextAI(params: {
   prompt: string;
   jsonMode?: boolean;
   geminiSchema?: Record<string, unknown>;
-}): Promise<{ text: string; engine: string }> {
+}): Promise<StudioTextAIResult> {
   const cfg = loadAiChannelConfig(params.activeRoot);
   const geminiKey = (cfg.provider === 'gemini' && cfg.apiKey) || process.env.GEMINI_API_KEY?.trim() || '';
 
@@ -495,7 +875,7 @@ export async function callStudioTextAI(params: {
     throw new Error('未配置可用的 AI 通道：请在右上角「更多 › AI 调试通道」启用本地调试网关（127.0.0.1:18765）或配置 Gemini Key。');
   }
   const model = resolveGeminiTextModel(cfg);
-  const { text: raw, usedModel } = await generateGeminiContentWithResilience({
+  const { text: raw, usedModel, fallbackTrace } = await generateGeminiContentWithResilience({
     geminiKey,
     primaryModel: model,
     contents: params.prompt,
@@ -508,6 +888,7 @@ export async function callStudioTextAI(params: {
   return {
     text: params.jsonMode ? cleanModelJsonOutput(raw) : raw,
     engine: `Gemini (${usedModel})`,
+    fallbackTrace,
   };
 }
 
