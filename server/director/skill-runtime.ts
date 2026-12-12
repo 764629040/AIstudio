@@ -142,6 +142,14 @@ export interface InvokeOptions {
   task: DirectorTask;
   upstream: Record<string, unknown>;
   audit?: SkillAuditSink;
+  /** 调度器传入的选技理由，直调时可缺省。 */
+  selectionReason?: string;
+  /** 调度器分配的 1-indexed 步骤序号。 */
+  stepSeq?: number;
+  /** 若由重规划引入，透传触发重规划的原步骤序号。 */
+  replannedFrom?: number;
+  /** 当由 Dispatcher 统一写审计时设为 true，避免重复落盘并确保字段完整。 */
+  deferAuditToDispatcher?: boolean;
 }
 
 /**
@@ -154,50 +162,37 @@ export async function invokeSkill(
   opts: InvokeOptions,
 ): Promise<SkillResult> {
   const startedAt = ISO();
-  const { task, upstream, audit } = opts;
+  const { task, upstream, audit, deferAuditToDispatcher } = opts;
+  const writeAudit = (skillId: string, version: string, fallbackReason: string, r: SkillResult): void => {
+    if (deferAuditToDispatcher || !audit) return;
+    audit.recordStep({
+      taskId: task.taskId,
+      itemId: task.itemId,
+      stepSeq: opts.stepSeq ?? 0,
+      skillId,
+      version,
+      selectionReason: opts.selectionReason || fallbackReason,
+      inputSummary: summarizeInputs(ctxInputs),
+      result: r,
+      ...(opts.replannedFrom !== undefined ? { replannedFrom: opts.replannedFrom } : {}),
+    });
+  };
 
   if (!manifest) {
     const r = baseResult(undefined, 'NOT_FOUND', '注册表中不存在该技能', startedAt);
-    audit?.recordStep({
-      taskId: task.taskId,
-      itemId: task.itemId,
-      stepSeq: 0,
-      skillId: '<unknown>',
-      version: '0.0.0',
-      selectionReason: '调度器引用了不存在的技能',
-      inputSummary: summarizeInputs(ctxInputs),
-      result: r,
-    });
+    writeAudit('<unknown>', '0.0.0', '调度器引用了不存在的技能', r);
     return r;
   }
 
   if (manifest.status === 'disabled') {
     const r = failResult(manifest, '技能已停用，禁止调度', 'SKILL_DISABLED', 1);
-    audit?.recordStep({
-      taskId: task.taskId,
-      itemId: task.itemId,
-      stepSeq: 0,
-      skillId: manifest.skillId,
-      version: manifest.version,
-      selectionReason: '命中停用清单',
-      inputSummary: summarizeInputs(ctxInputs),
-      result: r,
-    });
+    writeAudit(manifest.skillId, manifest.version, '命中停用清单', r);
     return r;
   }
 
   if (!manifest.handler) {
     const r = baseResult(manifest, 'NOT_IMPLEMENTED', '该技能为只读资料/方法论，尚无进程内执行处理器', startedAt);
-    audit?.recordStep({
-      taskId: task.taskId,
-      itemId: task.itemId,
-      stepSeq: 0,
-      skillId: manifest.skillId,
-      version: manifest.version,
-      selectionReason: '仅资料，不可执行',
-      inputSummary: summarizeInputs(ctxInputs),
-      result: r,
-    });
+    writeAudit(manifest.skillId, manifest.version, '仅资料，不可执行', r);
     return r;
   }
 
@@ -208,16 +203,7 @@ export async function invokeSkill(
     .map(([k]) => k);
   if (missing.length > 0) {
     const r = failResult(manifest, `缺少必填输入：${missing.join(', ')}`, 'INPUT_MISSING', 1);
-    audit?.recordStep({
-      taskId: task.taskId,
-      itemId: task.itemId,
-      stepSeq: 0,
-      skillId: manifest.skillId,
-      version: manifest.version,
-      selectionReason: '输入校验未通过',
-      inputSummary: summarizeInputs(ctxInputs),
-      result: r,
-    });
+    writeAudit(manifest.skillId, manifest.version, '输入校验未通过', r);
     return r;
   }
 
@@ -235,31 +221,13 @@ export async function invokeSkill(
     const raw = await manifest.handler(ctx);
     const result = normalizeResult(manifest, raw);
     result.durationMs = Date.now() - t0;
-    audit?.recordStep({
-      taskId: task.taskId,
-      itemId: task.itemId,
-      stepSeq: 0,
-      skillId: manifest.skillId,
-      version: manifest.version,
-      selectionReason: '',
-      inputSummary: summarizeInputs(ctxInputs),
-      result,
-    });
+    writeAudit(manifest.skillId, manifest.version, '直接调用技能', result);
     return result;
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     const r = failResult(manifest, message, 'HANDLER_EXCEPTION', 1);
     r.durationMs = Date.now() - t0;
-    audit?.recordStep({
-      taskId: task.taskId,
-      itemId: task.itemId,
-      stepSeq: 0,
-      skillId: manifest.skillId,
-      version: manifest.version,
-      selectionReason: '处理器抛异常',
-      inputSummary: summarizeInputs(ctxInputs),
-      result: r,
-    });
+    writeAudit(manifest.skillId, manifest.version, '处理器抛异常', r);
     return r;
   }
 }

@@ -89,6 +89,14 @@ export interface SkillManifest {
     onFailure: 'BLOCKED' | 'FAILED' | 'NEEDS_REVIEW';
     onInsufficientEvidence: 'INSUFFICIENT_EVIDENCE';
     onNeedsReview: 'NEEDS_REVIEW';
+    /** 允许的有限重试次数（不含首次；Dispatcher 会限制硬上限 <= 2）。 */
+    maxRetries?: number;
+    /** 失败或证据不足时的降级替代技能 ID。 */
+    fallbackSkillId?: string;
+    /** 允许触发降级替代的状态（默认 ['FAILED', 'INSUFFICIENT_EVIDENCE']）。 */
+    fallbackOn?: Array<'FAILED' | 'INSUFFICIENT_EVIDENCE'>;
+    /** 允许失败/缺证据时仅跳过当前步骤而不终止整条无关任务。 */
+    allowSkipOnFailure?: boolean;
   };
   /** 是否启用（与 status 双保险，默认 true）。 */
   enabled?: boolean;
@@ -108,7 +116,9 @@ export type SkillOutcomeStatus =
   | 'SUCCEEDED' // 执行成功
   | 'FAILED' // 执行失败（异常/校验不通过/通道错误）
   | 'NEEDS_REVIEW' // 结果需要人工确认
-  | 'INSUFFICIENT_EVIDENCE'; // 证据不足，不得作为下游结论依据
+  | 'INSUFFICIENT_EVIDENCE' // 证据不足，不得作为下游结论依据
+  | 'SKIPPED' // 规划或重规划阶段明确跳过（如 FRESH 缓存命中或非阻断跳过）
+  | 'BLOCKED'; // 前置证据缺失或上游阻塞，未执行且不得伪造成功
 
 export interface SkillError {
   message: string;
@@ -146,10 +156,37 @@ export interface SkillResult {
   durationMs: number;
 }
 
+/** 规划阶段因 FRESH 缓存或证据/条件不满足被跳过或阻塞的技能记录。 */
+export interface SkippedPlanStep {
+  skillId: string;
+  status: 'SKIPPED' | 'BLOCKED';
+  reason: string;
+  missingEvidence?: string[];
+  unmetConditions?: string[];
+  artifactStatus?: 'FRESH' | 'STALE' | 'MISSING';
+}
+
+/** 动态重规划审计记录。 */
+export interface ReplanRecord {
+  replanSeq: number;
+  triggeredByStepSeq: number;
+  triggeredBySkillId: string;
+  triggerStatus: SkillOutcomeStatus;
+  reason: string;
+  action: 'RETRY' | 'REPLACE_FALLBACK' | 'SKIP_DOWNSTREAM' | 'BLOCK_FOR_REVIEW' | 'ADD_STEPS' | 'TERMINATE';
+  originalPlanSkillIds: string[];
+  newPlanSkillIds: string[];
+  addedSkillIds: string[];
+  replacedSkillIds: Array<{ from: string; to: string }>;
+  skippedSkillIds: string[];
+  at: string;
+}
+
 /** 审计写入通道接口。 */
 export interface SkillAuditSink {
   recordStep(entry: AuditStepRecord): void;
   recordTaskMeta(meta: TaskMeta): void;
+  recordReplan?(entry: ReplanRecord): void;
 }
 
 export interface TaskMeta {
@@ -161,6 +198,14 @@ export interface TaskMeta {
   startedAt: string;
   finishedAt?: string;
   finalStatus?: 'COMPLETED' | 'BLOCKED' | 'FAILED' | 'REVIEW_REQUIRED';
+  /** 初始执行计划的决策依据（Kernel 规划原因）。 */
+  planRationale?: string;
+  /** 初始执行计划包含的技能序列。 */
+  initialPlanSkillIds?: string[];
+  /** 规划阶段即被跳过或阻塞的技能明细。 */
+  skippedSteps?: SkippedPlanStep[];
+  /** 任务结束时累计重规划次数。 */
+  replanCount?: number;
 }
 
 export interface AuditStepRecord {
@@ -181,11 +226,23 @@ export interface PlanStep {
   skillId: string;
   reason: string;
   dependsOn: string[];
+  /** 软依赖（已选中时先执行，但不阻塞下游）。 */
+  consumes?: string[];
+  /** 规划器为本步骤注入的局部输入覆写（例如受影响的场景子集）。 */
+  stepInputs?: Record<string, unknown>;
+  /** 若由重规划引入，记录触发重规划的步骤序号（1-indexed）。 */
+  replannedFrom?: number;
+  /** 若为降级替代步骤，记录被替代的原技能 ID。 */
+  replacesSkillId?: string;
 }
 
 export interface DirectorPlan {
   rationale: string;
   steps: PlanStep[];
+  /** 规划阶段跳过/阻塞的技能明细，用于审计与解释。 */
+  skippedSteps?: SkippedPlanStep[];
+  /** 规划目标摘要。 */
+  goalSummary?: string;
 }
 
 export interface DirectorTask {

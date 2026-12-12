@@ -21,9 +21,48 @@ import { resolveReverseLabRootDir } from '../reverse-storage.ts';
 import {
   runDirectorTask,
   type DirectorRunOutput,
+  type DispatcherStepState,
+  type ReplanDecision,
   type RunOptions as DispatchRunOptions,
 } from './dispatcher.ts';
-import type { DirectorTask } from './skill-types.ts';
+import { buildRegistry, type SkillRegistry } from './skill-registry.ts';
+import {
+  createKernelReplanner,
+  planGoal,
+  resolveGoalCapabilities,
+  type ArtifactStateEntry,
+  type DirectorGoalSpec,
+  type DirectorGoalType,
+  type DirectorInputType,
+  type GoalPlanOutput,
+} from './kernel-planner.ts';
+import {
+  ProjectIdentityError,
+  ProjectIdentityResolver,
+  assertSafeDisplayName,
+  type ResolvedWorkIdentity,
+  type ResolveWorkOptions,
+} from './project-identity.ts';
+import {
+  diffEnvelopeScopes,
+  loadLatestFactsEnvelope,
+  persistFactsEnvelope,
+  type UnifiedStoryFactsEnvelope,
+} from './facts-envelope.ts';
+import {
+  ProjectFactsAdapter,
+  ReverseFactsAdapter,
+  mergeScriptAndReverseEnvelopes,
+  type ProjectScriptInput,
+  type ReverseArtifactsInput,
+} from './facts-adapters.ts';
+import {
+  UserConfirmationLedger,
+  evaluateAmbiguitiesForGoal,
+  type AmbiguityGateResult,
+  type IncomingAnalysisFact,
+} from './user-confirmation-ledger.ts';
+import type { DirectorPlan, DirectorTask, ReplanRecord, SkippedPlanStep } from './skill-types.ts';
 import {
   E1B_BUDGET_BYTES,
   buildChunkPlan,
@@ -50,15 +89,24 @@ export const WORK_MODEL_FORMAT = 'work-model.kernel@1' as const;
 export type WorkMode = 'guided' | 'workbench' | 'reverse';
 
 export type WorkSubject =
-  | { kind: 'reverseItem'; id: string }
-  | { kind: 'project'; name: string };
+  | { kind: 'reverseItem'; id: string; projectDisplayName?: string; workDisplayName?: string }
+  | {
+      kind: 'project';
+      name: string;
+      workName?: string;
+      projectId?: string;
+      workId?: string;
+      runId?: string;
+    };
 
 export interface WorkContext {
   mode: WorkMode;
   activeRoot: string;
   subject: WorkSubject;
-  /** 审计与落盘归属键：reverseItem → 作品 id；project → 项目名。 */
+  /** 审计与落盘归属键：reverseItem → 作品 id；ASCII 兼容项目 → 项目名；中文/V2 身份项目 → 稳定 ASCII workId。 */
   auditKey: string;
+  /** V2 阶段 A2：解析后的稳定项目/作品/批次身份（支持中文名与重命名不变）。 */
+  identity?: ResolvedWorkIdentity;
   objective?: string;
   roleHint?: string;
   params?: Record<string, unknown>;
@@ -92,6 +140,8 @@ function assertSafeKey(value: string, label: string): string {
 
 /**
  * 构造上下文。`auditKey` 由 subject 推导，构造后不可改写；三个入口只能各自造自己的上下文。
+ * V2 阶段 A2：支持中文项目名/中文目录，经由 ProjectIdentityResolver 分配 ASCII 安全的稳定 projectId/workId，
+ * 绝不放松路径穿越与非法字符拦截。
  */
 export function buildWorkContext(input: {
   mode: WorkMode;
@@ -113,20 +163,92 @@ export function buildWorkContext(input: {
   if ((input.mode === 'guided' || input.mode === 'workbench') && subject.kind !== 'project') {
     throw new KernelError('INVALID_CONTEXT', `${input.mode} 入口只接受 project 项目上下文`);
   }
-  const auditKey = subject.kind === 'reverseItem' ? assertSafeKey(subject.id, '作品 id') : assertSafeKey(subject.name, '项目名');
-  return {
-    mode: input.mode,
-    activeRoot,
-    subject,
-    auditKey,
-    objective: input.objective,
-    roleHint: input.roleHint,
-    params: input.params,
-  };
+
+  if (subject.kind === 'reverseItem') {
+    const auditKey = assertSafeKey(subject.id, '作品 id');
+    return {
+      mode: input.mode,
+      activeRoot,
+      subject,
+      auditKey,
+      objective: input.objective,
+      roleHint: input.roleHint,
+      params: input.params,
+    };
+  }
+
+  // project 上下文：先做严格名称与路径安全检查（绝不放行 `..`、斜杠、控制字符）
+  let safeDisplayName: string;
+  try {
+    safeDisplayName = assertSafeDisplayName(subject.name, '项目名');
+  } catch (err) {
+    if (err instanceof ProjectIdentityError) {
+      throw new KernelError('INVALID_CONTEXT', err.message, err.detail);
+    }
+    throw err;
+  }
+
+  const isLegacyAscii =
+    /^[A-Za-z0-9_-]{1,128}$/.test(safeDisplayName) &&
+    !subject.workName &&
+    !subject.projectId &&
+    !subject.workId &&
+    !subject.runId;
+
+  if (isLegacyAscii) {
+    return {
+      mode: input.mode,
+      activeRoot,
+      subject,
+      auditKey: safeDisplayName,
+      objective: input.objective,
+      roleHint: input.roleHint,
+      params: input.params,
+    };
+  }
+
+  try {
+    const resolver = new ProjectIdentityResolver(activeRoot);
+    const identity = resolver.resolveWork({
+      projectId: subject.projectId,
+      displayName: safeDisplayName,
+      workId: subject.workId,
+      workDisplayName: subject.workName || '默认作品',
+      workKind: 'original_script',
+      runId: subject.runId,
+    });
+    return {
+      mode: input.mode,
+      activeRoot,
+      subject,
+      auditKey: identity.auditKey,
+      identity,
+      objective: input.objective,
+      roleHint: input.roleHint,
+      params: input.params,
+    };
+  } catch (err) {
+    if (err instanceof ProjectIdentityError) {
+      const code: KernelErrorCode = err.code === 'CROSS_WORK_ACCESS' ? 'CROSS_WORK_CONTEXT' : 'INVALID_CONTEXT';
+      throw new KernelError(code, err.message, err.detail);
+    }
+    throw err;
+  }
 }
 
 export function assertContext(ctx: WorkContext): void {
   if (!ctx || !ctx.activeRoot || !ctx.auditKey) throw new KernelError('INVALID_CONTEXT', '上下文不完整');
+  if (ctx.identity) {
+    if (ctx.auditKey !== ctx.identity.auditKey) {
+      throw new KernelError('CROSS_WORK_CONTEXT', '审计归属键与已解析作品身份不一致，拒绝跨作品操作', {
+        auditKey: ctx.auditKey,
+        identityAuditKey: ctx.identity.auditKey,
+        projectId: ctx.identity.projectId,
+        workId: ctx.identity.workId,
+      });
+    }
+    return;
+  }
   const derived = ctx.subject.kind === 'reverseItem' ? ctx.subject.id : ctx.subject.name;
   if (derived !== ctx.auditKey) {
     throw new KernelError('CROSS_WORK_CONTEXT', '审计归属键与作品上下文不一致，拒绝跨作品操作', {
@@ -496,5 +618,391 @@ export function readExtractLedger(ctx: WorkContext): ExtractRunLedger | null {
   assertContext(ctx);
   return readLedger(kernelArtifactDir(ctx));
 }
+
+// ---- V2 阶段 A2：项目身份、统一事实与用户确认账本辅助方法 ------------------
+
+/** 解析（或复用）上下文绑定的稳定项目/作品/批次身份。 */
+export function resolveContextIdentity(ctx: WorkContext, runId?: string): ResolvedWorkIdentity {
+  assertContext(ctx);
+  if (ctx.identity && !runId) return ctx.identity;
+  const resolver = new ProjectIdentityResolver(ctx.activeRoot);
+  if (ctx.identity && runId) {
+    return resolver.resolveWork({
+      projectId: ctx.identity.projectId,
+      workId: ctx.identity.workId,
+      runId,
+    });
+  }
+  if (ctx.subject.kind === 'reverseItem') {
+    return resolver.resolveReverseItem(ctx.subject.id, {
+      projectDisplayName: ctx.subject.projectDisplayName,
+      workDisplayName: ctx.subject.workDisplayName,
+      runId,
+    });
+  }
+  return resolver.resolveWork({
+    projectId: ctx.subject.projectId,
+    displayName: ctx.subject.name,
+    workId: ctx.subject.workId,
+    workDisplayName: ctx.subject.workName || '默认作品',
+    workKind: 'original_script',
+    runId: runId ?? ctx.subject.runId,
+  });
+}
+
+/** 获取当前上下文作品专属的用户确认账本。 */
+export function getConfirmationLedger(ctx: WorkContext): UserConfirmationLedger {
+  const identity = resolveContextIdentity(ctx);
+  return new UserConfirmationLedger(identity);
+}
+
+/** 适配原始剧本并应用当前作品的用户确认账本。 */
+export function adaptProjectFacts(
+  ctx: WorkContext,
+  input: Omit<ProjectScriptInput, 'identity'>,
+): { identity: ResolvedWorkIdentity; envelope: UnifiedStoryFactsEnvelope } {
+  const identity = resolveContextIdentity(ctx);
+  const adapted = ProjectFactsAdapter.adapt({ ...input, identity });
+  const ledger = new UserConfirmationLedger(identity);
+  const projected = ledger.applyToEnvelope(adapted.envelope);
+  if (input.persist !== false) {
+    persistFactsEnvelope(identity, projected.envelope);
+  }
+  return { identity, envelope: projected.envelope };
+}
+
+/** 适配反推作品产物并应用当前作品的用户确认账本（严格只读源作品目录）。 */
+export function adaptReverseFacts(
+  ctx: WorkContext,
+  input: Omit<ReverseArtifactsInput, 'identity' | 'activeRoot'> = { itemId: ctx.auditKey },
+): { identity: ResolvedWorkIdentity; envelope: UnifiedStoryFactsEnvelope } {
+  const identity = resolveContextIdentity(ctx);
+  const itemId = input.itemId || (ctx.subject.kind === 'reverseItem' ? ctx.subject.id : ctx.auditKey);
+  const adapted = ReverseFactsAdapter.adapt({
+    ...input,
+    identity,
+    activeRoot: ctx.activeRoot,
+    itemId,
+  });
+  const ledger = new UserConfirmationLedger(identity);
+  const projected = ledger.applyToEnvelope(adapted.envelope);
+  if (input.persist !== false) {
+    persistFactsEnvelope(identity, projected.envelope);
+  }
+  return { identity, envelope: projected.envelope };
+}
+
+// ---- V2 阶段 A1 + A2：动态目标规划、统一事实接入与意图保护执行入口 ------------
+
+export interface ExecuteGoalOptions {
+  /** 允许离线测试注入隔离注册表；默认使用当前 activeRoot 的统一注册表。 */
+  registry?: SkillRegistry;
+  /** 可选自定义重规划策略（优先于默认 failurePolicy 重规划执行）。 */
+  customReplan?: (result: import('./skill-types.ts').SkillResult, state: DispatcherStepState) => ReplanDecision | undefined;
+  /** 单步骤重试上限（Dispatcher 硬顶 <= 2）。 */
+  maxRetriesPerStep?: number;
+  /** V2 A2：直接传入已构造的统一事实信封。 */
+  factsEnvelope?: UnifiedStoryFactsEnvelope;
+  /** V2 A2：自动经由 ProjectFactsAdapter 适配原始剧本输入。 */
+  scriptInput?: Omit<ProjectScriptInput, 'identity'>;
+  /** V2 A2：自动经由 ReverseFactsAdapter 适配反推视频产物。 */
+  reverseInput?: Omit<ReverseArtifactsInput, 'identity' | 'activeRoot' | 'itemId'> & { itemId?: string };
+  /** V2 A2：显式指定上一版事实信封用于局部作用域增量比对（缺省自动读取磁盘最近一版）。 */
+  previousEnvelope?: UnifiedStoryFactsEnvelope | null;
+  /** V2 A2：本轮分析产生的候选写入（将经由 UserConfirmationLedger 拦截低权威覆写）。 */
+  incomingAnalysisFacts?: IncomingAnalysisFact[];
+  /** V2 A2：是否为每集首次生成（控制核心歧义主动集中提问上限 <= 3）。 */
+  isFirstEpisodeGeneration?: boolean;
+  /** V2 A2：显式启用统一事实/账本管线（即便未传 scriptInput/reverseInput 也读取已有信封与账本）。 */
+  useFactsPipeline?: boolean;
+  /** V2 A3：可选模型调用器注入（供离线测试注入可控测试桩；缺省走 AIstudio 统一 callStudioTextAI）。 */
+  modelInvoker?: unknown;
+  /** V2 A3：长剧本分段理解时每片最大场景数（绝不截断）。 */
+  maxScenesPerChunk?: number;
+  /** V2 A3：全局因果/人物关系变化时强制触发跨场与全局重评。 */
+  forceGlobalReeval?: boolean;
+}
+
+export interface ExecuteGoalOutput {
+  goal: DirectorGoalSpec;
+  planOutput: GoalPlanOutput;
+  plan: DirectorPlan;
+  run: DirectorRunOutput;
+  finalStatus: DirectorRunOutput['finalStatus'];
+  outputs: Record<string, unknown>;
+  skippedSteps: SkippedPlanStep[];
+  replanCount: number;
+  replanHistory: ReplanRecord[];
+  blockedReasons: string[];
+  auditFilePath?: string;
+  /** V2 A2：本次执行绑定的项目/作品/批次身份。 */
+  identity?: ResolvedWorkIdentity;
+  /** V2 A2：经过确认账本保护与投影后的统一事实信封。 */
+  factsEnvelope?: UnifiedStoryFactsEnvelope;
+  /** V2 A2：局部增量作用域比对结果。 */
+  scopeDiff?: { affectedScopes: string[]; unaffectedScopes: string[]; changedKeys: string[] };
+  /** V2 A2：核心/次要歧义门禁评估结果。 */
+  ambiguityGate?: AmbiguityGateResult;
+  /** V2 A2：用户确认账本生效摘要。 */
+  confirmationSummary?: {
+    ledgerVersion: number;
+    activeCount: number;
+    blockedOverridesCount: number;
+  };
+}
+
+/**
+ * 依据当前事实信封的 scopeDigests 刷新调用方传入的 existingArtifacts 有效状态：
+ * - 若已有工件携带 hash 且与当前 scopeDigests[scopeKey] 一致 → 保持 FRESH；
+ * - 若 hash 不一致或命中 affectedScopes → 自动置为 STALE，触发精准局部重算；
+ * - 未受影响作用域保持 FRESH。
+ */
+function reconcileArtifactFreshnessWithEnvelope(
+  artifacts: ArtifactStateEntry[] | undefined,
+  envelope: UnifiedStoryFactsEnvelope,
+  affectedScopes: string[] | undefined,
+): ArtifactStateEntry[] | undefined {
+  if (!artifacts || artifacts.length === 0) return artifacts;
+  const affectedSet = new Set(affectedScopes ?? []);
+  return artifacts.map((art) => {
+    const scopeKey = art.scopeKey;
+    if (scopeKey && affectedSet.has(scopeKey)) {
+      return { ...art, status: 'STALE' };
+    }
+    if (scopeKey && art.hash && envelope.scopeDigests[scopeKey]) {
+      const stillFresh = art.hash === envelope.scopeDigests[scopeKey];
+      return { ...art, status: stillFresh ? 'FRESH' : 'STALE' };
+    }
+    if (!scopeKey && art.hash && envelope.scopeDigests.WORK) {
+      const stillFresh = art.hash === envelope.scopeDigests.WORK;
+      return { ...art, status: stillFresh ? 'FRESH' : 'STALE' };
+    }
+    return art;
+  });
+}
+
+/**
+ * DirectorKernel 统一动态目标执行入口（V2 阶段 A1 + A2）。
+ *
+ * 完整链路：
+ *   上下文校验 → 项目/作品/批次身份解析 → 统一事实适配（剧本/反推/双源）
+ *   → 用户确认账本保护投影（拦截低权威静默覆写）→ 作用域增量差异计算
+ *   → 已有工件有效性判定 → 核心歧义门禁（阻断未确认核心歧义，不猜测）
+ *   → A1 动态规划器生成最小 DAG → 纯图执行器 Dispatcher 执行 + 动态重规划 + 审计落盘。
+ */
+export async function executeGoal(
+  ctx: WorkContext,
+  goalSpec: DirectorGoalSpec,
+  options: ExecuteGoalOptions = {},
+): Promise<ExecuteGoalOutput> {
+  assertContext(ctx);
+  const registry = options.registry ?? buildRegistry(ctx.activeRoot);
+
+  const shouldEngageA2 = Boolean(
+    ctx.identity ||
+      options.factsEnvelope ||
+      options.scriptInput ||
+      options.reverseInput ||
+      options.incomingAnalysisFacts?.length ||
+      options.useFactsPipeline,
+  );
+
+  let identity: ResolvedWorkIdentity | undefined;
+  let factsEnvelope: UnifiedStoryFactsEnvelope | undefined;
+  let scopeDiff: { affectedScopes: string[]; unaffectedScopes: string[]; changedKeys: string[] } | undefined;
+  let ambiguityGate: AmbiguityGateResult | undefined;
+  let confirmationSummary: ExecuteGoalOutput['confirmationSummary'];
+  let effectiveGoalSpec: DirectorGoalSpec = goalSpec;
+
+  if (shouldEngageA2) {
+    identity = resolveContextIdentity(ctx);
+    const previousEnvelope =
+      options.previousEnvelope !== undefined ? options.previousEnvelope : loadLatestFactsEnvelope(identity);
+
+    let rawEnvelope = options.factsEnvelope;
+    if (!rawEnvelope) {
+      const hasScript = Boolean(options.scriptInput);
+      const hasReverse = Boolean(options.reverseInput);
+      if (hasScript && hasReverse) {
+        const s = ProjectFactsAdapter.adapt({ ...options.scriptInput!, identity, persist: false }).envelope;
+        const revItemId =
+          options.reverseInput!.itemId ||
+          (ctx.subject.kind === 'reverseItem' ? ctx.subject.id : identity.reverseItemId || ctx.auditKey);
+        const r = ReverseFactsAdapter.adapt({
+          ...options.reverseInput!,
+          identity,
+          activeRoot: ctx.activeRoot,
+          itemId: revItemId,
+          persist: false,
+        }).envelope;
+        rawEnvelope = mergeScriptAndReverseEnvelopes(s, r);
+      } else if (hasScript) {
+        rawEnvelope = ProjectFactsAdapter.adapt({ ...options.scriptInput!, identity, persist: false }).envelope;
+      } else if (hasReverse) {
+        const revItemId =
+          options.reverseInput!.itemId ||
+          (ctx.subject.kind === 'reverseItem' ? ctx.subject.id : identity.reverseItemId || ctx.auditKey);
+        rawEnvelope = ReverseFactsAdapter.adapt({
+          ...options.reverseInput!,
+          identity,
+          activeRoot: ctx.activeRoot,
+          itemId: revItemId,
+          persist: false,
+        }).envelope;
+      } else if (previousEnvelope) {
+        rawEnvelope = previousEnvelope;
+      }
+    }
+
+    const ledger = new UserConfirmationLedger(identity);
+    if (rawEnvelope) {
+      const projected = ledger.applyToEnvelope(rawEnvelope, options.incomingAnalysisFacts ?? []);
+      factsEnvelope = projected.envelope;
+      persistFactsEnvelope(identity, factsEnvelope);
+
+      confirmationSummary = {
+        ledgerVersion: ledger.ledgerVersion,
+        activeCount: ledger.listActive().length,
+        blockedOverridesCount: projected.blockedOverrides.length,
+      };
+
+      // 计算与上一版事实信封的局部增量差异
+      scopeDiff = diffEnvelopeScopes(previousEnvelope, factsEnvelope);
+
+      // 把用户修改/事实变化转化为最小受影响 scope（不波及未改动场景）
+      const derivedAffectedScopes =
+        goalSpec.affectedScopes && goalSpec.affectedScopes.length > 0
+          ? goalSpec.affectedScopes
+          : previousEnvelope && scopeDiff.affectedScopes.length > 0
+            ? scopeDiff.affectedScopes
+            : undefined;
+
+      const reconciledArtifacts = reconcileArtifactFreshnessWithEnvelope(
+        goalSpec.existingArtifacts,
+        factsEnvelope,
+        derivedAffectedScopes,
+      );
+
+      const resolvedCapabilities = resolveGoalCapabilities({ ...goalSpec, factsEnvelope });
+      ambiguityGate = evaluateAmbiguitiesForGoal(factsEnvelope, {
+        resolvedCapabilities,
+        affectedScopes: derivedAffectedScopes,
+        isFirstEpisodeGeneration: options.isFirstEpisodeGeneration,
+      });
+
+      const resolvedInputType: DirectorInputType =
+        goalSpec.inputType ||
+        (factsEnvelope.sourceSummary.primaryInputKind === 'reverse_video'
+          ? 'reverse_video'
+          : factsEnvelope.sourceSummary.primaryInputKind === 'hybrid'
+            ? 'hybrid'
+            : 'original_script');
+
+      effectiveGoalSpec = {
+        ...goalSpec,
+        inputType: resolvedInputType,
+        ...(derivedAffectedScopes ? { affectedScopes: derivedAffectedScopes } : {}),
+        ...(reconciledArtifacts ? { existingArtifacts: reconciledArtifacts } : {}),
+        factsEnvelope,
+        blockingAmbiguities: ambiguityGate.blockingAmbiguities,
+        deferredAmbiguities: ambiguityGate.deferredSecondaryAmbiguities,
+      };
+    } else {
+      confirmationSummary = {
+        ledgerVersion: ledger.ledgerVersion,
+        activeCount: ledger.listActive().length,
+        blockedOverridesCount: 0,
+      };
+    }
+  }
+
+  const planOutput = planGoal(effectiveGoalSpec, registry);
+
+  const taskId = effectiveGoalSpec.taskId || `goal_${effectiveGoalSpec.goalType.toLowerCase()}_${Date.now()}`;
+  const task: DirectorTask = {
+    taskId,
+    itemId: ctx.auditKey,
+    taskType: effectiveGoalSpec.goalType,
+    intent: effectiveGoalSpec.intent,
+    constraints: [...(effectiveGoalSpec.constraints ?? []), ...planOutput.resolvedCapabilities],
+    inputs: {
+      ...(effectiveGoalSpec.inputs ?? {}),
+      activeRoot: ctx.activeRoot,
+      goalType: effectiveGoalSpec.goalType,
+      inputType: effectiveGoalSpec.inputType,
+      ...(effectiveGoalSpec.affectedScopes ? { affectedScopes: effectiveGoalSpec.affectedScopes } : {}),
+      ...(identity ? { workIdentity: identity } : {}),
+      ...(factsEnvelope ? { factsEnvelope } : {}),
+      ...(ambiguityGate ? { ambiguityGate } : {}),
+      ...(confirmationSummary ? { confirmationSummary } : {}),
+      ...(options.modelInvoker !== undefined ? { modelInvoker: options.modelInvoker } : {}),
+      ...(options.maxScenesPerChunk !== undefined ? { maxScenesPerChunk: options.maxScenesPerChunk } : {}),
+      ...(options.forceGlobalReeval !== undefined ? { forceGlobalReeval: options.forceGlobalReeval } : {}),
+    },
+  };
+
+  const replanner = createKernelReplanner(effectiveGoalSpec, {
+    customReplan: options.customReplan,
+  });
+
+  const run = await runDirectorTask(task, {
+    registry,
+    plan: planOutput.plan,
+    initialOutputs: planOutput.initialOutputs,
+    maxReplanCount: planOutput.maxReplanCount,
+    maxRetriesPerStep: options.maxRetriesPerStep,
+    onStepComplete: replanner,
+  });
+
+  return {
+    goal: effectiveGoalSpec,
+    planOutput,
+    plan: run.plan,
+    run,
+    finalStatus: run.finalStatus,
+    outputs: run.outputs,
+    skippedSteps: run.skippedSteps,
+    replanCount: run.replanCount,
+    replanHistory: run.replanHistory,
+    blockedReasons: run.blockedReasons,
+    auditFilePath: run.auditFilePath,
+    ...(identity ? { identity } : {}),
+    ...(factsEnvelope ? { factsEnvelope } : {}),
+    ...(scopeDiff ? { scopeDiff } : {}),
+    ...(ambiguityGate ? { ambiguityGate } : {}),
+    ...(confirmationSummary ? { confirmationSummary } : {}),
+  };
+}
+
+export const DirectorKernel = {
+  buildWorkContext,
+  assertContext,
+  resolveContextIdentity,
+  getConfirmationLedger,
+  adaptProjectFacts,
+  adaptReverseFacts,
+  capabilities,
+  ensureFacts,
+  extractWorkModel,
+  readWorkModel,
+  readExtractLedger,
+  runTask,
+  executeGoal,
+} as const;
+
+export type {
+  AmbiguityGateResult,
+  ArtifactStateEntry,
+  DirectorGoalSpec,
+  DirectorGoalType,
+  DirectorInputType,
+  GoalPlanOutput,
+  IncomingAnalysisFact,
+  ProjectScriptInput,
+  ResolveWorkOptions,
+  ResolvedWorkIdentity,
+  ReverseArtifactsInput,
+  UnifiedStoryFactsEnvelope,
+};
 
 export const KERNEL_BUDGET_BYTES = E1B_BUDGET_BYTES;

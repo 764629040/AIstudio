@@ -18,7 +18,7 @@ function latest(item: string): { itemId: string; manifestPath: string; runDir: s
   const manifestPath = l.runManifestPath as string;
   return { itemId: item, manifestPath, runDir: path.dirname(manifestPath), manifest: read(manifestPath) };
 }
-function record(item: { itemId: string; manifest: any }, title: string): void {
+function record(item: { itemId: string; manifestPath: string; manifest: any }, title: string): void {
   const videoRel = `${item.itemId}/source.mp4`;
   const r = {
     id: item.itemId,

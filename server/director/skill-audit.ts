@@ -15,13 +15,15 @@ import path from 'node:path';
 import { resolveReverseLabRootDir, assertSafeReverseStorageId } from '../reverse-storage.ts';
 import type {
   AuditStepRecord,
+  ReplanRecord,
   SkillAuditSink,
   TaskMeta,
 } from './skill-types.ts';
 
-interface AuditTaskFile {
+export interface AuditTaskFile {
   meta: TaskMeta;
   steps: AuditStepRecord[];
+  replans: ReplanRecord[];
   updatedAt: string;
 }
 
@@ -39,9 +41,17 @@ export class DirectorAuditStore implements SkillAuditSink {
     const dir = path.join(this.labRoot, '_director_audit', this.itemId);
     fs.mkdirSync(dir, { recursive: true });
     this.filePath = path.join(dir, `task-${this.taskId}.json`);
-    this.file = fs.existsSync(this.filePath)
-      ? (JSON.parse(fs.readFileSync(this.filePath, 'utf8')) as AuditTaskFile)
-      : { meta: this.emptyMeta(), steps: [], updatedAt: new Date().toISOString() };
+    if (fs.existsSync(this.filePath)) {
+      const loaded = JSON.parse(fs.readFileSync(this.filePath, 'utf8')) as Partial<AuditTaskFile>;
+      this.file = {
+        meta: loaded.meta ?? this.emptyMeta(),
+        steps: Array.isArray(loaded.steps) ? loaded.steps : [],
+        replans: Array.isArray(loaded.replans) ? loaded.replans : [],
+        updatedAt: loaded.updatedAt ?? new Date().toISOString(),
+      };
+    } else {
+      this.file = { meta: this.emptyMeta(), steps: [], replans: [], updatedAt: new Date().toISOString() };
+    }
   }
 
   private emptyMeta(): TaskMeta {
@@ -69,15 +79,32 @@ export class DirectorAuditStore implements SkillAuditSink {
 
   recordStep(entry: AuditStepRecord): void {
     this.assertIsolation(entry.itemId);
-    const seq = this.file.steps.length + 1;
-    this.file.steps.push({ ...entry, stepSeq: seq });
+    const seq = entry.stepSeq > 0 ? entry.stepSeq : this.file.steps.length + 1;
+    const normalized: AuditStepRecord = {
+      ...entry,
+      stepSeq: seq,
+      selectionReason: entry.selectionReason || '',
+      ...(entry.replannedFrom !== undefined ? { replannedFrom: entry.replannedFrom } : {}),
+    };
+    this.file.steps.push(normalized);
+    this.persist();
+  }
+
+  recordReplan(entry: ReplanRecord): void {
+    this.file.replans.push({ ...entry });
+    this.file.meta.replanCount = this.file.replans.length;
     this.persist();
   }
 
   /** 任务收尾状态写入。 */
-  finalize(finalStatus: NonNullable<TaskMeta['finalStatus']>): void {
+  finalize(finalStatus: NonNullable<TaskMeta['finalStatus']>, extra?: Partial<Pick<TaskMeta, 'replanCount' | 'planRationale' | 'skippedSteps'>>): void {
     this.file.meta.finalStatus = finalStatus;
     this.file.meta.finishedAt = new Date().toISOString();
+    if (extra) {
+      if (extra.replanCount !== undefined) this.file.meta.replanCount = extra.replanCount;
+      if (extra.planRationale !== undefined) this.file.meta.planRationale = extra.planRationale;
+      if (extra.skippedSteps !== undefined) this.file.meta.skippedSteps = extra.skippedSteps;
+    }
     this.persist();
   }
 
@@ -94,6 +121,10 @@ export class DirectorAuditStore implements SkillAuditSink {
 
   get steps(): AuditStepRecord[] {
     return [...this.file.steps];
+  }
+
+  get replans(): ReplanRecord[] {
+    return [...this.file.replans];
   }
 
   get meta(): TaskMeta {

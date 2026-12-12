@@ -326,6 +326,8 @@ export function buildShots(
           .join('、')}（判定为镜头内部变化，待人工复核）`,
       );
     }
+    const inKind = bounds[i].kind;
+    const outKind = bounds[i + 1].kind;
     shots.push({
       shotId: `S${String(index).padStart(2, '0')}`,
       index,
@@ -334,8 +336,8 @@ export function buildShots(
       durationSec: duration,
       startFrame: Math.round(startSec * fps),
       endFrame: Math.round(endSec * fps),
-      inBoundary: bounds[i].kind,
-      outBoundary: bounds[i + 1].kind,
+      inBoundary: inKind === 'end' ? 'hard_cut' : inKind,
+      outBoundary: outKind === 'start' ? 'hard_cut' : outKind,
       sceneId: null,
       flags,
       visualSignature: null,
